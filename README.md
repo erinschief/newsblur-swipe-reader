@@ -44,7 +44,7 @@ For desktop development, `npm start` serves the same files at localhost. For tem
 
 The reader now uses OAuth authorization code with PKCE S256 and bearer-token API calls. There is no password form, cookie login, client secret, or authentication proxy. Its access/refresh tokens and temporary verifier live in this device's localStorage; tokens go only to NewsBlur. API responses containing real account/feed/article data are not persisted by the reader or service worker. Browser/OS storage management and backups remain outside the app's control.
 
-**Provider registration is still required.** NewsBlur's current API documentation says to request a client from its maintainer. See the installable [registration instructions](public/oauth-setup.html), or open `https://erinschief.github.io/newsblur-swipe-reader/public/oauth-setup.html` in Safari. The page includes a complete request; send it yourself with your NewsBlur username, never your password. No request was sent during development.
+**Provider registration is still required, but email may not be necessary.** First try NewsBlur's self-service https://www.newsblur.com/account/applications/register/ while signed in. Choose Public, Authorization code, the app name, and the exact redirect URI below; copy only the Client ID into this reader. The live route and source templates exist, but access for this account and a real authorization grant have not been verified. NewsBlur's API documentation describes emailing its maintainer as a fallback. See the installable [registration instructions](public/oauth-setup.html), or open `https://erinschief.github.io/newsblur-swipe-reader/public/oauth-setup.html` in Safari. The page includes a complete request; send it yourself with your NewsBlur username, never your password. No request was sent during development.
 
 Request a **public browser client**, authorization code + enforced **PKCE S256**, scopes **read write**, no client-secret authentication, and **fragment response mode**. Use this exact redirect URI:
 
@@ -52,7 +52,7 @@ Request a **public browser client**, authorization code + enforced **PKCE S256**
 https://erinschief.github.io/newsblur-swipe-reader/public/oauth-callback.html
 ```
 
-After NewsBlur confirms the client configuration, enter its public client ID in **Connect account → Continue to NewsBlur**. Sign in only on NewsBlur's website. The registered ID is non-secret and can be entered on each installation; it is remembered locally rather than committed to the repository. Do not paste a confidential client secret into this app.
+After registering the public client yourself or receiving provider confirmation, enter its public client ID in **Connect account → Continue to NewsBlur**. Sign in only on NewsBlur's website. The registered ID is non-secret and can be entered on each installation; it is remembered locally rather than committed to the repository. Do not paste a confidential client secret into this app.
 
 ### Returning to the installed iPhone app
 
