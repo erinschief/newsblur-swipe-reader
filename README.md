@@ -12,9 +12,19 @@ npm test
 
 Starts with three original sample articles, including long bodies for scroll testing. Connect account opens a NewsBlur login; disconnect returns to samples. Sample read actions affect only the in-memory queue. Reload or use “Read samples again” to reset.
 
-For an iPhone, serve through an HTTPS reverse proxy or a trusted HTTPS development tunnel to localhost:3000. Set `COOKIE_SECURE=true` behind HTTPS. For LAN development use `HOST=0.0.0.0 npm start`, but plain HTTP on a LAN does not enable Web Share or service workers. Open the HTTPS URL in Safari → Share → Add to Home Screen → Open as Web App. Launch the installed icon. Keep this personal deployment private; it has no multi-user administration or rate limiting. Do not expose development HTTP directly to the internet.
+For an iPhone, serve through an HTTPS reverse proxy or trusted HTTPS development tunnel to localhost:3000. Open the HTTPS URL in Safari → Share → Add to Home Screen → Open as Web App. Launch the installed icon. Plain LAN HTTP does not enable Web Share. `HOST=0.0.0.0 npm start` allows LAN access; configure `PORT` as needed. No credentials or tokens belong in environment variables.
 
-No `.env` loader is needed: configure `PORT`, `HOST`, and `COOKIE_SECURE` in the process environment. Never commit credentials, cookies, tunnel tokens, or private keys. Username/password travel only to the same-origin server, which submits them to NewsBlur over HTTPS. The browser receives a random HttpOnly SameSite=Strict app cookie; NewsBlur cookies stay in server memory for up to 24 hours. Restarting the server requires reconnecting. No localStorage or service-worker cache contains session data or articles. Use HTTPS to protect login traffic.
+## Device-only authentication
+
+The Node server now serves static files only. It has **no login proxy, session map, or authenticated API handlers**. All former `/api/*` routes return 410 without parsing request bodies. The browser submits login directly over HTTPS to `https://www.newsblur.com/api/login` and calls NewsBlur APIs directly with `credentials: include`. NewsBlur issues and validates its own cookie; this reader does not read, copy, or store that cookie. No username, password, or session token is saved by this app in localStorage, sessionStorage, IndexedDB, or a service-worker cache. Password fields clear immediately on submission, including failed attempts. Browser-managed password saving/sync remains under your browser settings; the form requests password autocomplete off.
+
+Your password and cookie necessarily reach **NewsBlur itself** for authentication. NewsBlur controls its account/session records and cookie lifetime. “Device-only” means this app's host receives neither login credentials nor NewsBlur session tokens, not that NewsBlur can authenticate without receiving them. Session persistence on your device is controlled by NewsBlur's cookie and browser policy. Disconnect calls NewsBlur logout directly; it may also sign out other NewsBlur tabs using the same cookie.
+
+### iPhone limitation
+
+NewsBlur currently returns credentialed CORS headers, but Safari's third-party-cookie restrictions can still prevent its cookie from working when this reader is hosted on a different site. The reader probes an authentication-required endpoint before loading feeds, so blocked cookies cannot silently show NewsBlur's public demo account. Signing in directly at newsblur.com may help in some browsers, but is **not guaranteed to solve Safari's restriction**. The app displays an explanation and keeps sample mode available; it never falls back to a server proxy. Reliable iPhone authentication may require a native app or NewsBlur-provided browser authentication support. No instruction to disable browser privacy protection is required.
+
+When updating an existing deployment, restart/redeploy the Node process to destroy the old in-memory sessions. The new server expires the obsolete `reader` cookie. This source change cannot terminate a separately running old deployment. No real credentials were used during development.
 
 ## Reading and iPhone acceptance checks
 
@@ -23,7 +33,7 @@ No `.env` loader is needed: configure `PORT`, `HOST`, and `COOKIE_SECURE` in the
 3. Drag left/right less than 108 CSS px and release: hollow action bubble grows, card snaps back, article remains unread at the same scroll position. Crossing threshold fills the bubble; dragging back below threshold before release must cancel. `pointercancel` must also cancel.
 4. Release left past threshold: mark read, then advance and reset scroll to top. With an account, verify NewsBlur itself reflects the read state. An API failure must keep the current article and allow retry.
 5. Release right past threshold: Safari's native share sheet opens. Cancel: article stays unread and at the exact scroll position. Select a destination and complete the share: only after `navigator.share()` resolves does the app mark read and advance. Repeat with the Share button. Unsupported/denied sharing keeps the story unread.
-6. Test a share target failure, Airplane Mode before marking read, session expiry, and extraction failure. A successful share followed by failed marking stays on the article; use Mark read to retry without sharing again.
+6. Test a share target failure, Airplane Mode before marking read, session expiry / blocked cookies, and extraction failure. A successful share followed by failed marking stays on the article; use Mark read to retry without sharing again.
 7. In a real account, test nested folders and a feed with more than one page. Read several stories rapidly and confirm the next article is prepared. Empty unread lists offer Refresh unread. NewsBlur errors offer retry.
 8. Use Safari Web Inspector's timeline on the physical iPhone while dragging and scrolling. Confirm steady frames on a 60 Hz phone, and test a ProMotion device with Low Power Mode disabled. Transforms and bubble updates use requestAnimationFrame (no fixed 60 Hz timer), allowing higher refresh rates where Safari permits. Hardware performance has not been measured in this environment.
 
@@ -33,16 +43,18 @@ Web Share resolves when the browser reports handoff; it cannot prove that a reci
 
 API reference: https://www.newsblur.com/api (and https://github.com/samuelclay/NewsBlur).
 
-The server allows only these upstream operations against the fixed `https://www.newsblur.com` origin:
+The browser calls only the fixed `https://www.newsblur.com` origin:
 
-- `POST /api/login` with username/password; keep returned cookies server-side.
-- `GET /reader/feeds` for feeds and nested folders.
-- `GET /reader/feed/:id` or `/reader/river_stories`, with `read_filter=unread`, `order=oldest`, `page`, and repeated `feeds` filters for folder selections.
-- `GET /rss_feeds/original_text?story_hash=…` for short/excerpt-like feed bodies. On failure retain feed content and offer retry. The heuristic is under 800 text characters or a “read more/continue reading” marker; APIs do not consistently flag excerpts.
-- `POST /reader/mark_story_hashes_as_read` with `story_hash` only after release or successful share resolution.
+- `POST /api/login` and `/api/logout`, with form-encoded bodies.
+- `GET /reader/feeds?flat=true&update_counts=false` to confirm an authenticated session, then `/reader/feeds` for nested folders and feeds. The ordinary feeds endpoint can return anonymous demo data, so it alone is not an authentication check.
+- `GET /reader/feed/:id` or `/reader/river_stories`, with unread/oldest filters and explicit feed IDs.
+- `GET /rss_feeds/original_text?story_hash=…` for short/excerpt-like feed bodies; retain feed text and offer retry on failure.
+- `POST /reader/mark_story_hashes_as_read` with form-encoded `story_hash` only after release or successful share resolution.
+
+Requests omit referrers, bypass the browser HTTP cache, and never put login credentials in URLs. The static host's CSP permits API connections only to NewsBlur. The extraction heuristic is under 800 text characters or a “read more/continue reading” marker; APIs do not consistently flag excerpts.
 
 The first two stories are prepared before initial display. The next body's extraction and image are prefetched; the queue refills below three stories by rereading the first unread page and deduplicating buffered stories, avoiding offset skips as read stories leave the unread list. Article HTML is reconstructed with an allowlist, stripping scripts, handlers, frames, styles, unsafe URLs and arbitrary attributes. CSP adds another boundary. External images can contact their publishers. Folder/feed pagination is oldest-first; refreshed lists reconcile read state with NewsBlur.
 
 ## Validation and limits
 
-`npm test` covers gesture classification/thresholds, share cancel/failure/success ordering, read failure, nested folders, excerpt detection, authentication boundaries, static-path allowlisting, and cross-origin POST rejection. `node --check` checks source syntax. Live NewsBlur authentication and real iOS share targets require manual checks above. The app is online-first; the service worker deliberately caches no private data. Article progress and sample read state reset on reload. No offline queue, background sync, or multi-user features in v1.
+`npm test` covers gesture classification/thresholds, share cancel/failure/success ordering, read failure, nested folders, excerpt detection, retired server authentication routes, static-path allowlisting, direct-to-NewsBlur request destinations, and blocked-cookie authentication probes. `node --check` checks source syntax. Live NewsBlur authentication and real iOS share targets require manual checks above. The app is online-first; the service worker deliberately caches no private data. Article progress and sample read state reset on reload. No offline queue, background sync, or multi-user features in v1.
