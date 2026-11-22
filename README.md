@@ -18,6 +18,8 @@ The app is a Home Screen web app. Its files and original sample stories download
 
 ### GitHub Pages setup (once)
 
+The root URL opens `./public/`, which is the stable installation path. Both the custom app workflow and GitHub’s default branch publishing serve this same path.
+
 This is a **project site**, separate from your existing account site. It uses `https://erinschief.github.io/newsblur-swipe-reader/` and never changes your other repository, site, or custom-domain configuration.
 
 1. In this repository on GitHub, open **Settings → Pages → Build and deployment → Source → GitHub Actions**.

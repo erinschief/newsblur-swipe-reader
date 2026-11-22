@@ -23,9 +23,14 @@ jobs:
           node-version: '24'
       - run: npm test
       - uses: actions/configure-pages@v5
+      - name: Package the reader with a stable installation path
+        run: |
+          mkdir -p "$RUNNER_TEMP/fieldnotes-pages/public"
+          cp index.html "$RUNNER_TEMP/fieldnotes-pages/"
+          cp public/* "$RUNNER_TEMP/fieldnotes-pages/public/"
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: public
+          path: ${{ runner.temp }}/fieldnotes-pages
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4

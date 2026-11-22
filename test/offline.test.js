@@ -5,9 +5,9 @@ import vm from 'node:vm';
 
 test('project-path installation precaches every shipped asset and relaunches offline',async()=>{
   const handlers={},stored=new Map();let networkCalls=0,skipped=false;
-  const scope='https://erinschief.github.io/newsblur-swipe-reader/';
+  const scope='https://erinschief.github.io/newsblur-swipe-reader/public/';
   const cache={
-    async addAll(requests){for(const r of requests){assert.equal(r.credentials,'omit');assert.ok(r.url.startsWith(scope));const relative=new URL(r.url).pathname.slice('/newsblur-swipe-reader/'.length)||'index.html';const data=await readFile(new URL('../public/'+relative,import.meta.url));stored.set(r.url,new Response(data));}},
+    async addAll(requests){for(const r of requests){assert.equal(r.credentials,'omit');assert.ok(r.url.startsWith(scope));const relative=new URL(r.url).pathname.slice(new URL(scope).pathname.length)||'index.html';const data=await readFile(new URL('../public/'+relative,import.meta.url));stored.set(r.url,new Response(data));}},
     async match(request){return stored.get(request.url)?.clone();}
   };
   const context={URL,Request,Response,Set,Promise,caches:{open:async()=>cache,keys:async()=>['fieldnotes-shell-v0','unrelated-cache'],delete:async key=>{assert.equal(key,'fieldnotes-shell-v0');}},fetch:async()=>{networkCalls++;throw Error('offline');},self:{location:{href:scope+'sw.js'},clients:{claim:async()=>{}},skipWaiting:()=>{skipped=true;},addEventListener:(type,fn)=>handlers[type]=fn}};
