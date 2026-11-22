@@ -1,5 +1,7 @@
 # v5 reading refinements
 
+Historical v5 behavior. v6 corrects training-hidden/muted filtering, count semantics and filtered pagination; see `v6-newsblur-filtering.md`.
+
 The main screen has one compact header and one short picker section. The About (i) button holds installation/version information and the update button. An available update outlines the About icon. The gear opens full-screen settings. NewsBlur status is the first section; the gear has a red dot with no local authorization and yellow when an API/sync error or offline state is detected. Color is accompanied by accessible labels and settings text. Local appearance preferences include system/light/dark, serif/sans, text size, and line spacing.
 
 Folders are sorted among siblings, then flattened in tree order with nonbreaking-space indentation for native iOS pickers. Counts sum positive/neutral/negative unread counts because this app requests all unread, including hidden stories. Descendant feed IDs are deduplicated for parent totals. Empty folders and feeds are omitted. If the active folder becomes empty, a hidden disabled option retains its scope label until the user chooses something else. Actual device rendering of indentation is still worth checking because native picker presentation varies by iOS.

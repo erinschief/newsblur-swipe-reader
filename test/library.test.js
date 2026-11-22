@@ -9,8 +9,8 @@ test('folders sort alphabetically at each depth, count descendants once and hide
   const feeds={'1':{feed_title:'Zulu',nt:2},'2':{feed_title:'alpha',ps:1,nt:3,ng:2},'3':{feed_title:'Empty',nt:0}};
   const folders=[{zoo:[1]},{Alpha:[1,1,{zebra:[2]},{beta:[3]},{Animals:[2]}]},{Empty:[3]}];
   const menu=libraryOptions(folders,feeds);
-  assert.deepEqual(menu.folders.map(f=>[f.title,f.depth,f.count]),[['Alpha',0,8],['Animals',1,6],['zebra',1,6],['zoo',0,2]]);
-  assert.deepEqual(menu.feeds.map(f=>f.title),['alpha','Zulu']);assert.equal(menu.total,8);assert.equal(unreadCount({nt:-1,ps:'3'}),3);
+  assert.deepEqual(menu.folders.map(f=>[f.title,f.depth,f.count]),[['Alpha',0,6],['Animals',1,4],['zebra',1,4],['zoo',0,2]]);
+  assert.deepEqual(menu.feeds.map(f=>f.title),['alpha','Zulu']);assert.equal(menu.total,6);assert.equal(unreadCount({nt:-1,ps:'3'}),3);
 });
 test('folder identities remain stable when unrelated folders are inserted',()=>{
   const feeds={1:{nt:1}};
@@ -44,6 +44,6 @@ test('reading preferences are bounded and sanitized',()=>{
 });
 test('NewsBlur newest refresh and oldest refill honor pagination parameters',()=>{
   const refresh=new URL(requestFor('stories?feed=1&order=newest&page=2').url);
-  assert.equal(refresh.searchParams.get('order'),'newest');assert.equal(refresh.searchParams.get('page'),'2');assert.equal(refresh.searchParams.get('limit'),'30');
+  assert.equal(refresh.searchParams.get('order'),'newest');assert.equal(refresh.searchParams.get('page'),'2');assert.equal(refresh.searchParams.get('limit'),'100');
   assert.equal(new URL(requestFor('stories?feed=1&order=oldest').url).searchParams.get('order'),'oldest');
 });

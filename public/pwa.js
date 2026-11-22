@@ -1,31 +1,45 @@
-const note=document.getElementById('installStatus');
-const update=document.getElementById('updateApp');
+const note=document.getElementById('installStatus'),update=document.getElementById('updateApp');
+const check=document.getElementById('checkUpdates'),checkStatus=document.getElementById('updateStatus');
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 function ready(){note.textContent=standalone()?'Saved on this device · samples work offline':'Ready for offline use · Safari: Share → Add to Home Screen';}
+check.disabled=true;
 if(!('serviceWorker'in navigator)||!isSecureContext){
   note.textContent='Open the HTTPS install page in Safari to save this app on your iPhone.';
+  checkStatus.textContent='App updates need a secure connection and service-worker support.';
 }else{
   let requested=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(requested)location.reload();});
   navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).then(reg=>{
-    const offer=()=>{
+    function offer(){
       const waiting=reg.waiting,available=Boolean(waiting&&reg.active);
       update.hidden=!available;
-      const about=document.getElementById('aboutButton');
-      about.classList.toggle('update-available',available);
+      const about=document.getElementById('aboutButton');about.classList.toggle('update-available',available);
       about.setAttribute('aria-label',available?'About Fieldnotes · update available':'About Fieldnotes');
-      if(available)update.onclick=()=>{requested=true;waiting.postMessage('ACTIVATE_UPDATE');};
-    };
-    offer();
+      if(available){checkStatus.textContent='An update is ready. Tap Update app to install it.';update.onclick=()=>{requested=true;waiting.postMessage('ACTIVATE_UPDATE');};}
+    }
+    async function checkForUpdates(){
+      if(!navigator.onLine){checkStatus.textContent='Offline. Reconnect to check for app updates.';return;}
+      check.disabled=true;checkStatus.textContent='Checking for app updates…';
+      try{
+        await reg.update();offer();
+        if(reg.installing)checkStatus.textContent='Downloading an app update…';
+        else if(!reg.waiting)checkStatus.textContent=reg.active?'You’re up to date.':'Saving the app for offline use…';
+      }catch{checkStatus.textContent='Could not check for updates. Check your connection and try again.';}
+      finally{check.disabled=false;}
+    }
+    check.disabled=false;check.onclick=checkForUpdates;offer();
     const observe=worker=>{
       if(!worker)return;
-      const changed=()=>{if(worker.state==='installed'||worker.state==='activated')offer();if(worker.state==='redundant'&&!reg.active)note.textContent='Could not save for offline use. Reconnect and reload to retry.';};
+      const changed=()=>{
+        if(worker.state==='installed'||worker.state==='activated')offer();
+        if(worker.state==='redundant'){if(!reg.active)note.textContent='Could not save for offline use. Reconnect and reload to retry.';checkStatus.textContent='The update could not be installed. Check again to retry.';}
+      };
       worker.addEventListener('statechange',changed);changed();
     };
     observe(reg.installing);reg.addEventListener('updatefound',()=>observe(reg.installing));
     navigator.serviceWorker.addEventListener('controllerchange',offer);
     navigator.serviceWorker.ready.then(()=>{ready();offer();});
-    // Check for a new shipped version without reloading a story or share sheet.
+    // Checking/downloads do not reload an article. Installation requires a tap.
     if(navigator.onLine)reg.update().catch(()=>{});
-  }).catch(()=>{note.textContent='Could not save for offline use. Stay online and reload to retry.';});
+  }).catch(()=>{note.textContent='Could not save for offline use. Stay online and reload to retry.';checkStatus.textContent='App update checks are unavailable until installation succeeds.';});
 }
