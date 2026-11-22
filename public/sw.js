@@ -1,7 +1,7 @@
 // Cache only the shipped app. Never intercept NewsBlur, login, or publisher traffic.
-const VERSION='fieldnotes-shell-v4-1';
+const VERSION='fieldnotes-shell-v5';
 const base=new URL('./',self.location.href);
-const assets=['./','index.html','app.js','logic.js','gestures.js','motion.js','icon-license.txt','newsblur.js','auth.js','callback.js','oauth-callback.html','oauth-setup.html','pwa.js','styles.css','manifest.webmanifest','icon.svg','icon-180.png','icon-192.png','icon-512.png'];
+const assets=['./','index.html','app.js','logic.js','gestures.js','motion.js','library.js','preferences.js','icon-license.txt','newsblur.js','auth.js','callback.js','oauth-callback.html','oauth-setup.html','pwa.js','styles.css','manifest.webmanifest','icon.svg','icon-180.png','icon-192.png','icon-512.png'];
 const allowed=new Set(assets.map(path=>new URL(path,base).href));
 self.addEventListener('install',event=>{
   event.waitUntil((async()=>{

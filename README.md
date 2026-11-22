@@ -104,3 +104,7 @@ The first two stories are prepared before initial display. The next body's extra
 ## v3 gesture feedback
 
 Swipe right to mark read and left to share. The corresponding footer button glows while dragging, and the bubble fills/glows at the release threshold. A committed card animates offscreen in that direction; cancelled/failed sharing or read failures restore it without resetting scroll. Reduced Motion skips the departure animation. The iOS-style share glyph is Lucide's open-source `share` icon, with its license shipped in `public/icon-license.txt`. The version at the top reads “v3 · swipe & glow.”
+
+## v5 compact reader and background refresh
+
+About (i) holds the saved/version note and available updates; the gear opens full-screen account, theme, and typography settings. Red indicates no connected account and yellow an API/sync/offline issue. Folders sort by sibling title, retain nested indentation, show aggregate unread counts, and omit empty choices. New unread articles append during foreground/background fetches while the current DOM and scroll position stay intact. The swipe pivot is anchored to the touch point with viewport-bounded rotation for long articles. See [v5 implementation details and iPhone checks](docs/v5-reading-refinements.md), including iOS background execution limits and the public card-stack reference.

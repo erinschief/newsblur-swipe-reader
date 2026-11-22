@@ -7,7 +7,7 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease}){
   const ignored=target=>target?.closest?.('a,button,input,select,textarea');
   function begin(id,x,y,target,kind){
     if(!canStart()||ignored(target))return;
-    active={id,x,y,axis:null,kind};onStart();
+    active={id,x,y,axis:null,kind};onStart({x,y});
   }
   function move(id,x,y,event){
     if(!active||active.id!==id)return;

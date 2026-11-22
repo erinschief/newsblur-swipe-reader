@@ -1,0 +1,40 @@
+export function preferences(value={}){
+  return {theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable'};
+}
+export function initSettings({storage,onRetry}){
+  const $=id=>document.getElementById(id);let saved;
+  try{saved=JSON.parse(storage.getItem('fieldnotes.preferences')||'{}');}catch{saved={};}
+  let prefs=preferences(saved);
+  const dark=matchMedia('(prefers-color-scheme: dark)');
+  function apply(){
+    const theme=prefs.theme==='system'?(dark.matches?'dark':'light'):prefs.theme;
+    document.documentElement.dataset.theme=theme;
+    document.documentElement.style.setProperty('--reading-font',prefs.font==='serif'?'Georgia, serif':'system-ui, sans-serif');
+    document.documentElement.style.setProperty('--reading-size',prefs.size+'px');
+    document.documentElement.style.setProperty('--reading-leading',prefs.spacing==='compact'?'1.5':'1.75');
+    $('themeSummary').textContent=prefs.theme==='system'?'System · '+theme:theme[0].toUpperCase()+theme.slice(1);
+    for(const key of ['theme','font','size','spacing'])$('pref-'+key).value=String(prefs[key]);
+  }
+  for(const key of ['theme','font','size','spacing'])$('pref-'+key).onchange=event=>{
+    prefs=preferences({...prefs,[key]:event.target.value});apply();
+    try{storage.setItem('fieldnotes.preferences',JSON.stringify(prefs));}catch{$('preferenceStatus').textContent='Changes apply now, but this browser could not save them.';}
+  };
+  dark.addEventListener('change',apply);apply();
+  const about=$('aboutPopover');
+  function hideAbout(){about.hidden=true;$('aboutButton').setAttribute('aria-expanded','false');}
+  $('aboutButton').onclick=()=>{about.hidden=!about.hidden;$('aboutButton').setAttribute('aria-expanded',String(!about.hidden));};
+  document.addEventListener('click',event=>{if(!about.hidden&&!about.contains(event.target)&&!$('aboutButton').contains(event.target))hideAbout();});
+  document.addEventListener('keydown',event=>{if(event.key==='Escape')hideAbout();});
+  $('settingsButton').onclick=()=>{hideAbout();$('settings').showModal();};
+  $('closeSettings').onclick=()=>$('settings').close();
+  $('retrySync').onclick=onRetry;
+  return {connection({connected,issue,lastSync,syncing}){
+    const state=!connected?'disconnected':issue?'issue':'connected';
+    $('settingsButton').dataset.connection=state;
+    $('settingsButton').setAttribute('aria-label','Settings · '+(!connected?'NewsBlur not connected':issue?'NewsBlur connection issue':'NewsBlur connected'));
+    $('loginStatus').textContent=connected?'Connected to NewsBlur':'Not connected · sample stories';
+    $('syncStatus').textContent=issue|| (syncing?'Checking for unread stories…':lastSync?'Last synced '+new Date(lastSync).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):'');
+    $('account').textContent=connected?'Disconnect NewsBlur':'Connect NewsBlur';
+    $('retrySync').hidden=!connected;$('retrySync').disabled=syncing;
+  }};
+}
