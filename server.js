@@ -37,7 +37,7 @@ export function createApp(){return http.createServer(async(req,res)=>{
       let result;
       if(url.pathname==='/api/feeds' && req.method==='GET')result=await upstream('/reader/feeds',session.cookie);
       else if(url.pathname==='/api/stories' && req.method==='GET'){
-        const q=new URLSearchParams({read_filter:'unread',order:'oldest',page:url.searchParams.get('page')||'1'});
+        const q=new URLSearchParams({read_filter:'unread',order:'oldest',include_hidden:'true',page:url.searchParams.get('page')||'1'});
         const feeds=url.searchParams.getAll('feed');
         if(feeds.length===1) result=await upstream('/reader/feed/'+encodeURIComponent(feeds[0])+'?'+q,session.cookie);
         else {feeds.forEach(f=>q.append('feeds',f));result=await upstream('/reader/river_stories?'+q,session.cookie);}

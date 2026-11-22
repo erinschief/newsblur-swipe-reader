@@ -41,7 +41,7 @@ The server allows only these upstream operations against the fixed `https://www.
 - `GET /rss_feeds/original_text?story_hash=…` for short/excerpt-like feed bodies. On failure retain feed content and offer retry. The heuristic is under 800 text characters or a “read more/continue reading” marker; APIs do not consistently flag excerpts.
 - `POST /reader/mark_story_hashes_as_read` with `story_hash` only after release or successful share resolution.
 
-The first two stories are prepared before initial display. The next body's extraction and image are prefetched; the queue refills below three stories. Article HTML is reconstructed with an allowlist, stripping scripts, handlers, frames, styles, unsafe URLs and arbitrary attributes. CSP adds another boundary. External images can contact their publishers. Folder/feed pagination is oldest-first; refreshed lists reconcile read state with NewsBlur.
+The first two stories are prepared before initial display. The next body's extraction and image are prefetched; the queue refills below three stories by rereading the first unread page and deduplicating buffered stories, avoiding offset skips as read stories leave the unread list. Article HTML is reconstructed with an allowlist, stripping scripts, handlers, frames, styles, unsafe URLs and arbitrary attributes. CSP adds another boundary. External images can contact their publishers. Folder/feed pagination is oldest-first; refreshed lists reconcile read state with NewsBlur.
 
 ## Validation and limits
 
