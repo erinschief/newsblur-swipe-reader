@@ -1,4 +1,8 @@
-import {api} from './newsblur.js';
+import {api,configureAuth} from './newsblur.js';
+import {createAuth} from './auth.js';
+const deviceStorage={getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value),removeItem:key=>localStorage.removeItem(key)};
+const auth=createAuth({storage:deviceStorage,baseUrl:new URL('./',location.href).href});
+configureAuth(auth);
 import {swipeAway} from './motion.js';
 import {bindSwipe} from './gestures.js';
 import {threshold,excerpt,folderOptions,commitAction} from './logic.js';
@@ -69,10 +73,25 @@ bindSwipe(card,{
   onRelease:act
 });
 $('read').onclick=()=>act('read');$('share').onclick=()=>act('share');picker.onchange=()=>{version++;load(true);};
-$('account').onclick=async()=>{if(demo)$('login').showModal();else{try{await api('logout',{});startDemo();status.textContent='Signed out of NewsBlur on this device.';}catch(e){status.textContent=e.message;}}};
-$('closeLogin').onclick=()=>$('login').close();$('loginForm').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;const b=form.querySelector('[type=submit]');b.disabled=true;let accepted=false;try{const fields=Object.fromEntries(new FormData(form));form.reset();try{await api('login',fields);accepted=true;}finally{fields.password='';fields.username='';}await connect();$('login').close();}catch(e){$('loginError').textContent=accepted&&e.code==='SESSION_UNAVAILABLE'?'NewsBlur accepted your login, but its session is unavailable to this app. '+e.message:e.message;}finally{b.disabled=false;}};
+$('account').onclick=async()=>{
+  if(!demo){let message='Disconnected. Local NewsBlur access was cleared.';try{await auth.disconnect();}catch(e){message=e.message;}startDemo();status.textContent=message;}
+  else{$('clientId').value=auth.getClientId();$('loginError').textContent='';$('login').showModal();}
+};
+$('closeLogin').onclick=()=>$('login').close();
+$('loginForm').onsubmit=async e=>{
+  e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;
+  try{auth.setClientId($('clientId').value);location.assign(await auth.begin());}
+  catch(e){$('loginError').textContent=e.message;button.disabled=false;}
+};
+$('returnForm').onsubmit=async e=>{
+  e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;
+  const value=$('pastedCode').value;$('pastedCode').value='';
+  try{await auth.finish(value);await connect();$('login').close();}
+  catch(e){$('loginError').textContent=e.message;}
+  finally{button.disabled=false;}
+};
 async function connect(){const data=await api('feeds');demo=false;feeds=data.feeds;folders=folderOptions(data.folders);options();$('account').textContent='Disconnect';await load(true);}
 function startDemo(){version++;demo=true;feeds={'1':{feed_title:'The Everyday'},'2':{feed_title:'Common Ground'}};folders=[{label:'Life',feeds:['1']},{label:'Design',feeds:['2']}];options();$('account').textContent='Connect account';status.textContent='Sample stories · connect to read your NewsBlur feeds';load(true);}
 // Render samples immediately, including on an offline launch.
 startDemo();
-if(navigator.onLine){try{await connect();}catch{/* Keep samples available if NewsBlur or cookies are unavailable. */}}
+if(navigator.onLine&&auth.hasSession()){try{await connect();}catch(e){status.textContent=e.message;}}

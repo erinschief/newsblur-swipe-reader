@@ -40,17 +40,33 @@ When a new version downloads, **Update app** appears. Tap it when finished with 
 
 For desktop development, `npm start` serves the same files at localhost. For temporary iPhone testing you may still use an HTTPS tunnel; it is not needed once GitHub Pages is enabled. `HOST=0.0.0.0` permits LAN access, but ordinary LAN HTTP does not support service workers or Web Share. Configure `PORT` as needed. No credentials or tokens belong in environment variables.
 
-## Device-only authentication
+## OAuth preparation (v4)
 
-The Node server now serves static files only. It has **no login proxy, session map, or authenticated API handlers**. All former `/api/*` routes return 410 without parsing request bodies. The browser submits login directly over HTTPS to `https://www.newsblur.com/api/login` and calls NewsBlur APIs directly with `credentials: include`. NewsBlur issues and validates its own cookie; this reader does not read, copy, or store that cookie. No username, password, or session token is saved by this app in localStorage, sessionStorage, IndexedDB, or a service-worker cache. Password fields clear immediately on submission, including failed attempts. Browser-managed password saving/sync remains under your browser settings; the form requests password autocomplete off.
+The reader now uses OAuth authorization code with PKCE S256 and bearer-token API calls. There is no password form, cookie login, client secret, or authentication proxy. Its access/refresh tokens and temporary verifier live in this device's localStorage; tokens go only to NewsBlur. API responses containing real account/feed/article data are not persisted by the reader or service worker. Browser/OS storage management and backups remain outside the app's control.
 
-Your password and cookie necessarily reach **NewsBlur itself** for authentication. NewsBlur controls its account/session records and cookie lifetime. “Device-only” means this app's host receives neither login credentials nor NewsBlur session tokens, not that NewsBlur can authenticate without receiving them. Session persistence on your device is controlled by NewsBlur's cookie and browser policy. Disconnect calls NewsBlur logout directly; it may also sign out other NewsBlur tabs using the same cookie.
+**Provider registration is still required.** NewsBlur's current API documentation says to request a client from its maintainer. See the installable [registration instructions](public/oauth-setup.html), or open `https://erinschief.github.io/newsblur-swipe-reader/public/oauth-setup.html` in Safari. The page includes a complete request; send it yourself with your NewsBlur username, never your password. No request was sent during development.
 
-### iPhone authentication limitation (confirmed architecture mismatch)
+Request a **public browser client**, authorization code + enforced **PKCE S256**, scopes **read write**, no client-secret authentication, and **fragment response mode**. Use this exact redirect URI:
 
-Safari blocks third-party cookies. This page is on github.io and NewsBlur's password API authenticates subsequent requests with a newsblur.com cookie, not a token. CORS permission and Home Screen installation do not override that policy. Signing in in another tab is not a reliable fix. A registered public-client OAuth/PKCE flow with device-held bearer tokens is the recommended path; it is not yet implemented. No server proxy is used. See [the investigation and swipe retest instructions](docs/iphone-investigation.md) for evidence, caveats, and alternatives.
+```text
+https://erinschief.github.io/newsblur-swipe-reader/public/oauth-callback.html
+```
 
-When updating an existing deployment, restart/redeploy the Node process to destroy the old in-memory sessions. The new server expires the obsolete `reader` cookie. This source change cannot terminate a separately running old deployment. No real credentials were used during development.
+After NewsBlur confirms the client configuration, enter its public client ID in **Connect account → Continue to NewsBlur**. Sign in only on NewsBlur's website. The registered ID is non-secret and can be entered on each installation; it is remembered locally rather than committed to the repository. Do not paste a confidential client secret into this app.
+
+### Returning to the installed iPhone app
+
+The authorization request asks for `response_mode=fragment`. Fragment data is not transmitted in the HTTP request to GitHub Pages. The callback immediately removes it from browser history. If the callback has access to the original app's localStorage, it exchanges the code directly with NewsBlur and returns to the reader. If iOS opens the callback in a separate Safari storage context, the callback instead offers **Copy return code**. Return to the installed app → Connect account → Returning from Safari? → paste → Complete sign-in. Only the original context holds the PKCE verifier needed for exchange. The pending request expires after ten minutes.
+
+No query-callback fallback is allowed: if NewsBlur ignores fragment mode and returns a code in the query string, the callback rejects it and does not exchange it. That unexpected query would already have reached the hosting server; therefore NewsBlur's fragment-mode support must be confirmed before real-account testing. OAuthlib's current source supports this mode; NewsBlur's deployed provider/version and the registered client must still be verified. Do not infer it from the MCP discovery endpoint, which advertises confidential-client methods rather than a browser-public-client contract.
+
+Token exchange, proactive refresh, a single retry after HTTP 401, and best-effort token revocation go directly to NewsBlur with `credentials: omit`. Disconnect clears local tokens and pending verifier immediately even if offline. Failed revocation is reported so you can revoke the application from NewsBlur. A refresh in flight cannot restore tokens after disconnect. HTTP 403 does not cause an endless refresh loop.
+
+### Validation and remaining setup
+
+Automated tests cover the PKCE challenge, state/expiry checks, callback parsing, device storage, refresh rotation, destination restrictions, disconnect/revocation failures, and all existing gesture/share behavior. They use mock tokens. No real NewsBlur account, OAuth client registration, authorization grant, callback mode, revocation, or installed-iPhone context continuity has been verified. v4's label **OAuth ready** means the implementation is prepared, not that a working provider registration exists.
+
+Source references: https://www.newsblur.com/api ; https://github.com/samuelclay/NewsBlur/blob/master/apps/oauth/urls.py ; https://github.com/samuelclay/NewsBlur/blob/master/newsblur_web/settings.py ; https://github.com/oauthlib/oauthlib/blob/master/oauthlib/oauth2/rfc6749/grant_types/authorization_code.py .
 
 ## Reading and iPhone acceptance checks
 
@@ -69,9 +85,9 @@ Web Share resolves when the browser reports handoff; it cannot prove that a reci
 
 API reference: https://www.newsblur.com/api (and https://github.com/samuelclay/NewsBlur).
 
-The browser calls only the fixed `https://www.newsblur.com` origin:
+Authenticated requests call only the fixed `https://www.newsblur.com` origin:
 
-- `POST /api/login` and `/api/logout`, with form-encoded bodies.
+- `GET /oauth/authorize` for first-party sign-in and `POST /oauth/token` for PKCE code/refresh exchange; protected API calls use the device-held bearer token and omit cookies.
 - `GET /reader/feeds?flat=true&update_counts=false` to confirm an authenticated session, then `/reader/feeds` for nested folders and feeds. The ordinary feeds endpoint can return anonymous demo data, so it alone is not an authentication check.
 - `GET /reader/feed/:id` or `/reader/river_stories`, with unread/oldest filters and explicit feed IDs.
 - `GET /rss_feeds/original_text?story_hash=…` for short/excerpt-like feed bodies; retain feed text and offer retry on failure.
@@ -83,7 +99,7 @@ The first two stories are prepared before initial display. The next body's extra
 
 ## Validation and limits
 
-`npm test` covers gesture classification/thresholds, share cancel/failure/success ordering, read failure, nested folders, excerpt detection, retired server authentication routes, static-path allowlisting, direct-to-NewsBlur request destinations, blocked-cookie authentication probes, project-path installation, offline cached launches, update activation, and exclusion of private/network traffic from caching. `node --check` checks source syntax. Live NewsBlur authentication and real iOS share targets require manual checks above. The app shell and samples work offline; the service worker deliberately caches no private data. Article progress and sample read state reset on reload. No offline queue, background sync, or multi-user features in v1.
+`npm test` covers gesture classification/thresholds, share cancel/failure/success ordering, read failure, nested folders, excerpt detection, retired server authentication routes, static-path allowlisting, direct-to-NewsBlur request destinations, OAuth state/PKCE/refresh/privacy checks, project-path installation, offline cached launches, update activation, and exclusion of private/network traffic from caching. `node --check` checks source syntax. Live NewsBlur authentication and real iOS share targets require manual checks above. The app shell and samples work offline; the service worker deliberately caches no private data. Article progress and sample read state reset on reload. No offline queue, background sync, or multi-user features in v1.
 
 ## v3 gesture feedback
 

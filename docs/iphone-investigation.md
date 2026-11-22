@@ -1,5 +1,7 @@
 # iPhone swipe and NewsBlur login investigation
 
+Historical v2/v3 findings. v4 replaces password/cookie sign-in with a prepared OAuth PKCE flow; provider registration and end-to-end verification are still required. See the current README and `public/oauth-setup.html`.
+
 ## Swipe: application bug, with a touch-specific event sequence
 
 The old code starts a pointer gesture on the article, but waits until horizontal movement to call `article.setPointerCapture()`. Touch pointerdown can implicitly capture to a descendant such as the paragraph being touched. Moving capture to the article emits `lostpointercapture` on that descendant. The event bubbles; the old article listener unconditionally erased the active gesture. A mouse-only or pure direction-function test does not exercise that failure. This is a concrete defect that explains touch gestures stopping; the exact events on the reporting iPhone were not remotely recorded.
