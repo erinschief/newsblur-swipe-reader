@@ -27,3 +27,8 @@ test('blocked cookies fail authentication probe without displaying anonymous fee
   globalThis.fetch=async(url)=>{urls.push(url);return new Response('',{status:403});};
   try{await assert.rejects(api('feeds'),{message:cookieMessage});assert.equal(urls.length,1);assert.match(urls[0],/flat=true/);}finally{globalThis.fetch=original;}
 });
+test('login rejection is distinguished from a missing post-login cookie session',async()=>{
+  const original=globalThis.fetch;
+  globalThis.fetch=async()=>new Response('',{status:403});
+  try{await assert.rejects(api('login',{username:'test',password:'test'}),error=>error.code==='AUTH_REJECTED'&&error.message.includes('sign-in'));await assert.rejects(api('feeds'),error=>error.code==='SESSION_UNAVAILABLE');}finally{globalThis.fetch=original;}
+});

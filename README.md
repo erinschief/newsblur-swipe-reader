@@ -46,9 +46,9 @@ The Node server now serves static files only. It has **no login proxy, session m
 
 Your password and cookie necessarily reach **NewsBlur itself** for authentication. NewsBlur controls its account/session records and cookie lifetime. “Device-only” means this app's host receives neither login credentials nor NewsBlur session tokens, not that NewsBlur can authenticate without receiving them. Session persistence on your device is controlled by NewsBlur's cookie and browser policy. Disconnect calls NewsBlur logout directly; it may also sign out other NewsBlur tabs using the same cookie.
 
-### iPhone limitation
+### iPhone authentication limitation (confirmed architecture mismatch)
 
-NewsBlur currently returns credentialed CORS headers, but Safari's third-party-cookie restrictions can still prevent its cookie from working when this reader is hosted on a different site. The reader probes an authentication-required endpoint before loading feeds, so blocked cookies cannot silently show NewsBlur's public demo account. Signing in directly at newsblur.com may help in some browsers, but is **not guaranteed to solve Safari's restriction**. The app displays an explanation and keeps sample mode available; it never falls back to a server proxy. Reliable iPhone authentication may require a native app or NewsBlur-provided browser authentication support. No instruction to disable browser privacy protection is required.
+Safari blocks third-party cookies. This page is on github.io and NewsBlur's password API authenticates subsequent requests with a newsblur.com cookie, not a token. CORS permission and Home Screen installation do not override that policy. Signing in in another tab is not a reliable fix. A registered public-client OAuth/PKCE flow with device-held bearer tokens is the recommended path; it is not yet implemented. No server proxy is used. See [the investigation and swipe retest instructions](docs/iphone-investigation.md) for evidence, caveats, and alternatives.
 
 When updating an existing deployment, restart/redeploy the Node process to destroy the old in-memory sessions. The new server expires the obsolete `reader` cookie. This source change cannot terminate a separately running old deployment. No real credentials were used during development.
 
