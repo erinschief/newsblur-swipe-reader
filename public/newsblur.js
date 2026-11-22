@@ -22,7 +22,7 @@ export function requestFor(path,body){
 }
 async function send(path,body){
   const {url,options}=requestFor(path,body);
-  let r;try{r=await fetch(url,options);}catch{throw new Error('Cannot reach NewsBlur directly. Check your connection and browser cross-site cookie policy. No credentials were sent to this site’s server.');}
+  let r;try{r=await fetch(url,{...options,signal:AbortSignal.timeout(12000)});}catch{throw new Error('Cannot reach NewsBlur directly. Check your connection and browser cross-site cookie policy. No credentials were sent to this site’s server.');}
   if(r.status===401||r.status===403)throw new Error(cookieMessage);
   if(!r.ok)throw new Error('NewsBlur request failed. Please retry.');
   const data=await r.json();

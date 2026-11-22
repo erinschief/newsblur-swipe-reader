@@ -12,7 +12,31 @@ npm test
 
 Starts with three original sample articles, including long bodies for scroll testing. Connect account opens a NewsBlur login; disconnect returns to samples. Sample read actions affect only the in-memory queue. Reload or use “Read samples again” to reset.
 
-For an iPhone, serve through an HTTPS reverse proxy or trusted HTTPS development tunnel to localhost:3000. Open the HTTPS URL in Safari → Share → Add to Home Screen → Open as Web App. Launch the installed icon. Plain LAN HTTP does not enable Web Share. `HOST=0.0.0.0 npm start` allows LAN access; configure `PORT` as needed. No credentials or tokens belong in environment variables.
+## Install on your iPhone — no computer running afterward
+
+The app is a Home Screen web app. Its files and original sample stories download to your iPhone once, then run locally even in Airplane Mode. Safari needs an HTTPS installation URL initially; opening HTML from Files is not a supported installation method.
+
+### GitHub Pages setup (once)
+
+This is a **project site**, separate from your existing account site. It uses `https://erinschief.github.io/newsblur-swipe-reader/` and never changes your other repository, site, or custom-domain configuration.
+
+1. In this repository on GitHub, open **Settings → Pages → Build and deployment → Source → GitHub Actions**.
+2. Open **Actions → Publish iPhone web app → Run workflow → main**. Future pushes to main deploy automatically.
+3. Wait for a successful deployment, then open the Pages URL shown in the workflow on your iPhone in **Safari**.
+4. Wait for **Ready for offline use**, then choose **Share → Add to Home Screen → Open as Web App → Add**.
+5. Launch Fieldnotes from the Home Screen. Wait for **Saved on this device**, turn on Airplane Mode, fully close the app, then reopen it. Sample reading, scrolling, and marking samples read must still work.
+
+GitHub supports one account site plus a project site per repository. This repository remains private, but its Pages website and shipped HTML/JS/assets are normally public. Pages for a private personal repository needs GitHub Pro (organizations need an eligible plan); if Settings says your plan is ineligible, do not make the repo public just to proceed. GitHub's limits include a 1 GB published site and a soft 100 GB/month bandwidth limit—this app is far smaller. See https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits and https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages .
+
+The automation connection used to develop this app could push source but could not access Pages settings (GitHub returned 403). Enable Pages in GitHub's UI as above. Until its workflow succeeds, the URL is an intended address, not a verified live deployment.
+
+### Offline behavior and updates
+
+Only a fixed allowlist of the app's own public files is cached on your device. NewsBlur responses, credentials, cookies, real articles, and publisher images are never cached by this service worker. NewsBlur fetching, login, marking real stories read, and sending a share require network access. A failed request keeps the current story. Samples reset on reload. Native sharing depends on the selected iOS share target and connectivity.
+
+When a new version downloads, **Update app** appears. Tap it when finished with the current story; updating reloads the app. Updates never force a reload during reading or sharing. Increment `VERSION` in `public/sw.js` whenever shipping changed app files. Safari can evict website storage; if offline launch stops working, reconnect and reopen the install page. Removing the Home Screen icon alone may not erase Safari website data; use iPhone Settings → Apps → Safari → Advanced → Website Data to clear it.
+
+For desktop development, `npm start` serves the same files at localhost. For temporary iPhone testing you may still use an HTTPS tunnel; it is not needed once GitHub Pages is enabled. `HOST=0.0.0.0` permits LAN access, but ordinary LAN HTTP does not support service workers or Web Share. Configure `PORT` as needed. No credentials or tokens belong in environment variables.
 
 ## Device-only authentication
 
@@ -57,4 +81,4 @@ The first two stories are prepared before initial display. The next body's extra
 
 ## Validation and limits
 
-`npm test` covers gesture classification/thresholds, share cancel/failure/success ordering, read failure, nested folders, excerpt detection, retired server authentication routes, static-path allowlisting, direct-to-NewsBlur request destinations, and blocked-cookie authentication probes. `node --check` checks source syntax. Live NewsBlur authentication and real iOS share targets require manual checks above. The app is online-first; the service worker deliberately caches no private data. Article progress and sample read state reset on reload. No offline queue, background sync, or multi-user features in v1.
+`npm test` covers gesture classification/thresholds, share cancel/failure/success ordering, read failure, nested folders, excerpt detection, retired server authentication routes, static-path allowlisting, direct-to-NewsBlur request destinations, blocked-cookie authentication probes, project-path installation, offline cached launches, update activation, and exclusion of private/network traffic from caching. `node --check` checks source syntax. Live NewsBlur authentication and real iOS share targets require manual checks above. The app shell and samples work offline; the service worker deliberately caches no private data. Article progress and sample read state reset on reload. No offline queue, background sync, or multi-user features in v1.

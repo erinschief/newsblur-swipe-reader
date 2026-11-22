@@ -8,15 +8,15 @@ export function createApp(){return http.createServer(async(req,res)=>{
   // Remove the obsolete app cookie from the previous server-session version.
   res.setHeader('Set-Cookie','reader=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
   res.setHeader('Referrer-Policy','no-referrer');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; connect-src https://www.newsblur.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; connect-src 'self' https://www.newsblur.com; worker-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action https://www.newsblur.com");
   const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));};
   try {
     // Static host only: never parse, store, or forward login/session data.
     if(url.pathname.startsWith('/api/'))return json(410,{error:'Server authentication removed. Connect directly to NewsBlur from this device.'});
     if(req.method!=='GET')return json(405,{error:'Method not allowed'});
-    const files={'/':'index.html','/app.js':'app.js','/logic.js':'logic.js','/newsblur.js':'newsblur.js','/styles.css':'styles.css','/manifest.webmanifest':'manifest.webmanifest','/icon.svg':'icon.svg','/sw.js':'sw.js'};
+    const files={'/':'index.html','/app.js':'app.js','/logic.js':'logic.js','/newsblur.js':'newsblur.js','/styles.css':'styles.css','/manifest.webmanifest':'manifest.webmanifest','/icon.svg':'icon.svg','/sw.js':'sw.js','/pwa.js':'pwa.js','/icon-180.png':'icon-180.png','/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png'};
     const name=files[url.pathname];if(!name)return json(404,{error:'Not found'});
-    const types={html:'text/html',js:'text/javascript',css:'text/css',webmanifest:'application/manifest+json',svg:'image/svg+xml'};
+    const types={html:'text/html',js:'text/javascript',css:'text/css',webmanifest:'application/manifest+json',svg:'image/svg+xml',png:'image/png'};
     res.writeHead(200,{'Content-Type':types[name.split('.').pop()],'Cache-Control':'no-cache'});res.end(await readFile(root+name));
   }catch(e){json(e.status||502,{error:e.status===401?'Session expired. Reconnect to NewsBlur.':'Request failed. Please retry.'});}
 });}

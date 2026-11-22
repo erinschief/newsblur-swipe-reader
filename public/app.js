@@ -33,5 +33,6 @@ $('account').onclick=async()=>{if(demo)$('login').showModal();else{try{await api
 $('closeLogin').onclick=()=>$('login').close();$('loginForm').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;const b=form.querySelector('[type=submit]');b.disabled=true;try{const fields=Object.fromEntries(new FormData(form));form.reset();try{await api('login',fields);}finally{fields.password='';fields.username='';}await connect();$('login').close();}catch(e){$('loginError').textContent=e.message;}finally{b.disabled=false;}};
 async function connect(){const data=await api('feeds');demo=false;feeds=data.feeds;folders=folderOptions(data.folders);options();$('account').textContent='Disconnect';await load(true);}
 function startDemo(){version++;demo=true;feeds={'1':{feed_title:'The Everyday'},'2':{feed_title:'Common Ground'}};folders=[{label:'Life',feeds:['1']},{label:'Design',feeds:['2']}];options();$('account').textContent='Connect account';status.textContent='Sample stories · connect to read your NewsBlur feeds';load(true);}
-try{await connect();}catch{startDemo();}
-if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+// Render samples immediately, including on an offline launch.
+startDemo();
+if(navigator.onLine){try{await connect();}catch{/* Keep samples available if NewsBlur or cookies are unavailable. */}}
