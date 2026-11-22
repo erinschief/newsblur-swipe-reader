@@ -1,7 +1,7 @@
 const note=document.getElementById('installStatus');
 const update=document.getElementById('updateApp');
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
-function ready(){note.textContent=standalone()?'Saved on this device · samples work offline · swipe fix v2':'Ready for offline use · swipe fix v2 · Safari: Share → Add to Home Screen';}
+function ready(){note.textContent=standalone()?'Saved on this device · samples work offline · v3 · swipe & glow':'Ready for offline use · v3 · swipe & glow · Safari: Share → Add to Home Screen';}
 if(!('serviceWorker'in navigator)||!isSecureContext){
   note.textContent='Open the HTTPS install page in Safari to save this app on your iPhone.';
 }else{

@@ -10,11 +10,11 @@ The fix uses Touch Events for finger gestures, with a non-passive touchmove list
 
 ### Retest the installed app
 
-1. Open the installed app online and wait for **Update app**, then tap it. If absent, fully close/reopen online and wait a few seconds. The install status must include **swipe fix v2**; otherwise the old service-worker version is still running. Deleting/reinstalling the icon is not the first fix.
-2. Using samples, begin on article text away from links, controls, and the screen edge. Drag horizontally: the card should follow your finger; left shows a check, right a share symbol. Release below 108 CSS px or drag back below it: snap back without advancing.
-3. Release left over threshold: advance once. Release right: open the native share sheet. Cancel: keep article and scroll position. Complete sharing: advance only after Safari reports successful handoff.
+1. Open the installed app online and wait for **Update app**, then tap it. If absent, fully close/reopen online and wait a few seconds. The install status must include **v3 · swipe & glow**; otherwise an older service-worker version is still running. Deleting/reinstalling the icon is not the first fix.
+2. Using samples, begin on article text away from links, controls, and the screen edge. Drag horizontally: the card should follow your finger; right shows a check, left a share symbol. Release below 108 CSS px or drag back below it: snap back without advancing.
+3. Release right over threshold: advance once. Release left: open the native share sheet. Cancel: keep article and scroll position. Complete sharing: advance only after Safari reports successful handoff.
 4. From halfway down the long article, scroll vertically and diagonally, then repeat horizontal gestures. Confirm native vertical scrolling, preserved position after cancellation, and no accidental read. Pinch zoom or interrupt a gesture: no action.
-5. If still broken, report the iOS version, whether status says v2, whether the card moves at all, and whether the Mark read/Share buttons work. This separates event delivery from action completion.
+5. If still broken, report the iOS version, whether status says v3, whether the card moves at all, and whether the Mark read/Share buttons work. This separates event delivery from action completion.
 
 ## Authentication: cookie architecture conflicts with Safari privacy policy
 

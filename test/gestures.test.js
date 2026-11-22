@@ -14,7 +14,7 @@ function setup(){
   return {handlers,card,fire,start,move,end,point,moves,actions,get resets(){return resets;},disable:()=>allowed=false};
 }
 test('Safari touch swipe follows thumb and commits only at release',()=>{
-  const s=setup();s.start();assert.equal(s.move(70),true);assert.deepEqual(s.moves,[-130]);assert.deepEqual(s.actions,[]);s.end(70);assert.deepEqual(s.actions,['read']);assert.equal(s.handlers.touchmove.options.passive,false);
+  const s=setup();s.start();assert.equal(s.move(70),true);assert.deepEqual(s.moves,[-130]);assert.deepEqual(s.actions,[]);s.end(70);assert.deepEqual(s.actions,['share']);assert.equal(s.resets,0,'committed release must retain the drag offset for departure');assert.equal(s.handlers.touchmove.options.passive,false);
 });
 test('scroll and ambiguous initial movement do not cancel native scrolling',()=>{
   const s=setup();s.start();assert.equal(s.move(202,80),false);assert.equal(s.move(20,90),false);s.end(20);assert.deepEqual(s.actions,[]);assert.equal(direction(10,9),null);
@@ -28,11 +28,11 @@ test('descendant lostpointercapture must not cancel a pointer swipe',()=>{
   const s=setup();const props={pointerType:'pen',isPrimary:true,button:0,pointerId:9,clientX:200,clientY:0};
   s.fire('pointerdown',props);s.fire('pointermove',{...props,clientX:340});
   s.fire('lostpointercapture',{target:{tagName:'P'},pointerId:9});
-  s.fire('pointerup',{...props,clientX:340});assert.deepEqual(s.actions,['share']);
+  s.fire('pointerup',{...props,clientX:340});assert.deepEqual(s.actions,['read']);
 });
 test('surface capture loss cancels; compatibility pointer events cannot duplicate touch actions',()=>{
   const s=setup();s.fire('pointerdown',{pointerType:'mouse',isPrimary:true,button:0,pointerId:1,clientX:200,clientY:0});s.fire('lostpointercapture',{pointerId:1});s.fire('pointerup',{pointerId:1,clientX:400});assert.deepEqual(s.actions,[]);
-  s.fire('pointerdown',{pointerType:'touch',isPrimary:true,button:0,pointerId:1,clientX:200,clientY:0});s.start();s.move(60);s.fire('pointerup',{pointerType:'touch',pointerId:1,clientX:60});s.end(60);assert.deepEqual(s.actions,['read']);
+  s.fire('pointerdown',{pointerType:'touch',isPrimary:true,button:0,pointerId:1,clientX:200,clientY:0});s.start();s.move(60);s.fire('pointerup',{pointerType:'touch',pointerId:1,clientX:60});s.end(60);assert.deepEqual(s.actions,['share']);
 });
 test('interactive targets and busy state do not start actions',()=>{
   const s=setup();s.fire('touchstart',{target:{closest:()=>({tagName:'A'})},touches:[s.point(200)],changedTouches:[s.point(200)]});s.move(40);s.end(40);assert.deepEqual(s.actions,[]);s.disable();s.start();s.move(40);s.end(40);assert.deepEqual(s.actions,[]);

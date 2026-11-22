@@ -20,10 +20,10 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease}){
   function cancel(){if(!active)return;active=null;onCancel();}
   function finish(id,x){
     if(!active||active.id!==id)return;
-    const action=releaseAction(x-active.x,active.axis);
-    active=null;onCancel();
+    const dx=x-active.x,action=releaseAction(dx,active.axis);
+    active=null;
     // Run synchronously inside the release handler to retain Web Share activation.
-    if(action)onRelease(action);
+    if(action)onRelease(action,dx);else onCancel();
   }
   surface.addEventListener('touchstart',event=>{
     if(event.touches.length!==1){cancel();return;}

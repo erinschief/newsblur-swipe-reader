@@ -1,4 +1,5 @@
 import {api} from './newsblur.js';
+import {swipeAway} from './motion.js';
 import {bindSwipe} from './gestures.js';
 import {threshold,excerpt,folderOptions,commitAction} from './logic.js';
 const $=id=>document.getElementById(id), card=$('card'), picker=$('picker'), status=$('status');
@@ -21,9 +22,44 @@ const body=document.createElement('div');body.className='body';body.append(clean
 if(s.textFailed){const b=document.createElement('button');b.textContent='Retry full text';b.onclick=async()=>{prepared.delete(s.story_hash);s.textFailed=false;await prepare(s);render();};card.append(b);}
 prepare(stories[1]);}
 async function load(reset=false){if(loading)return;loading=true;picker.disabled=true;const wasEmpty=reset||stories.length===0;const v=version;try{if(reset){stories=[];page=1;ended=false;prepared.clear();render();}if(demo){stories=filteredSamples();ended=true;}else{const q=new URLSearchParams({page:'1'});selectedFeeds().forEach(f=>q.append('feed',f));const data=await api('stories?'+q);if(v!==version)return;const incoming=data.stories||[];const seen=new Set(stories.map(s=>s.story_hash));stories.push(...incoming.filter(s=>!seen.has(s.story_hash)));ended=incoming.length===0;page++;}await Promise.all(stories.slice(0,2).map(prepare));if(v===version&&wasEmpty)render();}catch(e){status.textContent=e.message;const b=document.createElement('button');b.textContent='Retry loading';b.onclick=()=>load();card.append(b);}finally{loading=false;picker.disabled=busy;}}
-async function act(action){if(busy||!stories.length)return;busy=true;const s=stories[0];$('read').disabled=$('share').disabled=picker.disabled=$('account').disabled=true;
-try{await commitAction(action,{share:()=>{if(!navigator.share)throw new Error('Native sharing needs Safari on HTTPS. Your article is still unread.');return navigator.share({url:s.story_permalink});},mark:()=>demo?Promise.resolve():api('read',{hash:s.story_hash}),advance:()=>{stories.shift();window.scrollTo(0,0);status.textContent=action==='share'?'Shared and marked read.':'Marked read.';}});render();if(stories.length<3&&!ended)load();}catch(e){status.textContent=e.name==='AbortError'?'Share cancelled. Kept unread.':e.message||'Sharing failed. Kept unread.';}finally{busy=false;resetDrag();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;}}
-function paint(){frame=0;card.style.transform=`translate3d(${dx}px,0,0) rotate(${dx/65}deg)`;const b=$('bubble');const progress=Math.min(Math.abs(dx)/threshold,1);b.textContent=dx<0?'✓':'↗';b.style.left=dx<0?'auto':'16px';b.style.right=dx<0?'16px':'auto';b.style.opacity=String(progress);b.style.transform=`scale(${.55+progress*.45})`;b.classList.toggle('ready',progress===1);}
+function highlightAction(action,ready=false){
+  for(const name of ['read','share']){
+    $(name).classList.toggle('is-active',name===action);
+    $(name).classList.toggle('is-ready',name===action&&ready);
+  }
+}
+async function act(action,releaseDx=0){
+  if(busy||!stories.length)return;
+  busy=true;const s=stories[0];
+  if(frame){cancelAnimationFrame(frame);frame=0;}
+  dx=releaseDx;paint();highlightAction(action,true);
+  $('read').disabled=$('share').disabled=picker.disabled=$('account').disabled=true;
+  const departure=swipeAway(card,action,releaseDx,{width:window.innerWidth,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
+  try{
+    await commitAction(action,{
+      // No await before this call: retain the release's user activation on iOS.
+      share:()=>{if(!navigator.share)throw new Error('Native sharing needs Safari on HTTPS. Your article is still unread.');return navigator.share({url:s.story_permalink});},
+      mark:()=>demo?Promise.resolve():api('read',{hash:s.story_hash}),
+      advance:async()=>{
+        await departure.finished;departure.cancel();stories.shift();window.scrollTo(0,0);
+        status.textContent=action==='share'?'Shared and marked read.':'Marked read.';
+      }
+    });
+    render();if(stories.length<3&&!ended)load();
+  }catch(e){status.textContent=e.name==='AbortError'?'Share cancelled. Kept unread.':e.message||'Sharing failed. Kept unread.';}
+  finally{
+    departure.cancel();busy=false;resetDrag();
+    $('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;
+  }
+}
+function paint(){
+  frame=0;card.style.transform=`translate3d(${dx}px,0,0) rotate(${dx/65}deg)`;
+  const b=$('bubble'),action=dx<0?'share':'read',progress=Math.min(Math.abs(dx)/threshold,1);
+  if(b.dataset.action!==action){b.replaceChildren($(action).querySelector('svg').cloneNode(true));b.dataset.action=action;}
+  b.style.left=dx<0?'auto':'16px';b.style.right=dx<0?'16px':'auto';b.style.opacity=String(progress);
+  b.style.transform=`scale(${.55+progress*.45})`;b.classList.toggle('ready',progress===1);
+  highlightAction(progress>0?action:null,progress===1);
+}
 function resetDrag(){dx=0;card.classList.remove('dragging');card.style.transition='transform 180ms ease-out';paint();}
 bindSwipe(card,{
   canStart:()=>!busy&&stories.length>0,

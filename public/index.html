@@ -3,6 +3,21 @@
 <main><aside class="install"><p id="installStatus" role="status">Saving app for offline use…</p><button id="updateApp" hidden>Update app</button><p class="install-detail">App and sample stories stay on this device. NewsBlur needs an internet connection.</p></aside><section class="toolbar"><div><p class="eyebrow">YOUR DAILY READING RITUAL</p><label for="picker">Reading from</label><select id="picker"><option value="all">All Unread</option></select></div><span id="count">SAMPLE EDITION</span></section>
 <div class="stage"><div id="bubble" aria-hidden="true">✓</div><article id="card" tabindex="0" aria-label="Current article"></article></div>
 <div id="status" role="status" aria-live="polite"></div>
-<footer><button id="read" aria-label="Mark article read">← <span>Mark read</span></button><span class="hint">A little less unread.</span><button id="share" aria-label="Share article"><span>Share</span> ↗</button></footer></main>
+<footer><button id="share" aria-label="Share article; swipe left" title="Swipe left to share"><svg aria-hidden="true" focusable="false"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 2v13" />
+  <path d="m16 6-4-4-4 4" />
+  <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+</svg>
+<span>Share ←</span></button><span class="hint">A little less unread.</span><button id="read" aria-label="Mark article read; swipe right" title="Swipe right to mark read"><span>Read →</span><svg aria-hidden="true" focusable="false" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></button></footer></main>
 <dialog id="login"><form id="loginForm" action="https://www.newsblur.com/api/login" method="post"><p class="eyebrow">MAKE YOURSELF AT HOME</p><h2>Connect to NewsBlur</h2><p>Your password goes directly to NewsBlur. Its password login relies on a cross-site cookie that Safari blocks. Installing this app or signing in in another tab does not reliably fix that. OAuth is needed for reliable device-only login and is not configured yet. Samples remain available for testing.</p><label>Username<input name="username" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="off" required></label><p id="loginError" role="alert"></p><button type="submit">Connect account</button><button type="button" id="closeLogin">Keep exploring samples</button></form></dialog>
 <script type="module" src="./pwa.js"></script><script type="module" src="./app.js"></script></body></html>
