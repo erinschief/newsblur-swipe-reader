@@ -51,11 +51,11 @@ jobs:
             let deployment;
             try {
               ({data: deployment} = await github.request('POST /repos/{owner}/{repo}/pages/deployments', {
-                ...repo, artifact_id: artifactId, pages_build_version: context.sha, oidc_token: idToken
+                ...repo, artifact_id: Number(artifactId), pages_build_version: context.sha, oidc_token: idToken
               }));
             } catch (error) {
               // Keep authorization data out of error request dumps.
-              throw new Error(`Pages deployment creation failed (HTTP ${error.status || 'unknown'})`);
+              throw new Error(`Pages deployment creation failed (HTTP ${error.status || 'unknown'}): ${error.response?.data?.message || 'No server message'}`);
             }
             core.setOutput('page_url', deployment.page_url);
             const deploymentId = deployment.id || deployment.status_url?.split('/').pop() || context.sha;
