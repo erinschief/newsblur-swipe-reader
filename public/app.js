@@ -1,11 +1,12 @@
 import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
 import {swipeAway,swipeTransform,pivotAt} from './motion.js';
-import {deckLayout,paperTilt} from './deck.js';
+import {deckLayout,paperTransform} from './deck.js';
 import {bindSwipe,atArticleEnd} from './gestures.js';
 import {threshold,excerpt,commitAction} from './logic.js';
 import {appendUnread,libraryOptions,normalizeFeeds,unreadCount} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel} from './visibility.js';
+import {saveUpdateResume,takeUpdateResume} from './resume.js';
 import {initSettings} from './preferences.js';
 const $=id=>document.getElementById(id),card=$('card'),content=$('cardContent'),paper=$('cardPaper'),stage=$('stage'),picker=$('picker'),status=$('status');
 const deviceStorage={getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value),removeItem:key=>localStorage.removeItem(key)};
@@ -13,9 +14,12 @@ const auth=createAuth({storage:deviceStorage,baseUrl:new URL('./',location.href)
 configureAuth(auth);
 let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:0};
 let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null;
-let scanningMore=false;
+let scanningMore=false,gestureActive=false;
+let deckPose=deckLayout(0);
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,deckTurn=0;
 const prepared=new Map(),consumed=new Set();
+const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
+let resume=takeUpdateResume(updateStorage),resumeScroll=null,preparing=0;
 const settings=initSettings({storage:deviceStorage,onRetry:()=>sync()});
 function updateConnection(){settings.connection({connected:auth.hasSession(),issue,lastSync,syncing});}
 function noteIssue(error){issue=error.message||'NewsBlur is unavailable. Please retry.';updateConnection();}
@@ -38,26 +42,29 @@ function options(){
   updateCount();
 }
 function selectedFeeds(){return (selected==='all'?Object.keys(feeds):scopeFeeds).filter(id=>unreadCount(feeds[id])>0);}
-function updateCount(){$('count').textContent=stories.length+' stories ready';}
+function updateCount(){$('count').textContent=stories.length+(stories.length===1?' story ready':' stories ready');}
 function prepare(s){
   if(!s)return Promise.resolve();
   if(!prepared.has(s.story_hash))prepared.set(s.story_hash,(async()=>{
+    preparing++;
+    try{
     let body=s.story_content||'';
     if(!demo&&excerpt(s)){try{const data=await api('text?hash='+encodeURIComponent(s.story_hash));body=data.original_text||data.story_content||body;}catch(e){s.textFailed=true;noteIssue(e);}}
     s.body=body;
     const image=s.image_urls?.[0];if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
     return s;
+    }finally{preparing--;if(!preparing)window.dispatchEvent(new Event('fieldnotes:idle'));}
   })());
   return prepared.get(s.story_hash);
 }
 function render(){
   stories=stories.filter(s=>eligibleStory(s,feeds));
-  content.replaceChildren();card.dataset.storyHash=stories[0]?.story_hash||'';dx=0;dy=0;pullDistance=0;dragAxis='horizontal';paint();updateCount();applyDeck();
+  content.replaceChildren();card.dataset.storyHash=stories[0]?.story_hash||'';dx=0;dy=0;pullDistance=0;dragAxis='horizontal';paint();updateCount();
   $('read').disabled=$('share').disabled=busy||!stories.length;picker.disabled=busy;$('account').disabled=busy;
   if(!stories.length){
     const h=document.createElement('h1');h.textContent=syncing||scanningMore?'Finding your next story…':issue&&!demo?'Unable to load unread stories.':'All caught up.';content.append(h);
     if(!syncing&&!scanningMore){const button=document.createElement('button');button.textContent=demo?'Read samples again':'Check unread';button.onclick=()=>{if(demo){consumed.clear();loadSamples();}else sync();};content.append(button);}
-    return;
+    applyDeck();return;
   }
   const s=stories[0],h=document.createElement('h1');h.textContent=s.story_title;content.append(h);
   const m=document.createElement('div');m.className='meta';
@@ -70,12 +77,15 @@ function render(){
   if(s.textFailed){const button=document.createElement('button');button.textContent='Retry full text';button.onclick=async()=>{const scroll=window.scrollY;prepared.delete(s.story_hash);s.textFailed=false;await prepare(s);if(stories[0]===s&&!busy&&!dragging){render();window.scrollTo(0,scroll);}};content.append(button);}
   const end=document.createElement('div');end.id='articleEnd';end.className='article-end';
   end.innerHTML='<span class="pull-arrow" aria-hidden="true">↑</span><span id="pullHint">Pull up to mark as read and view next article</span>';
-  content.append(end);
+  content.append(end);applyDeck();
+  if(resumeScroll!==null){const y=resumeScroll;resumeScroll=null;requestAnimationFrame(()=>window.scrollTo(0,y));}
   prepare(stories[1]);
 }
 function applyDeck(){
-  const layout=deckLayout(deckTurn);paper.style.clipPath=layout.top;stage.dataset.depth=String(Math.min(stories.length,4));
-  stage.querySelectorAll('.back-paper').forEach((layer,index)=>{const pose=layout.back[index];layer.style.clipPath=pose.shape;layer.style.transform=`translate(${pose.x}px,${pose.y}px)`;});
+  deckPose=deckLayout(deckTurn);paperHeight=card.offsetHeight;
+  paper.style.transform=paperTransform(deckPose.top,paperHeight,dragAxis==='up'?0:dx,window.innerHeight);
+  stage.dataset.depth=String(Math.min(stories.length,4));
+  stage.querySelectorAll('.back-paper').forEach((layer,index)=>{layer.style.transform=paperTransform(deckPose.back[index],paperHeight);});
 }
 function loadSamples(){
   for(const [id,feed] of Object.entries(feeds))feed.nt=sample.filter(s=>s.story_feed_id===id&&!consumed.has(s.story_hash)).length;
@@ -92,6 +102,7 @@ async function sync({refill=false,continuation=null}={}){
     try{
       const metadata=await api('feeds');if(v!==version)return false;
       feeds=normalizeFeeds(metadata.feeds);rawFolders=metadata.folders||[];options();
+      if(resume&&selected!=='all'&&![...menu.folders,...menu.feeds].some(item=>item.value===selected)){selected='all';scopeFeeds=[];options();}
       const previous=stories[0]?.story_hash;stories=stories.filter(s=>eligibleStory(s,feeds));
       if(previous&&previous!==stories[0]?.story_hash&&!busy&&!dragging){window.scrollTo(0,0);render();}
       const ids=selectedFeeds(),known=new Set([...stories.map(s=>s.story_hash),...consumed]);
@@ -112,7 +123,15 @@ async function sync({refill=false,continuation=null}={}){
 
       }
       if(v!==version)return false;
-      stories=appendUnread(stories,incoming.filter(s=>eligibleStory(s,feeds)),consumed);lastSync=Date.now();issue='';updateCount();applyDeck();
+      stories=appendUnread(stories,incoming.filter(s=>eligibleStory(s,feeds)),consumed);lastSync=Date.now();issue='';
+      if(resume?.authenticated){
+        let current=stories.find(s=>s.story_hash===resume.hash);
+        if(!current&&resume.hash){try{const result=await api('story?hash='+encodeURIComponent(resume.hash));current=result.stories?.find(s=>s.story_hash===resume.hash);}catch{/* If the saved story is unavailable, continue with current unread. */}}
+        if(v!==version)return false;
+        if(current&&eligibleStory(current,feeds)&&Number(current.read_status)!==1&&ids.includes(String(current.story_feed_id))){stories=[current,...stories.filter(s=>s.story_hash!==current.story_hash)];resumeScroll=resume.scrollY;deckTurn=Number.isInteger(resume.deckTurn)?resume.deckTurn:0;}
+        resume=null;
+      }
+      updateCount();applyDeck();
       if(!card.dataset.storyHash&&stories.length)await prepare(stories[0]);
       if(v!==version)return false;
       // Background refresh must never replace the article DOM or its scroll state.
@@ -120,7 +139,7 @@ async function sync({refill=false,continuation=null}={}){
       prepare(stories[1]);return true;
     }catch(error){if(v===version){noteIssue(error);status.textContent=issue;}return false;}
     finally{
-      syncing=false;updateConnection();
+      syncing=false;updateConnection();window.dispatchEvent(new Event('fieldnotes:idle'));
       if(v===version&&!stories.length&&!busy&&!dragging)render();
       if(syncAgain){syncAgain=false;queueMicrotask(()=>sync());}
     }
@@ -139,7 +158,7 @@ async function act(action,releaseDx=0,motion={}){
   busy=true;const s=stories[0];let marking=false;
   if(frame){cancelAnimationFrame(frame);frame=0;}
   if(!dragging)setPivot(window.innerHeight/2);
-  dragging=false;dragAxis=motion.axis==='up'?'up':'horizontal';pullDistance=dragAxis==='up'?Math.max(0,-motion.dy):0;dy=-Math.min(180,pullDistance*.65);dx=releaseDx;paint();highlightAction(action,true);
+  gestureActive=false;dragging=false;dragAxis=motion.axis==='up'?'up':'horizontal';pullDistance=dragAxis==='up'?Math.max(0,-motion.dy):0;dy=-Math.min(180,pullDistance*.65);dx=releaseDx;paint();highlightAction(action,true);
   $('read').disabled=$('share').disabled=picker.disabled=$('account').disabled=true;
   const departure=swipeAway(card,action,releaseDx,{width:window.innerWidth,height:window.innerHeight,axis:dragAxis,dy,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
   try{
@@ -159,7 +178,7 @@ async function act(action,releaseDx=0,motion={}){
 function paint(){
   frame=0;
   card.style.transform=dragAxis==='up'?`translate3d(0,${dy}px,0) rotate(0deg)`:swipeTransform(dx);
-  paper.style.transform=`rotate(${dragAxis==='up'?0:paperTilt(dx,window.innerHeight,paperHeight)}deg)`;
+  paper.style.transform=paperTransform(deckPose.top,paperHeight,dragAxis==='up'?0:dx,window.innerHeight);
   const bubble=$('bubble'),action=dragAxis==='up'?'read':dx<0?'share':'read';
   const progress=Math.min((dragAxis==='up'?pullDistance:Math.abs(dx))/threshold,1);
   if(bubble.dataset.action!==action){bubble.replaceChildren($(action).querySelector('svg').cloneNode(true));bubble.dataset.action=action;}
@@ -167,16 +186,19 @@ function paint(){
   else{bubble.style.left=dx<0?'auto':'16px';bubble.style.right=dx<0?'16px':'auto';}
   bubble.style.opacity=String(progress);bubble.style.transform=`scale(${.55+progress*.45})`;bubble.classList.toggle('ready',progress===1);
   const hint=$('pullHint');if(hint){hint.textContent=dragAxis==='up'&&progress===1?'Release to mark read and view next article':'Pull up to mark as read and view next article';$('articleEnd').classList.toggle('ready',dragAxis==='up'&&progress===1);}
+  $('readTip').textContent=dragAxis==='up'?(busy?'Marking read…':progress===1?'Release to mark read':'Pull up to mark read'):'Swipe right or pull up at end';
   highlightAction(progress>0?action:null,progress===1);
 }
 function resetDrag(){
-  dragging=false;dx=dy=pullDistance=0;dragAxis='horizontal';card.classList.remove('dragging');card.style.transition='transform 180ms ease-out';paint();
+  gestureActive=false;dragging=false;dx=dy=pullDistance=0;dragAxis='horizontal';card.classList.remove('dragging','held');card.style.transition='transform 180ms ease-out';paint();
   if(card.dataset.storyHash&&card.dataset.storyHash!==(stories[0]?.story_hash||'')){window.scrollTo(0,0);render();}
+  if(!busy)window.dispatchEvent(new Event('fieldnotes:idle'));
 }
 bindSwipe(card,{
   canStart:()=>!busy&&stories.length>0,
   canPullUp:()=>atArticleEnd($('articleEnd')?.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis==='up'?dy:0),
   onStart:({y})=>{
+    gestureActive=true;card.classList.add('held');
     if(frame){cancelAnimationFrame(frame);frame=0;}
     dx=dy=pullDistance=0;dragAxis='horizontal';card.style.transition='none';card.style.transform=swipeTransform(0);setPivot(y);
     const end=$('articleEnd');pullAnchor=Math.max(80,Math.min(window.innerHeight-80,(end?.getBoundingClientRect().bottom||window.innerHeight)-62));
@@ -204,7 +226,22 @@ function startDemo(){
   version++;demo=true;scanningMore=false;issue='';lastSync=0;selected='all';scopeFeeds=[];consumed.clear();prepared.clear();
   feeds={'1':{feed_title:'The Everyday',nt:2},'2':{feed_title:'Common Ground',nt:1}};rawFolders=[{Life:[1]},{Design:[2]}];loadSamples();status.textContent='Sample stories · connect in Settings';updateConnection();
 }
-if(auth.hasSession()){demo=false;render();updateConnection();sync();}else startDemo();
+window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=!navigator.onLine||busy||gestureActive||syncing||preparing>0||$('login').open||$('settings').open;});
+window.addEventListener('fieldnotes:save-update',()=>saveUpdateResume(updateStorage,{hash:stories[0]?.story_hash||'',scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:auth.hasSession(),deckTurn,consumedDemo:demo?[...consumed]:[]}));
+for(const id of ['login','settings'])$(id).addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
+if(auth.hasSession()){
+  if(resume?.authenticated){selected=resume.scope;deckTurn=Number.isInteger(resume.deckTurn)?resume.deckTurn:0;}else resume=null;
+  demo=false;render();updateConnection();sync();
+}else{
+  startDemo();
+  if(resume&&!resume.authenticated){
+    for(const hash of resume.consumedDemo||[])if(typeof hash==='string'&&hash.startsWith('sample:'))consumed.add(hash);
+    selected=[...menu.folders,...menu.feeds].some(item=>item.value===resume.scope)?resume.scope:'all';
+    scopeFeeds=[...menu.folders,...menu.feeds].find(item=>item.value===selected)?.feeds||[];
+    deckTurn=Number.isInteger(resume.deckTurn)?resume.deckTurn:0;resumeScroll=resume.scrollY;loadSamples();
+  }
+  resume=null;
+}
 // iOS suspends PWAs. Refresh when active again; no promise of OS background jobs.
 function foreground(){if(document.visibilityState!=='hidden'&&auth.hasSession()&&!demo&&Date.now()-lastSync>15000)sync();}
 document.addEventListener('visibilitychange',foreground);
@@ -212,3 +249,6 @@ window.addEventListener('pageshow',event=>{if(event.persisted)foreground();});
 window.addEventListener('online',()=>{if(auth.hasSession()&&!demo)sync();});
 window.addEventListener('offline',()=>{if(auth.hasSession()){issue='Offline · unread sync will retry when the connection returns.';updateConnection();}});
 setInterval(()=>{if(document.visibilityState!=='hidden'&&auth.hasSession()&&!demo)sync();},120000);
+
+if('ResizeObserver'in window)new ResizeObserver(()=>applyDeck()).observe(card);
+window.addEventListener('resize',applyDeck);

@@ -25,7 +25,7 @@ test('background refresh preserves the active story object and ordering and appe
 test('text stays level and follows the thumb at every article height',()=>{
   for(const height of [700,3000,30000])for(const scroll of [0,height/2,height-500]){
     assert.equal(pivotAt(400,-scroll,height),Math.min(height,400+scroll));
-    for(const dx of [-180,-60,60,180])assert.equal(swipeTransform(dx),`translate3d(${dx}px,0,0) rotate(0deg)`);
+    for(const dx of [-180,-60,60,180])assert.equal(swipeTransform(dx),`translate3d(${dx}px,${-Math.min(10,Math.abs(dx)*.04)}px,0) rotate(0deg)`);
   }
 });
 test('reading preferences are bounded and sanitized',()=>{

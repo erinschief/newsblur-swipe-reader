@@ -1,5 +1,5 @@
 // Article content only translates. Paper-edge tilt is handled separately.
-export function swipeTransform(dx){return `translate3d(${dx}px,0,0) rotate(0deg)`;}
+export function swipeTransform(dx){return `translate3d(${dx}px,${-Math.min(10,Math.abs(dx)*.04)}px,0) rotate(0deg)`;}
 export function pivotAt(clientY,top,height){return Math.max(0,Math.min(height,clientY-top));}
 export function swipeAway(card,action,dx,{width,height=800,reducedMotion=false,axis='horizontal',dy=0}){
   if(reducedMotion||!card.animate)return {finished:Promise.resolve(),cancel:()=>{}};

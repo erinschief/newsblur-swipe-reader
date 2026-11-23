@@ -1,17 +1,16 @@
-// Pixel-based paper corners keep the same visual offset on short and long cards.
-// Rotating the whole article would rotate the text and amplify edge drift.
-const shapes=[
-  [7,2,2,6,6,1,1,6], [2,6,7,1,1,6,7,2],
-  [5,1,1,7,7,3,2,5], [1,5,6,2,2,7,6,1],
-  [6,3,3,1,1,5,5,7], [3,1,5,5,7,1,1,4]
+// Rounded rectangles are sheared rather than rotating a whole long article.
+// Top/bottom edges can visibly fan without making side drift grow with height.
+const poses=[
+  {angle:.8,lean:-8},{angle:-.9,lean:9},{angle:1.1,lean:-10},
+  {angle:-.7,lean:7},{angle:.65,lean:-7},{angle:-1.05,lean:10}
 ];
-function polygon(a){return `polygon(${a[0]}px ${a[1]}px,calc(100% - ${a[2]}px) ${a[3]}px,calc(100% - ${a[4]}px) calc(100% - ${a[5]}px),${a[6]}px calc(100% - ${a[7]}px))`;}
 export function deckLayout(turn){
-  const n=((turn%shapes.length)+shapes.length)%shapes.length;
-  return {top:polygon(shapes[n]),back:[1,2,3].map((layer)=>({shape:polygon(shapes[(n+layer*2)%shapes.length]),x:((n+layer)%2?1:-1)*(layer+2),y:layer*4}))};
+  const n=((turn%poses.length)+poses.length)%poses.length;
+  return {top:{...poses[n],x:0,y:0},back:[1,2,3].map(layer=>({angle:((n+layer)%2?1:-1)*(1.5+layer*.65),lean:((n+layer)%2?-1:1)*(10+layer*3),x:((n+layer)%2?1:-1)*(3+layer*2),y:layer*5}))};
 }
-export function paperTilt(dx,viewportHeight,paperHeight){
-  const desired=Math.atan(dx/(Math.max(320,viewportHeight)*3))*180/Math.PI;
-  const bounded=Math.atan(10/Math.max(100,paperHeight))*180/Math.PI;
-  return Math.max(-bounded,Math.min(bounded,desired));
+export function paperTilt(dx,viewportHeight){return Math.max(-4.5,Math.min(4.5,Math.atan(dx/(Math.max(320,viewportHeight)*2.1))*180/Math.PI));}
+export function paperTransform(pose,height,dx=0,viewportHeight=800){
+  const angle=pose.angle+paperTilt(dx,viewportHeight);
+  const lean=pose.lean+Math.max(-12,Math.min(12,dx*.08));
+  return `matrix(1,${Math.tan(angle*Math.PI/180)},${lean/Math.max(100,height)},1,${pose.x},${pose.y})`;
 }

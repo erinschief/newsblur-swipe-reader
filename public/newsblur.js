@@ -12,6 +12,7 @@ export function requestFor(path,body){
     if(feeds.length===1)remote='/reader/feed/'+encodeURIComponent(feeds[0])+'?'+q;
     else{feeds.forEach(f=>q.append('feeds',f));remote='/reader/river_stories?'+q;}
   }else if(operation==='text')remote='/rss_feeds/original_text?'+new URLSearchParams({story_hash:local.searchParams.get('hash')||''});
+  else if(operation==='story')remote='/reader/river_stories?'+new URLSearchParams({h:local.searchParams.get('hash')||'',read_filter:'unread',include_hidden:'false',order:'oldest'});
   else if(operation==='read'){remote='/reader/mark_story_hashes_as_read';fields={story_hash:body.hash};}
   else throw new Error('Unsupported NewsBlur operation');
   return {url:origin+remote,options:{method:fields?'POST':'GET',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',...(fields?{headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields)}:{})}};

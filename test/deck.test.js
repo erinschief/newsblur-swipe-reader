@@ -1,14 +1,18 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {deckLayout,paperTilt} from '../public/deck.js';
+import {deckLayout,paperTransform} from '../public/deck.js';
 import {appendUnread} from '../public/library.js';
 import {swipeAway} from '../public/motion.js';
 test('deck variations change paper shapes each turn and expose three offset layers',()=>{
-  const tops=new Set();for(let turn=0;turn<6;turn++){const pose=deckLayout(turn);tops.add(pose.top);assert.equal(pose.back.length,3);assert.equal(new Set(pose.back.map(p=>p.shape)).size,3);assert.deepEqual(pose.back.map(p=>p.y),[4,8,12]);}
+  const tops=new Set();for(let turn=0;turn<6;turn++){const pose=deckLayout(turn);tops.add(pose.top.angle);assert.equal(pose.back.length,3);assert.equal(new Set(pose.back.map(p=>p.angle)).size,3);assert.deepEqual(pose.back.map(p=>p.y),[5,10,15]);}
   assert.equal(tops.size,6);assert.deepEqual(deckLayout(0),deckLayout(6));
 });
-test('paper tilt is independent of level text and bounded for very tall articles',()=>{
-  for(const height of [500,5000,50000])for(const dx of [-500,-100,100,500])assert.ok(Math.abs(Math.tan(paperTilt(dx,800,height)*Math.PI/180)*height)<=10.001);
+test('paper fan angles are visible while side drift stays bounded on long articles',()=>{
+  for(const height of [500,5000,50000])for(const dx of [-500,-100,100,500]){
+    const pose=deckLayout(0).top,values=paperTransform(pose,height,dx,800).slice(7,-1).split(',').map(Number);
+    assert.ok(Math.abs(values[2]*height)<=22.001);assert.ok(Number.isFinite(values[1]));
+  }
+  assert.ok(Math.abs(deckLayout(0).back[0].angle)>2);
 });
 test('initial queues sort oldest-first and upcoming refreshes retain the current article',()=>{
   const story=(id,date)=>({story_hash:id,story_timestamp:Date.parse(date)/1000});
