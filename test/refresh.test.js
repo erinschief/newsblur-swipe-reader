@@ -10,6 +10,7 @@ import * as motion from '../public/motion.js';
 import * as gestures from '../public/gestures.js';
 import * as resume from '../public/resume.js';
 import * as undo from '../public/undo.js';
+import * as offlineModule from '../public/offline.js';
 
 class Element{
   constructor(tag='div'){this.tagName=tag;this.children=[];this.dataset={};this.style={};this.attributes={};this.value='';this.offsetHeight=320;const names=new Set();this.classList={toggle:(name,on)=>on?names.add(name):names.delete(name),add:name=>names.add(name),remove:name=>names.delete(name),contains:name=>names.has(name)};}
@@ -30,7 +31,7 @@ class Element{
 const metadata=count=>({feeds:{1:{feed_title:'Fixture feed',active:true,nt:count}},folders:[{Fixture:[1]}]});
 const story=hash=>({story_hash:hash,story_feed_id:'1',story_title:'Story '+hash,story_timestamp:100,read_status:0,story_content:'<p>'+'Test article. '.repeat(100)+'</p>'});
 const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
-async function reader({demo=false,share,updating=false}={}){
+async function reader({demo=false,share,updating=false,offlineBackend,online=true}={}){
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
   get('undoToast').hidden=true;get('stage').layers=Array.from({length:3},()=>new Element());
   const requests=[],timers=[];let retry;
@@ -38,7 +39,7 @@ async function reader({demo=false,share,updating=false}={}){
   const page=new EventTarget();Object.assign(page,{innerHeight:800,innerWidth:390,scrollY:0,scrollTo:(x,y)=>{page.scrollY=y;}});
   if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
   const storage={getItem:()=>null,setItem:()=>{},removeItem:()=>{}};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:()=>{}},navigator:{onLine:true,share},location:{href:'https://reader.example/'},localStorage:storage,sessionStorage:storage,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:fn=>timers.push(fn),setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,...offlineModule,createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:()=>{}},navigator:{onLine:online,share},location:{href:'https://reader.example/'},localStorage:storage,sessionStorage:storage,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:fn=>timers.push(fn),clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
   const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
   vm.runInContext(source,context);
   return {get,requests,timers,update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent};
@@ -199,4 +200,35 @@ test('reader startup honors an update detected before its module loads',async()=
 
 test('an update invalidates queued sparse-page continuation without starting another fetch',async()=>{
   const r=await reader();r.requests[0].resolve(metadata(10));await flush();for(let page=1;page<=16;page++){r.requests[page].resolve({stories:[],has_more:true});await flush();}assert.equal(r.timers.length,1);r.update(true);const count=r.requests.length;r.timers[0]();await flush();assert.equal(r.requests.length,count);assert.equal(r.title(),'Updating app…');assert.equal(r.run('scanningMore'),false);
+});
+
+
+function offlineBackendFor(stories){let saved={stories,feeds:metadata(stories.length).feeds,folders:[],holds:[],pending:[],verifiedAt:1,serial:0};return {load:async()=>structuredClone(saved),save:async value=>{saved=structuredClone(value);},clear:async()=>{saved=undefined;},get saved(){return saved;}};}
+
+test('cold launch restores cached articles and removes an externally read story after authoritative sync',async()=>{
+  const backend=offlineBackendFor([story('A'),story('B')].map(s=>({...s,body:s.story_content,offlineReady:true}))),r=await reader({offlineBackend:backend});await flush();assert.equal(r.title(),'Story A');assert.equal(r.requests[0].path,'feeds');
+  r.requests[0].resolve(metadata(1));await flush();r.requests[1].resolve({stories:[story('B')],has_more:false});await flush();assert.equal(r.title(),'Story B');assert.equal(r.run('offline.count'),1);assert.equal(r.run('offline.list()[0].story_hash'),'B');await r.run('offline.commit()');assert.equal(backend.saved.stories[0].story_hash,'B');
+});
+
+test('offline reading persists the read before advancing, and undo restores it without any API request',async()=>{
+  const backend=offlineBackendFor([story('A'),story('B')].map(s=>({...s,body:s.story_content,offlineReady:true}))),r=await reader({offlineBackend:backend});await flush();r.update(true);await flush();r.navigator.onLine=false;r.update(false,'idle');await flush();const requests=r.requests.length;
+  r.run('gestureActive=dragging=true;');await r.run("act('read',150)");assert.equal(r.title(),'Story B');assert.equal(backend.saved.pending[0].action,'read');assert.equal(backend.saved.stories.length,1);assert.equal(backend.saved.holds[0].story.story_hash,'A');
+  await r.get('undoToast').onclick();await r.run('offline.commit()');assert.equal(r.title(),'Story A');assert.equal(backend.saved.pending.length,0);assert.equal(backend.saved.stories.length,2);assert.equal(r.requests.length,requests);
+});
+
+test('refill stores exactly fifty oldest unread articles and preloads their bodies in the background',async()=>{
+  const backend=offlineBackendFor([]),r=await reader({offlineBackend:backend});await flush();r.requests[0].resolve(metadata(80));await flush();const incoming=Array.from({length:80},(_,i)=>({...story(String(i).padStart(2,'0')),story_timestamp:100+i}));r.requests[1].resolve({stories:incoming,has_more:false});await flush();await r.run('offline.commit()');assert.equal(r.run('offline.count'),50);assert.equal(backend.saved.stories.length,50);assert.equal(backend.saved.stories.at(-1).story_hash,'49');for(let i=0;i<5;i++)await flush();assert.equal(r.run('offline.ready'),50,'all fifty saved bodies should be prepared, not just the next card');
+});
+
+test('reading triggers cache refill even when the in-memory deck has more than fifty stories',async()=>{
+ const backend=offlineBackendFor([]),r=await reader({offlineBackend:backend});await flush();r.requests[0].resolve(metadata(80));await flush();r.requests[1].resolve({stories:Array.from({length:80},(_,i)=>({...story(String(i).padStart(2,'0')),story_timestamp:100+i})),has_more:false});await flush();assert.equal(r.run('stories.length'),80);r.run('gestureActive=dragging=true;');const action=r.run("act('read',150)");assert.equal(r.requests[2].path,'read');r.requests[2].resolve({code:1});await action;assert.equal(r.run('offline.count'),49);assert.equal(r.requests[3].path,'feeds','refill must start based on persistent cache capacity rather than RAM deck length');
+});
+
+test('startup sends durable read changes before requesting authoritative unread content',async()=>{
+ const backend=offlineBackendFor([{...story('B'),body:'Body',offlineReady:true}]),saved=await backend.load();saved.pending=[{hash:'A',action:'read',id:1}];saved.serial=1;await backend.save(saved);const r=await reader({offlineBackend:backend});await flush();assert.equal(r.requests[0].path,'read');r.requests[0].resolve({code:1});await flush();assert.equal(r.requests[1].path,'feeds');assert.equal(backend.saved.pending.length,0);
+});
+
+
+test('a cold offline launch displays saved full article bodies without any NewsBlur requests',async()=>{
+ const backend=offlineBackendFor([{...story('A'),body:'Saved complete text',offlineReady:true},{...story('B'),body:'Next saved text',offlineReady:true}]),r=await reader({offlineBackend:backend,online:false});await flush();assert.equal(r.title(),'Story A');assert.equal(r.requests.length,0);assert.equal(r.run('stories[0].body'),'Saved complete text');assert.equal(r.run('offline.ready'),2);assert.equal(r.get('nextCard').hidden,false);
 });

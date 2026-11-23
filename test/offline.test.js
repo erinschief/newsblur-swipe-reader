@@ -31,3 +31,15 @@ test('manifest and HTML keep installation within the project site',async()=>{
   assert.doesNotMatch(html,/(?:src|href)="\//);assert.match(html,/apple-touch-icon/);
   assert.match(html,/Content-Security-Policy/);
 });
+
+test('only approved article images are cached offline, without credentials, and removed after eviction',async()=>{
+ const scope='https://reader.example/public/',stores=new Map(),handlers={};let calls=0,offline=false,ack=false;
+ const open=async name=>{if(!stores.has(name))stores.set(name,new Map());const stored=stores.get(name),key=request=>typeof request==='string'?request:request.url;return {match:async request=>stored.get(key(request))?.clone(),put:async(request,response)=>stored.set(key(request),response.clone()),keys:async()=>[...stored.keys()].map(url=>new Request(url)),delete:async request=>stored.delete(key(request))};};
+ const context={URL,Request,Response,Set,Promise,caches:{open},fetch:async request=>{calls++;if(offline)throw Error('Offline');assert.equal(request.credentials,'omit');assert.equal(request.headers.has('Authorization'),false);return new Response('image bytes');},self:{location:{href:scope+'sw.js'},addEventListener:(type,fn)=>handlers[type]=fn}};
+ vm.runInNewContext(await readFile(new URL('../public/sw.js',import.meta.url),'utf8'),context);
+ async function approve(urls){let pending;handlers.message({data:{type:'ARTICLE_IMAGES',urls},ports:[{postMessage:()=>ack=true}],waitUntil:promise=>pending=promise});await pending;}
+ async function image(url){const request=new Request(url,{credentials:'omit'});Object.defineProperty(request,'destination',{value:'image'});let result;handlers.fetch({request,respondWith:promise=>result=promise});return result;}
+ await approve(['https://publisher.example/a.jpg','http://excluded.example/a.jpg']);assert.equal(ack,true);assert.equal(await (await image('https://publisher.example/a.jpg')).text(),'image bytes');assert.equal(calls,1);offline=true;assert.equal(await (await image('https://publisher.example/a.jpg')).text(),'image bytes');assert.equal(calls,1);
+ vm.runInNewContext(await readFile(new URL('../public/sw.js',import.meta.url),'utf8'),{...context,self:{...context.self}});assert.equal(await (await image('https://publisher.example/a.jpg')).text(),'image bytes');assert.equal(calls,1,'approved images must survive a service-worker restart');
+ await approve([]);await assert.rejects(image('https://publisher.example/a.jpg'),/Offline/);assert.equal(stores.get('fieldnotes-article-images-v1').has('https://publisher.example/a.jpg'),false);
+});
