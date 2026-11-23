@@ -2,16 +2,16 @@ import {isVisible,isActive,publicationDate} from './visibility.js';
 const compare=(a,b)=>a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'});
 export function unreadCount(feed){if(!isActive(feed))return 0;return ['ps','nt'].reduce((n,key)=>n+Math.max(0,Number(feed?.[key])||0),0);}
 export function normalizeFeeds(value){return Array.isArray(value)?Object.fromEntries(value.map(feed=>[String(feed.id),feed])):value||{};}
-export function libraryOptions(folders,feeds){
+export function libraryOptions(folders,feeds,{includeEmpty=false}={}){
   const collect=items=>[...new Set((items||[]).flatMap(x=>typeof x==='object'&&x!==null?Object.values(x).flatMap(collect):[String(x)]))];
   function visit(items,depth=0,parent=[]){
     return (items||[]).filter(x=>typeof x==='object'&&x!==null).flatMap(Object.entries).sort(([a],[b])=>compare(a,b)).flatMap(([title,children])=>{
       const ids=collect(children),count=ids.reduce((n,id)=>n+unreadCount(feeds[id]),0),path=[...parent,title];
-      if(!count)return [];
+      if(!count&&!includeEmpty)return [];
       return [{value:'folder:'+JSON.stringify(path),title,depth,feeds:ids,count},...visit(children,depth+1,path)];
     });
   }
-  return {folders:visit(folders),feeds:Object.entries(feeds).map(([id,f])=>({value:'feed:'+id,title:f.feed_title||'Untitled feed',feeds:[id],count:unreadCount(f)})).filter(f=>f.count>0).sort((a,b)=>compare(a.title,b.title)),total:Object.values(feeds).reduce((n,f)=>n+unreadCount(f),0)};
+  return {folders:visit(folders),feeds:Object.entries(feeds).map(([id,f])=>({value:'feed:'+id,title:f.feed_title||'Untitled feed',feeds:[id],count:unreadCount(f)})).filter(f=>(includeEmpty||f.count>0)&&isActive(feeds[f.feeds[0]])).sort((a,b)=>compare(a.title,b.title)),total:Object.values(feeds).reduce((n,f)=>n+unreadCount(f),0)};
 }
 export function appendUnread(current,incoming,consumed=new Set(),deferred=new Set(),preserveActive=true){
   current=current.filter(isVisible);
@@ -31,4 +31,15 @@ export function sendToBottom(queue,deferred){
   const current=queue[0];if(!current)return queue;
   deferred.delete(current.story_hash);deferred.add(current.story_hash);
   return appendUnread([], [...queue.slice(1),current],new Set(),deferred,false);
+}
+
+// Keep zero-count entries only to find the completed scope's position. Targets
+// always come from the same picker category and must still have visible unread.
+export function nextUnreadScope(folders,feeds,selected){
+  if(selected==='all')return null;
+  const full=libraryOptions(folders,feeds,{includeEmpty:true});
+  const items=selected.startsWith('folder:')?full.folders:full.feeds;
+  const index=items.findIndex(item=>item.value===selected);
+  for(let step=1;step<=items.length;step++){const item=items[(index+step+items.length)%items.length];if(item.value!==selected&&item.count>0)return item;}
+  return selected.startsWith('folder:')?(full.feeds.find(item=>item.count>0)||null):null;
 }

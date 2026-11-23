@@ -37,3 +37,11 @@ test('all NewsBlur reading scopes enforce oldest-first while honoring pagination
   assert.equal(refresh.searchParams.get('order'),'oldest');assert.equal(refresh.searchParams.get('page'),'2');assert.equal(refresh.searchParams.get('limit'),'100');
   assert.equal(new URL(requestFor('stories?feed=1&order=oldest').url).searchParams.get('order'),'oldest');
 });
+
+
+test('next unread scope follows picker order, wraps, skips empty/muted entries, and stays in its category',async()=>{
+ const {nextUnreadScope}=await import('../public/library.js');
+ const feeds={1:{feed_title:'Alpha',nt:2},2:{feed_title:'Beta',nt:0},3:{feed_title:'Gamma',nt:3},4:{feed_title:'Muted',nt:9,active:false}};
+ const folders=[{Alpha:[1]},{Beta:[2]},{Gamma:[3]},{Muted:[4]}];
+ assert.equal(nextUnreadScope(folders,feeds,'feed:2').value,'feed:3');assert.equal(nextUnreadScope(folders,feeds,'feed:3').value,'feed:1');assert.equal(nextUnreadScope(folders,feeds,'folder:'+JSON.stringify(['Beta'])).title,'Gamma');assert.equal(nextUnreadScope(folders,feeds,'all'),null);assert.equal(nextUnreadScope([{Beta:[2]}],{2:feeds[2],5:{feed_title:'Unfiled',nt:1}},'folder:'+JSON.stringify(['Beta'])).value,'feed:5');assert.equal(nextUnreadScope(folders,{...feeds,1:{nt:0},3:{nt:0}},'feed:2'),null);
+});

@@ -39,10 +39,10 @@ async function reader({demo=false,share,updating=false,offlineBackend,online=tru
   const page=new EventTarget();Object.assign(page,{innerHeight:800,innerWidth:390,scrollY:0,scrollTo:(x,y)=>{page.scrollY=y;}});
   if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
   const storage={getItem:()=>null,setItem:()=>{},removeItem:()=>{}};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,...offlineModule,createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:()=>{}},navigator:{onLine:online,share},location:{href:'https://reader.example/'},localStorage:storage,sessionStorage:storage,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:fn=>timers.push(fn),clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,...offlineModule,createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:()=>{}},navigator:{onLine:online,share},location:{href:'https://reader.example/'},localStorage:storage,sessionStorage:storage,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:fn=>timers.push(fn),clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
   const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
   vm.runInContext(source,context);
-  return {get,requests,timers,update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent};
+  return {get,requests,timers,update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent||(!get('feedRead').hidden?get('feedReadTitle').textContent:undefined)};
 }
 
 test('empty-feed copy distinguishes refresh, failure, stale positive counts, and confirmed completion',()=>{
@@ -53,11 +53,11 @@ test('empty-feed copy distinguishes refresh, failure, stale positive counts, and
   assert.equal(logic.emptyFeedState({checked:true,unread:0}).title,'All caught up.');
 });
 
-test('initial and repeated empty refreshes replace caught-up copy immediately and stop when confirmed empty',async()=>{
+test('confirmed empty scopes show card-free completion while background checks continue',async()=>{
   const r=await reader();assert.equal(r.title(),'Refreshing feed…');assert.equal(r.get('stage').attributes['aria-busy'],'true');assert.equal(r.get('stage').dataset.depth,'4');assert.equal(r.get('stage').classList.contains('shuffling'),true);
-  r.requests[0].resolve(metadata(0));await flush();assert.equal(r.title(),'All caught up.');assert.equal(r.get('stage').classList.contains('refreshing'),false);assert.equal(r.get('stage').classList.contains('shuffling'),false);
-  const pending=r.retry();assert.equal(r.title(),'Refreshing feed…');assert.equal(r.get('count').textContent,'Refreshing…');assert.equal(r.get('cardContent').children.some(child=>child.tagName==='button'),false);
-  r.requests[1].resolve(metadata(0));await pending;assert.equal(r.title(),'All caught up.');assert.equal(r.get('stage').attributes['aria-busy'],'false');
+  r.requests[0].resolve(metadata(0));await flush();assert.equal(r.title(),'All feeds read');assert.equal(r.get('stage').classList.contains('refreshing'),false);assert.equal(r.get('stage').classList.contains('shuffling'),false);
+  const pending=r.retry();assert.equal(r.title(),'All feeds read');assert.equal(r.get('stage').hidden,true);assert.equal(r.get('count').textContent,'0 stories ready');assert.equal(r.get('cardContent').children.some(child=>child.tagName==='button'),false);
+  r.requests[1].resolve(metadata(0));await pending;assert.equal(r.title(),'All feeds read');assert.equal(r.get('stage').attributes['aria-busy'],'false');
 });
 
 test('refresh stays visible through story fetching and background refresh preserves article DOM',async()=>{
@@ -231,4 +231,23 @@ test('startup sends durable read changes before requesting authoritative unread 
 
 test('a cold offline launch displays saved full article bodies without any NewsBlur requests',async()=>{
  const backend=offlineBackendFor([{...story('A'),body:'Saved complete text',offlineReady:true},{...story('B'),body:'Next saved text',offlineReady:true}]),r=await reader({offlineBackend:backend,online:false});await flush();assert.equal(r.title(),'Story A');assert.equal(r.requests.length,0);assert.equal(r.run('stories[0].body'),'Saved complete text');assert.equal(r.run('offline.ready'),2);assert.equal(r.get('nextCard').hidden,false);
+});
+
+
+test('reading the last story in a folder hides all cards and stays complete if its refill fails',async()=>{
+ const r=await reader();r.requests[0].resolve(metadata(1));await flush();r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();r.run("selected='folder:'+JSON.stringify(['Fixture']);scopeFeeds=['1'];options();gestureActive=dragging=true");const action=r.run("act('read',150)");r.requests[2].resolve({code:1});await action;
+ assert.equal(r.title(),'Feed read');assert.equal(r.get('stage').hidden,true);assert.equal(r.get('feedRead').hidden,false);assert.equal(r.get('footer').hidden,true);assert.equal(r.get('nextFeedButton').hidden,true);r.requests[3].reject(Error('Load failed'));await flush();assert.equal(r.title(),'Feed read');assert.equal(r.get('stage').hidden,true);assert.equal(r.get('status').hidden,true);
+ await r.get('undoToast').onclick();await flush();assert.equal(r.title(),'Story A');assert.equal(r.get('stage').hidden,false);assert.equal(r.get('feedRead').hidden,true);
+});
+
+test('completed-folder pull-up grows and fills its indicator, commits only on release, and opens the next folder',async()=>{
+ const r=await reader({demo:true});await flush();r.run("selected='folder:'+JSON.stringify(['Design']);scopeFeeds=['2'];loadSamples()");r.run('gestureActive=dragging=true');await r.run("act('read',150)");assert.equal(r.title(),'Feed read');assert.equal(r.get('nextFeedButton').hidden,false);assert.match(r.get('nextFeedName').textContent,/Life/);
+ const surface=r.get('feedRead'),point=(x,y)=>({target:surface,pointerType:'mouse',isPrimary:true,button:0,pointerId:4,clientX:x,clientY:y,cancelable:true,preventDefault(){}}),before=r.run('selected');
+ surface.handlers.pointerdown(point(200,500));surface.handlers.pointermove(point(200,370));assert.equal(r.get('nextFeedButton').classList.contains('ready'),true);assert.equal(r.run('selected'),before);surface.handlers.pointermove(point(200,460));assert.equal(r.get('nextFeedButton').classList.contains('ready'),false);surface.handlers.pointerup(point(200,460));assert.equal(r.run('selected'),before);
+ surface.handlers.pointerdown(point(200,500));surface.handlers.pointermove(point(350,500));surface.handlers.pointerup(point(350,500));assert.equal(r.run('selected'),before,'horizontal drags must not change feeds');
+ surface.handlers.pointerdown(point(200,500));surface.handlers.pointermove(point(200,350));surface.handlers.pointerup(point(200,350));await flush();assert.equal(r.run('selected'),r.run("'folder:'+JSON.stringify(['Life'])"));assert.match(r.title(),/quiet pleasure/);assert.equal(r.run('consumed.size'),1,'navigation must not mark an additional article');assert.equal(r.get('feedRead').hidden,true);assert.equal(r.get('stage').hidden,false);
+});
+
+test('the completion indicator also supports a direct tap without changing unread counts',async()=>{
+ const r=await reader({demo:true});r.run("selected='feed:2';scopeFeeds=['2'];loadSamples()");await r.run("act('read')");const count=r.run('menu.total');assert.equal(r.title(),'Feed read');r.get('nextFeedButton').onclick();assert.equal(r.run('selected'),'feed:1');assert.equal(r.run('menu.total'),count);assert.equal(r.get('stage').hidden,false);
 });

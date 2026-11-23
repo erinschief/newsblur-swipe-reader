@@ -276,3 +276,14 @@ On iPhone:
 3. Reload while still offline: consumed stories should remain removed and queued changes should remain listed. Reconnect and confirm those changes reach NewsBlur before refill.
 4. While this app is closed, mark its oldest story read in NewsBlur or another reader. Reopen online and confirm reconciliation removes it and saves the next oldest article.
 5. Compare folders, muted feeds, and training filters; the persistent global pool stays at 50. Test a failed image, an interrupted text download, and an app update during downloads. Disconnect and verify saved account articles and queued changes disappear.
+
+
+## v25: feed completion and pull-up navigation
+
+After the last visible unread story in a folder or feed is marked read, the entire deck and article action footer disappear. A card-free “Feed read” screen says “Swipe up to move to the next feed” and names the next destination. Its circular upward-arrow indicator grows from hollow to filled at the existing 108-pixel action threshold. Only release commits navigation; short pulls, retreats, interruptions, and horizontal drags do not change scope. The indicator can also be tapped for accessible navigation. Navigation never marks another article read.
+
+Folders advance to the next unread folder in the dropdown's alphabetical/nested order, wrapping when needed; if no unread folders remain, an unread individual feed is used. Individual feeds advance through unread feeds in alphabetical order. Empty and muted targets are skipped. When nothing remains, the instruction becomes “No unread feeds remain” and the indicator is hidden. All Unread completion says “All feeds read”. Undo still restores the final article and its deck during the toast window; moving to another scope ends that previous undo window.
+
+A confirmed zero-count scope stays completed during background checks and unrelated refill failures, rather than showing an error card. Genuine loading/API errors for a scope with unread stories still use the existing error state and Settings connection status. New unread counts restore the normal loading/story UI. Temporary return-animation cards are cleared on completion. App-update progress keeps its existing priority.
+
+Tests cover zero-count completion despite refill failure, last-article undo, indicator threshold/retreat, horizontal cancellation, tap navigation, picker order/wrapping/muting, and unchanged unread counts when advancing. The account-free browser check confirmed the empty screen and actual short/full pull-up gestures. On iPhone, finish a one-story folder, try a short upward pull and a full pull, verify the next destination, then repeat with undo, an offline read, an API failure, and the final unread feed.
