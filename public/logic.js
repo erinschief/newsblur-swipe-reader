@@ -1,4 +1,10 @@
 export const threshold=108;
+export function emptyFeedState({refreshing=false,checked=false,error='',unread=0}={}){
+  if(refreshing||(!checked&&!error))return {kind:'refreshing',title:'Refreshing feed…',detail:'Fetching your unread stories.'};
+  if(error)return {kind:'error',title:'Unable to refresh feed.',detail:error};
+  if(unread>0)return {kind:'waiting',title:'No stories available yet.',detail:'NewsBlur still reports unread stories. Refresh to check again.'};
+  return {kind:'empty',title:'All caught up.',detail:'No unread stories in this selection.'};
+}
 export function direction(dx,dy){if(Math.hypot(dx,dy)<9)return null;if(Math.abs(dx)>Math.abs(dy)*1.25)return 'horizontal';if(Math.abs(dy)>Math.abs(dx)*1.25||Math.hypot(dx,dy)>24)return 'vertical';return null;}
 export function releaseAction(dx,axis){return axis==='horizontal'&&Math.abs(dx)>=threshold?(dx<0?'share':'read'):null;}
 export function excerpt(story){const text=(story.story_content||'').replace(/<[^>]*>/g,' ').trim();return text.length<800||/read (more|the full)|continue reading|\[\.\.\.\]|…\s*$/i.test(text);}

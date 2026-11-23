@@ -3,7 +3,7 @@ import {createAuth} from './auth.js';
 import {swipeAway,swipeTransform,pivotAt,tuckUnderDeck,cardFrame} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindSwipe,atArticleEnd,atArticleTop} from './gestures.js';
-import {threshold,excerpt,commitAction} from './logic.js';
+import {threshold,excerpt,commitAction,emptyFeedState} from './logic.js';
 import {appendUnread,libraryOptions,normalizeFeeds,unreadCount,sendToBottom} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume} from './resume.js';
@@ -14,7 +14,7 @@ const auth=createAuth({storage:deviceStorage,baseUrl:new URL('./',location.href)
 configureAuth(auth);
 let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:0};
 let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null;
-let scanningMore=false,gestureActive=false;
+let scanningMore=false,gestureActive=false,scopeChecked=false;
 let deckPose=deckLayout(0);
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
 const prepared=new Map(),consumed=new Set(),deferred=new Set();
@@ -42,7 +42,11 @@ function options(){
   updateCount();
 }
 function selectedFeeds(){return (selected==='all'?Object.keys(feeds):scopeFeeds).filter(id=>unreadCount(feeds[id])>0);}
-function updateCount(){$('count').textContent=stories.length+(stories.length===1?' story ready':' stories ready');}
+function isRefreshing(){return !demo&&(syncing||scanningMore||syncAgain||(!scopeChecked&&!issue));}
+function updateCount(){$('count').textContent=isRefreshing()&&!card.dataset.storyHash?'Refreshing…':stories.length+(stories.length===1?' story ready':' stories ready');}
+function updateRefresh(){
+  const refreshing=isRefreshing();stage.classList.toggle('refreshing',refreshing);stage.classList.toggle('is-empty',!card.dataset.storyHash);stage.setAttribute('aria-busy',String(refreshing));updateCount();
+}
 function prepare(s){
   if(!s)return Promise.resolve();
   if(!prepared.has(s.story_hash))prepared.set(s.story_hash,(async()=>{
@@ -59,12 +63,15 @@ function prepare(s){
 }
 function render(){
   stories=stories.filter(s=>eligibleStory(s,feeds));
-  content.replaceChildren();card.dataset.storyHash=stories[0]?.story_hash||'';dx=0;dy=0;pullDistance=0;dragAxis='horizontal';paint();updateCount();
+  content.replaceChildren();card.dataset.storyHash=stories[0]?.story_hash||'';dx=0;dy=0;pullDistance=0;dragAxis='horizontal';paint();updateRefresh();
   $('topHint').hidden=deckTurn>0||!stories.length;
   $('read').disabled=$('share').disabled=busy||!stories.length;picker.disabled=busy;$('account').disabled=busy;
   if(!stories.length){
-    const h=document.createElement('h1');h.textContent=syncing||scanningMore?'Finding your next story…':issue&&!demo?'Unable to load unread stories.':'All caught up.';content.append(h);
-    if(!syncing&&!scanningMore){const button=document.createElement('button');button.textContent=demo?'Read samples again':'Check unread';button.onclick=()=>{if(demo){consumed.clear();loadSamples();}else sync();};content.append(button);}
+    const unread=selected==='all'?menu.total:([...menu.folders,...menu.feeds].find(item=>item.value===selected)?.count||0);
+    const state=emptyFeedState({refreshing:isRefreshing(),checked:demo||scopeChecked,error:demo?'':issue,unread});
+    const h=document.createElement('h1');h.textContent=state.title;content.append(h);
+    const message=document.createElement('p');message.className='refresh-copy';message.setAttribute('role','status');message.textContent=state.detail;content.append(message);
+    if(state.kind!=='refreshing'){const button=document.createElement('button');button.textContent=demo?'Read samples again':'Refresh feed';button.onclick=()=>{if(demo){consumed.clear();loadSamples();}else sync();};content.append(button);}
     applyDeck();return;
   }
   const s=stories[0],h=document.createElement('h1');h.textContent=s.story_title;content.append(h);
@@ -85,7 +92,7 @@ function render(){
 function applyDeck(){
   deckPose=deckLayout(deckTurn);paperHeight=card.offsetHeight;
   paper.style.transform=paperTransform(deckPose.top,paperHeight);
-  stage.dataset.depth=String(Math.min(stories.length,4));
+  updateRefresh();stage.dataset.depth=String(isRefreshing()&&!card.dataset.storyHash?4:Math.min(stories.length,4));
   stage.querySelectorAll('.back-paper').forEach((layer,index)=>{layer.style.transform=paperTransform(deckPose.back[index],paperHeight);});
 }
 function loadSamples(){
@@ -96,9 +103,10 @@ function loadSamples(){
 }
 async function sync({refill=false,continuation=null}={}){
   if(demo||!auth.hasSession())return false;
-  if(!navigator.onLine){issue='Offline · unread sync will retry when the connection returns.';updateConnection();if(!stories.length)render();return false;}
+  if(!navigator.onLine){scanningMore=false;syncAgain=false;issue='Offline · unread sync will retry when the connection returns.';updateConnection();updateRefresh();if(!stories.length)render();return false;}
   if(syncing){syncAgain=true;return syncTask;}
-  const v=version,scope=selected;syncing=true;updateConnection();
+  const v=version,scope=selected;syncing=true;updateConnection();updateRefresh();
+  if(!card.dataset.storyHash&&!busy&&!dragging)render();
   syncTask=(async()=>{
     try{
       const metadata=await api('feeds');if(v!==version)return false;
@@ -107,7 +115,7 @@ async function sync({refill=false,continuation=null}={}){
       const previous=stories[0]?.story_hash;stories=stories.filter(s=>eligibleStory(s,feeds));
       if(previous&&previous!==stories[0]?.story_hash&&!busy&&!dragging){window.scrollTo(0,0);render();}
       const ids=selectedFeeds(),known=new Set([...stories.map(s=>s.story_hash),...consumed]);
-      const empty=stories.length===0;let incoming=[];
+      let incoming=[];
       if(ids.length){
         const order='oldest';
         const result=await readVisibleWindow(async page=>{
@@ -124,7 +132,7 @@ async function sync({refill=false,continuation=null}={}){
 
       }
       if(v!==version)return false;
-      stories=appendUnread(stories,incoming.filter(s=>eligibleStory(s,feeds)),consumed,deferred,card.dataset.storyHash===stories[0]?.story_hash);lastSync=Date.now();issue='';
+      stories=appendUnread(stories,incoming.filter(s=>eligibleStory(s,feeds)),consumed,deferred,card.dataset.storyHash===stories[0]?.story_hash);lastSync=Date.now();issue='';scopeChecked=true;
       if(resume?.authenticated){
         let current=stories.find(s=>s.story_hash===resume.hash);
         if(!current&&resume.hash){try{const result=await api('story?hash='+encodeURIComponent(resume.hash));current=result.stories?.find(s=>s.story_hash===resume.hash);}catch{/* If the saved story is unavailable, continue with current unread. */}}
@@ -138,11 +146,11 @@ async function sync({refill=false,continuation=null}={}){
       // Background refresh must never replace the article DOM or its scroll state.
       if(!card.dataset.storyHash&&!busy&&!dragging)render();
       prepare(stories[1]);return true;
-    }catch(error){if(v===version){noteIssue(error);status.textContent=issue;}return false;}
+    }catch(error){if(v===version){scanningMore=false;noteIssue(error);status.textContent=issue;}return false;}
     finally{
-      syncing=false;updateConnection();window.dispatchEvent(new Event('fieldnotes:idle'));
+      syncing=false;updateConnection();updateRefresh();window.dispatchEvent(new Event('fieldnotes:idle'));
       if(v===version&&!stories.length&&!busy&&!dragging)render();
-      if(syncAgain){syncAgain=false;queueMicrotask(()=>sync());}
+      if(syncAgain)queueMicrotask(()=>{syncAgain=false;sync();});
     }
   })();
   return syncTask;
@@ -226,7 +234,7 @@ bindSwipe(card,{
   onCancel:resetDrag,onRelease:act
 });
 $('read').onclick=()=>act('read');$('share').onclick=()=>act('share');
-picker.onchange=()=>{scanningMore=false;selected=picker.value;const scope=[...menu.folders,...menu.feeds].find(f=>f.value===selected);scopeFeeds=scope?.feeds||[];version++;stories=[];prepared.clear();window.scrollTo(0,0);if(demo)loadSamples();else{render();sync();}};
+picker.onchange=()=>{scanningMore=false;scopeChecked=false;issue='';selected=picker.value;const scope=[...menu.folders,...menu.feeds].find(f=>f.value===selected);scopeFeeds=scope?.feeds||[];version++;stories=[];prepared.clear();window.scrollTo(0,0);if(demo)loadSamples();else{render();sync();}};
 $('account').onclick=async()=>{
   if(auth.hasSession()){
     version++;let message='Disconnected. Local NewsBlur access was cleared.';
@@ -238,10 +246,10 @@ $('closeLogin').onclick=()=>$('login').close();
 $('loginForm').onsubmit=async event=>{event.preventDefault();const button=event.currentTarget.querySelector('button');button.disabled=true;try{auth.setClientId($('clientId').value);location.assign(await auth.begin());}catch(error){$('loginError').textContent=error.message;button.disabled=false;}};
 $('returnForm').onsubmit=async event=>{
   event.preventDefault();const button=event.currentTarget.querySelector('button');button.disabled=true;const value=$('pastedCode').value;$('pastedCode').value='';
-  try{await auth.finish(value);demo=false;version++;consumed.clear();deferred.clear();stories=[];selected='all';render();await sync();$('login').close();}catch(error){$('loginError').textContent=error.message;}finally{button.disabled=false;}
+  try{await auth.finish(value);demo=false;scopeChecked=false;issue='';version++;consumed.clear();deferred.clear();stories=[];selected='all';render();await sync();$('login').close();}catch(error){$('loginError').textContent=error.message;}finally{button.disabled=false;}
 };
 function startDemo(){
-  version++;demo=true;scanningMore=false;issue='';lastSync=0;selected='all';scopeFeeds=[];consumed.clear();deferred.clear();prepared.clear();
+  version++;demo=true;scopeChecked=true;scanningMore=false;issue='';lastSync=0;selected='all';scopeFeeds=[];consumed.clear();deferred.clear();prepared.clear();
   feeds={'1':{feed_title:'The Everyday',nt:2},'2':{feed_title:'Common Ground',nt:1}};rawFolders=[{Life:[1]},{Design:[2]}];loadSamples();status.textContent='Sample stories · connect in Settings';updateConnection();
 }
 window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=!navigator.onLine||busy||gestureActive||syncing||preparing>0||$('login').open||$('settings').open;});
