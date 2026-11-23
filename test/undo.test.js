@@ -1,0 +1,56 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {animateUndoToast,createUndoToast,restoreUndoQueue} from '../public/undo.js';
+import {requestFor,configureAuth,api} from '../public/newsblur.js';
+
+function setup(onUndo=async()=>{}){
+  let clock=0,next=0,allowed=true;const timers=new Map(),errors=[],region=new EventTarget();
+  const button={hidden:true,disabled:false,offsetHeight:150,attributes:{},setAttribute(name,value){this.attributes[name]=value;},animate:()=>({finished:Promise.resolve(),cancel:()=>{}})},title={},subtitle={};
+  const toast=createUndoToast({button,title,subtitle,region,onUndo,onError:e=>errors.push(e),canUndo:()=>allowed,now:()=>clock,schedule:(fn,ms)=>{const id=++next;timers.set(id,{fn,at:clock+ms});return id;},unschedule:id=>timers.delete(id)});
+  return {toast,button,title,subtitle,errors,region,setNow:value=>clock=value,allow:value=>allowed=value,advance(ms){clock+=ms;for(const [id,item]of [...timers])if(item.at<=clock){timers.delete(id);item.fn();}}};
+}
+const record=(title='Marked as read')=>({title});
+const story=(hash,day)=>({story_hash:hash,read_status:0,story_timestamp:day});
+
+test('toast reuses the geocaching damped rise and roll and settles centered in about one second',()=>{
+  let frames,options;animateUndoToast({offsetHeight:150,animate:(f,o)=>{frames=f;options=o;return {finished:Promise.resolve()};}});
+  assert.equal(frames.length,121);assert.equal(frames[0].transform,'translate(-50%,215px) rotate(-11deg)');assert.equal(frames.at(-1).transform,'translate(-50%,0px) rotate(0deg)');assert.ok(options.duration>900&&options.duration<1000);assert.ok(frames.some(f=>/translate\(-50%,-/.test(f.transform)),'rise must overshoot rather than slide linearly');
+  assert.equal(animateUndoToast({animate:()=>assert.fail()},true),null);
+});
+
+test('whole toast undoes once; the normal window lasts five seconds',async()=>{
+  const calls=[],s=setup(async r=>calls.push(r));s.toast.show(record());assert.equal(s.button.hidden,false);assert.equal(s.title.textContent,'Marked as read');assert.equal(s.subtitle.textContent,'tap to undo');s.advance(4999);assert.equal(s.toast.active,true);await s.button.onclick({target:s.subtitle});assert.equal(calls.length,1);assert.equal(s.button.hidden,true);assert.equal(s.toast.active,false);
+  const expired=setup(()=>assert.fail('expired action must not be undone'));expired.toast.show(record());expired.advance(5000);assert.equal(expired.button.hidden,true);await expired.button.onclick();
+});
+
+test('expiration uses wall-clock time even when a suspended browser delays its timer',async()=>{
+  const s=setup(()=>assert.fail());s.toast.show(record());s.setNow(7000);await s.button.onclick();assert.equal(s.toast.active,false);
+  s.toast.show(record());s.setNow(13000);s.region.dispatchEvent(new Event('visibilitychange'));assert.equal(s.button.hidden,true);
+});
+
+test('a newer successful swipe replaces the old record and timer',async()=>{
+  const calls=[],s=setup(async r=>calls.push(r));const first=record(),second=record('Sent to bottom of deck');s.toast.show(first);s.advance(4000);s.toast.show(second);s.advance(1000);assert.equal(s.button.hidden,false);await s.button.onclick();assert.deepEqual(calls,[second]);
+});
+
+test('pending undo cannot be double-submitted or expire halfway through a request',async()=>{
+  let finish,calls=0;const s=setup(()=>{calls++;return new Promise(resolve=>finish=resolve);});s.toast.show(record());const pending=s.button.onclick();assert.equal(s.button.disabled,true);await s.button.onclick();s.advance(8000);assert.equal(calls,1);assert.equal(s.toast.active,true);finish();await pending;assert.equal(s.toast.active,false);
+});
+
+test('a failed undo keeps the last action retryable and reports the failure',async()=>{
+  let fail=true;const s=setup(async()=>{if(fail)throw Error('Cannot mark this story unread');});s.toast.show(record());await s.button.onclick();assert.equal(s.errors.length,1);assert.equal(s.button.hidden,false);assert.equal(s.subtitle.textContent,'tap to undo');assert.equal(s.button.disabled,false);fail=false;await s.button.onclick();assert.equal(s.toast.active,false);
+});
+
+test('busy gestures cannot undo a previous action or extend its window',async()=>{
+  const s=setup(()=>assert.fail());s.toast.show(record());s.allow(false);await s.button.onclick();s.advance(5000);assert.equal(s.toast.active,false);
+});
+
+test('queue undo restores the card and prior deferred FIFO while retaining background arrivals',()=>{
+  const a=story('A',1),b=story('B',2),c=story('C',3),d=story('D',4),consumed=new Set(['A','X']);
+  const read=restoreUndoQueue({story:a,queue:[a,b,c],deferred:[]},[b,c,d],consumed);assert.deepEqual(read.stories.map(s=>s.story_hash),['A','B','C','D']);assert.deepEqual([...read.consumed],['X']);assert.equal(consumed.has('A'),true,'input state must not mutate before server confirmation');
+  const defer=restoreUndoQueue({story:b,queue:[b,c,a],deferred:['A','B']},[c,d,a,b],new Set());assert.deepEqual(defer.stories.map(s=>s.story_hash),['B','C','D','A']);assert.deepEqual([...defer.deferred],['A','B']);assert.equal(new Set(defer.stories.map(s=>s.story_hash)).size,4);
+});
+
+test('mark-unread uses the documented fixed NewsBlur endpoint and surfaces provider refusal',async()=>{
+  const request=requestFor('unread',{hash:'12:abc'});assert.equal(request.url,'https://www.newsblur.com/reader/mark_story_hash_as_unread');assert.equal(request.options.method,'POST');assert.equal(request.options.credentials,'omit');assert.equal(String(request.options.body),'story_hash=12%3Aabc');
+  let calls=0;configureAuth({request:async()=>{calls++;return new Response(JSON.stringify({code:-1,message:'This story is too old to mark unread.'}),{status:200});}});await assert.rejects(api('unread',{hash:'12:abc'}),/too old/);assert.equal(calls,1);
+});

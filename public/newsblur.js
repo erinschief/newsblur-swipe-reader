@@ -14,6 +14,7 @@ export function requestFor(path,body){
   }else if(operation==='text')remote='/rss_feeds/original_text?'+new URLSearchParams({story_hash:local.searchParams.get('hash')||''});
   else if(operation==='story')remote='/reader/river_stories?'+new URLSearchParams({h:local.searchParams.get('hash')||'',read_filter:'unread',include_hidden:'false',order:'oldest'});
   else if(operation==='read'){remote='/reader/mark_story_hashes_as_read';fields={story_hash:body.hash};}
+  else if(operation==='unread'){remote='/reader/mark_story_hash_as_unread';fields={story_hash:body.hash};}
   else throw new Error('Unsupported NewsBlur operation');
   return {url:origin+remote,options:{method:fields?'POST':'GET',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',...(fields?{headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields)}:{})}};
 }
@@ -21,6 +22,6 @@ async function send(path,body){
   if(!auth)throw new Error('Connect your NewsBlur account first.');
   const {url,options}=requestFor(path,body),r=await auth.request(url,options);
   if(!r.ok)throw new Error(r.status===403?'NewsBlur denied access. Confirm this OAuth app has read and write permission.':'NewsBlur request failed. Please retry.');
-  const data=await r.json();if(data.code<0||data.authenticated===false)throw new Error('NewsBlur rejected the request.');return data;
+  const data=await r.json();if(data.code<0||data.authenticated===false)throw new Error(path==='unread'&&data.message?String(data.message).slice(0,500):'NewsBlur rejected the request.');return data;
 }
 export async function api(path,body){if(path==='feeds')await send('probe');return send(path,body);}

@@ -30,35 +30,39 @@ export function tuckUnderDeck(stage,{height,dy=0,targetTransform,reducedMotion=f
   return {finished:animation.finished.catch(()=>{}).finally(cancel),cancel};
 }
 
-export function scatteredLayout(count,{width,height,turn=0}){
+export function scatteredLayout(count,{width,height,turn=0,awayMs=0}){
   const cardWidth=Math.min(178,Math.max(136,width*.44)),cardHeight=cardWidth*1.35;
   const positions=[[.01,.02],[.99,.2],[.38,.48],[.04,.98],[.98,.97],[.01,.5],[.64,.72],[.48,.03]];
-  const left=12,top=Math.min(52,height*.09),spanX=Math.max(0,width-cardWidth-24),spanY=Math.max(0,height-cardHeight-top-12);
-  return {width:cardWidth,height:cardHeight,cards:positions.slice(0,Math.min(8,count)).map(([x,y],i)=>({x:left+spanX*Math.max(0,Math.min(1,x+Math.sin(turn*2+i)*.12)),y:top+spanY*Math.max(0,Math.min(1,y+Math.cos(turn+i*3)*.1)),angle:(i%2?1:-1)*(5+(turn+i*3)%8)}))};
+  const messier=awayMs>60*60*1000,left=messier?-20:12,top=Math.min(messier?20:52,height*.09),bottom=messier?-16:12;
+  const spanX=Math.max(0,width-cardWidth-left*2),spanY=Math.max(0,height-cardHeight-top-bottom);
+  return {width:cardWidth,height:cardHeight,cards:positions.slice(0,Math.min(8,count)).map(([x,y],i)=>({x:left+spanX*Math.max(0,Math.min(1,x+Math.sin(turn*2+i)*(messier?.22:.12))),y:top+spanY*Math.max(0,Math.min(1,y+Math.cos(turn+i*3)*(messier?.18:.1))),angle:(i%2?1:-1)*((messier?9:5)+(turn+i*3)%(messier?12:8))}))};
 }
 
 // Temporary title/author snapshots only. The real article and scroll never move.
-export function scatterDeck(container,{stage,stories,width,height,turn=0,target,reducedMotion=false,schedule=setTimeout,unschedule=clearTimeout}){
+export function scatterDeck(container,{stage,stories,width,height,turn=0,awayMs=0,target,reducedMotion=false,schedule=setTimeout,unschedule=clearTimeout}){
   if(reducedMotion||!container.animate||!stories.length)return {play:()=>Promise.resolve(),cancel:()=>{}};
-  const layout=scatteredLayout(stories.length,{width,height,turn}),doc=container.ownerDocument;
+  const layout=scatteredLayout(stories.length,{width,height,turn,awayMs}),doc=container.ownerDocument;
   const overlay=doc.createElement('div');overlay.className='return-tidy';overlay.setAttribute('aria-hidden','true');
+  const underlay=doc.createElement('div');underlay.className='return-tidy return-tidy-under';underlay.setAttribute('aria-hidden','true');
   const cards=layout.cards.map((pose,i)=>{
     const card=doc.createElement('div'),skin=doc.createElement('div'),title=doc.createElement('h2'),author=doc.createElement('p');
     card.className='return-card';skin.className='return-card-paper';title.textContent=stories[i].story_title||'Untitled story';author.textContent=stories[i].story_authors||'Unknown author';
     card.style.width=layout.width+'px';card.style.height=layout.height+'px';card.style.transform=`translate3d(${pose.x}px,${pose.y}px,0)`;skin.style.transform=`rotate(${pose.angle}deg)`;
     card.append(skin,title,author);overlay.append(card);return {card,skin,pose};
   });
-  container.append(overlay);
-  let animations=[],timer=null,closed=false,playing=false;
-  const cancel=()=>{if(closed)return;closed=true;if(timer!==null)unschedule(timer);animations.forEach(a=>a.cancel());overlay.remove();stage.classList.remove('return-collecting');};
+  container.append(overlay);container.append(underlay);
+  let animations=[],timers=[],closed=false,playing=false;
+  const cancel=()=>{if(closed)return;closed=true;timers.forEach(unschedule);animations.forEach(a=>a.cancel());overlay.remove();underlay.remove();stage.classList.remove('return-collecting');};
   return {cancel,play:async()=>{
     if(closed||playing)return;playing=true;
     try{
       const rect=target(),x=Math.max(18,Math.min(width-layout.width-18,rect.left+(rect.width-layout.width)/2)),y=Math.max(76,Math.min(height-layout.height-24,rect.top+36));
-      timer=schedule(()=>{if(!closed)stage.classList.add('return-collecting');},2650);
+      stage.classList.add('return-collecting');
       cards.forEach(({card,skin,pose},i)=>{
-        const delay=i*60,options={duration:3000-delay,delay,easing:'cubic-bezier(.45,0,.25,1)',fill:'forwards'};
-        animations.push(card.animate([{transform:`translate3d(${pose.x}px,${pose.y}px,0) scale(1)`,opacity:1},{transform:`translate3d(${pose.x}px,${pose.y}px,0) scale(1)`,opacity:1,offset:.2},{transform:`translate3d(${x}px,${y}px,0) scale(.78)`,opacity:1,offset:.94},{transform:`translate3d(${x}px,${y}px,0) scale(.65)`,opacity:0}],options));
+        const delay=i*50,options={duration:2500-delay,delay,easing:'linear',fill:'forwards'};
+        const entryX=pose.x+layout.width/2<rect.left+rect.width/2?rect.left-layout.width*.65:rect.left+rect.width-layout.width*.35;
+        timers.push(schedule(()=>{if(!closed)underlay.append(card);},delay+options.duration*.68));
+        animations.push(card.animate([{transform:`translate3d(${pose.x}px,${pose.y}px,0) scale(1)`,offset:0},{transform:`translate3d(${pose.x}px,${pose.y}px,0) scale(1)`,offset:.16,easing:'cubic-bezier(.35,0,.2,1)'},{transform:`translate3d(${entryX}px,${y}px,0) scale(.9)`,offset:.68,easing:'cubic-bezier(.2,0,.2,1)'},{transform:`translate3d(${x}px,${y}px,0) scale(.85)`,offset:1}],options));
         animations.push(skin.animate([{transform:`rotate(${pose.angle}deg)`},{transform:'rotate(0deg)'}],options));
       });
       await Promise.allSettled(animations.map(a=>a.finished));
@@ -78,7 +82,7 @@ export function bindReturnTidy({page,document,canPlay,createEffect,onIdle=()=>{}
     if(document.visibilityState==='hidden'||!away)return;
     away=false;if(!canPlay()||(!everyReturn()&&now()-leftAt<=15*60*1000)){cancel();return;}
     let current;
-    try{current=createEffect();effect=current;await current.play();}catch{/* A decorative effect must not interrupt reading. */}
+    try{current=createEffect({awayMs:Math.max(0,now()-leftAt)});effect=current;await current.play();}catch{/* A decorative effect must not interrupt reading. */}
     finally{if(effect===current){effect=null;current?.cancel();onIdle();}}
   }
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leave();else enter();});

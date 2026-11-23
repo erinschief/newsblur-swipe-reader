@@ -9,6 +9,7 @@ import * as deck from '../public/deck.js';
 import * as motion from '../public/motion.js';
 import * as gestures from '../public/gestures.js';
 import * as resume from '../public/resume.js';
+import * as undo from '../public/undo.js';
 
 class Element{
   constructor(tag='div'){this.tagName=tag;this.children=[];this.dataset={};this.style={};this.attributes={};this.value='';this.offsetHeight=320;const names=new Set();this.classList={toggle:(name,on)=>on?names.add(name):names.delete(name),add:name=>names.add(name),remove:name=>names.delete(name),contains:name=>names.has(name)};}
@@ -20,6 +21,7 @@ class Element{
   get selectedOptions(){return [];}
   setAttribute(name,value){this.attributes[name]=value;}
   addEventListener(){}
+  getBoundingClientRect(){return {top:100,left:20,width:350,height:320,bottom:420};}
   querySelector(){return new Element('svg');}
   querySelectorAll(){return this.layers||[];}
   cloneNode(){return new Element(this.tagName);}
@@ -28,17 +30,17 @@ class Element{
 const metadata=count=>({feeds:{1:{feed_title:'Fixture feed',active:true,nt:count}},folders:[{Fixture:[1]}]});
 const story=hash=>({story_hash:hash,story_feed_id:'1',story_title:'Story '+hash,story_timestamp:100,read_status:0,story_content:'<p>'+'Test article. '.repeat(100)+'</p>'});
 const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
-async function reader(){
+async function reader({demo=false,share}={}){
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
-  get('stage').layers=Array.from({length:3},()=>new Element());
+  get('undoToast').hidden=true;get('stage').layers=Array.from({length:3},()=>new Element());
   const requests=[],timers=[];let retry;
   const api=path=>new Promise((resolve,reject)=>requests.push({path,resolve,reject}));
-  const page=new EventTarget();Object.assign(page,{innerHeight:800,innerWidth:390,scrollY:0,scrollTo:()=>{}});
+  const page=new EventTarget();Object.assign(page,{innerHeight:800,innerWidth:390,scrollY:0,scrollTo:(x,y)=>{page.scrollY=y;}});
   const storage={getItem:()=>null,setItem:()=>{},removeItem:()=>{}};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>true}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:()=>{}},navigator:{onLine:true},location:{href:'https://reader.example/'},localStorage:storage,sessionStorage:storage,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,matchMedia:()=>({matches:true}),requestAnimationFrame:()=>1,cancelAnimationFrame:()=>{},setTimeout:fn=>timers.push(fn),setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:()=>{}},navigator:{onLine:true,share},location:{href:'https://reader.example/'},localStorage:storage,sessionStorage:storage,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:fn=>timers.push(fn),setInterval:()=>{},queueMicrotask});
   const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
   vm.runInContext(source,context);
-  return {get,requests,timers,retry:()=>retry(),navigator:context.navigator,title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent};
+  return {get,requests,timers,retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent};
 }
 
 test('empty-feed copy distinguishes refresh, failure, stale positive counts, and confirmed completion',()=>{
@@ -78,4 +80,36 @@ test('sparse-page continuation keeps the shuffle and refreshing copy between req
   for(let page=1;page<=16;page++){r.requests[page].resolve({stories:[],has_more:true});await flush();}
   assert.equal(r.timers.length,1);assert.equal(r.title(),'Refreshing feed…');assert.equal(r.get('stage').classList.contains('refreshing'),true);
   r.timers[0]();await flush();assert.equal(r.title(),'Refreshing feed…');r.requests[17].reject(new Error('Retry needed'));await flush();assert.equal(r.title(),'Unable to refresh feed.');assert.equal(r.get('stage').classList.contains('refreshing'),false);
+});
+
+
+test('a read swipe undo confirms NewsBlur unread before restoring original nodes, count, and scroll',async()=>{
+  const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});await flush();
+  const original=r.get('cardContent').children[0];r.run('window.scrollY=540;dragging=gestureActive=true;');const action=r.run("act('read',130)");
+  assert.equal(r.requests[2].path,'read');r.requests[2].resolve({code:1});await action;assert.equal(r.title(),'Story B');assert.equal(r.get('undoToast').hidden,false);assert.equal(r.get('undoTitle').textContent,'Marked as read');
+  const reversing=r.get('undoToast').onclick();assert.equal(r.requests[4].path,'unread');assert.equal(r.title(),'Story B','wait for NewsBlur before restoring UI');
+  r.requests[3].resolve(metadata(1));await flush();r.requests[4].resolve({code:1});await flush();assert.equal(r.requests[5].path,'feeds');r.requests[5].resolve(metadata(2));await reversing;
+  assert.equal(r.title(),'Story A');assert.equal(r.get('cardContent').children[0],original);assert.equal(r.run('window.scrollY'),540);assert.equal(r.get('undoToast').hidden,true);assert.equal(r.run('menu.total'),2);
+});
+
+test('failed remote undo preserves the current article and leaves the toast retryable',async()=>{
+  const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});await flush();
+  r.run('dragging=gestureActive=true;');const action=r.run("act('read',130)");r.requests[2].resolve({code:1});await action;
+  const current=r.get('cardContent').children[0],reversing=r.get('undoToast').onclick();r.requests[4].reject(new Error('Story is too old to mark unread'));await reversing;
+  assert.equal(r.get('cardContent').children[0],current);assert.equal(r.title(),'Story B');assert.equal(r.get('undoToast').hidden,false);assert.match(r.get('status').textContent,/too old/);r.run('undoToast.clear(false)');
+});
+
+test('send-to-bottom undo restores the original card and queue without a network mutation',async()=>{
+  const r=await reader({demo:true}),original=r.get('cardContent').children[0],title=r.title();r.run('dragging=gestureActive=true;');await r.run("act('defer',0,{axis:'down',dy:150})");assert.notEqual(r.title(),title);assert.equal(r.get('undoToast').hidden,false);
+  await r.get('undoToast').onclick();assert.equal(r.title(),title);assert.equal(r.get('cardContent').children[0],original);assert.equal(r.run('menu.total'),3);assert.equal(r.run('deferred.size'),0);assert.equal(r.requests.length,0);
+});
+
+test('successful sharing can undo its read state without sharing twice; cancellation creates no toast',async()=>{
+  let shares=0;const r=await reader({demo:true,share:async()=>{shares++;}}),first=r.title();r.run('dragging=gestureActive=true;');await r.run("act('share',-130)");await r.get('undoToast').onclick();assert.equal(r.title(),first);assert.equal(shares,1);assert.equal(r.run('menu.total'),3);
+  const cancelled=await reader({demo:true,share:async()=>{throw Object.assign(new Error('Cancelled'),{name:'AbortError'});}}),before=cancelled.title();cancelled.run('dragging=gestureActive=true;');await cancelled.run("act('share',-130)");assert.equal(cancelled.title(),before);assert.equal(cancelled.get('undoToast').hidden,true);
+});
+
+test('footer-button actions and failed marks do not create drag-undo notifications',async()=>{
+  const r=await reader({demo:true});await r.run("act('read')");assert.equal(r.get('undoToast').hidden,true);
+  const failure=await reader();failure.requests[0].resolve(metadata(2));await flush();failure.requests[1].resolve({stories:[story('A')],has_more:false});await flush();failure.run('dragging=gestureActive=true;');const action=failure.run("act('read',130)");failure.requests[2].reject(new Error('Offline'));await action;assert.equal(failure.title(),'Story A');assert.equal(failure.get('undoToast').hidden,true);
 });

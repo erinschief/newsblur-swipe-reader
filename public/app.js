@@ -8,19 +8,25 @@ import {appendUnread,libraryOptions,normalizeFeeds,unreadCount,sendToBottom} fro
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume} from './resume.js';
 import {initSettings} from './preferences.js';
+import {createUndoToast,restoreUndoQueue} from './undo.js';
 const $=id=>document.getElementById(id),card=$('card'),content=$('cardContent'),paper=$('cardPaper'),stage=$('stage'),picker=$('picker'),status=$('status');
 const deviceStorage={getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value),removeItem:key=>localStorage.removeItem(key)};
 const auth=createAuth({storage:deviceStorage,baseUrl:new URL('./',location.href).href});
 configureAuth(auth);
 let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:0};
 let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null;
-let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null;
+let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null,undoing=false;
 let deckPose=deckLayout(0);
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
 const prepared=new Map(),consumed=new Set(),deferred=new Set();
 const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
 let resume=takeUpdateResume(updateStorage),resumeScroll=null,preparing=0;
 const settings=initSettings({storage:deviceStorage,onRetry:()=>sync()});
+undoToast=createUndoToast({button:$('undoToast'),title:$('undoTitle'),subtitle:$('undoSubtitle'),region:document,onUndo:undoAction,
+  canUndo:()=>!busy&&!gestureActive&&!$('settings').open&&!$('login').open,
+  onError:error=>{if(!demo)noteIssue(error);status.textContent=error.message||'Could not undo. Tap the notification to retry.';},
+  onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle')),reducedMotion:()=>matchMedia('(prefers-reduced-motion: reduce)').matches
+});
 function updateConnection(){settings.connection({connected:auth.hasSession(),issue,lastSync,syncing});}
 function noteIssue(error){issue=error.message||'NewsBlur is unavailable. Please retry.';updateConnection();}
 const sample=[['The quiet pleasure of taking the long way home','Maya Chen','The Everyday','Life'],['What a city can learn from its trees','Oliver Reed','Common Ground','Design'],['A small observatory, a very big sky','Nora Ellis','The Everyday','Life']].map(([title,author,publisher,folder],i)=>({story_hash:'sample:'+i,story_feed_id:String(i%2+1),story_title:title,story_authors:author,publisher,folder,story_date:'2026-11-20T09:00:00Z',story_permalink:'https://example.com/?story='+i,story_content:`<p>There is a different kind of attention that comes with slowing down. On an ordinary morning, the familiar can become something worth looking at again.</p><h2>Room to notice</h2>${Array.from({length:7},(_,j)=>`<p>${['A walk without a destination makes space for small discoveries: light moving across a wall, the rhythm of a neighborhood, a garden just beyond the pavement.','The best ideas often begin with a simple question. What would change if we made a little more room for curiosity in the everyday?','These quiet observations add up. Over time, they become a way of understanding the places we share and the people who make them feel like home.'][j%3]}</p>`).join('')}`}));
@@ -62,7 +68,7 @@ function prepare(s){
   })());
   return prepared.get(s.story_hash);
 }
-function render(){
+function render(restored=null){
   stories=stories.filter(s=>eligibleStory(s,feeds));
   content.replaceChildren();card.dataset.storyHash=stories[0]?.story_hash||'';dx=0;dy=0;pullDistance=0;dragAxis='horizontal';paint();updateRefresh();
   $('topHint').hidden=deckTurn>0||!stories.length;
@@ -74,6 +80,9 @@ function render(){
     const message=document.createElement('p');message.className='refresh-copy';message.setAttribute('role','status');message.textContent=state.detail;content.append(message);
     if(state.kind!=='refreshing'){const button=document.createElement('button');button.textContent=demo?'Read samples again':'Refresh feed';button.onclick=()=>{if(demo){consumed.clear();loadSamples();}else sync();};content.append(button);}
     applyDeck();return;
+  }
+  if(restored?.story===stories[0]&&restored.nodes.length){
+    content.append(...restored.nodes);applyDeck();requestAnimationFrame(()=>window.scrollTo(0,restored.scrollY));prepare(stories[1]);return;
   }
   const s=stories[0],h=document.createElement('h1');h.textContent=s.story_title;content.append(h);
   const m=document.createElement('div');m.className='meta';
@@ -103,6 +112,7 @@ function loadSamples(){
   options();render();
 }
 async function sync({refill=false,continuation=null}={}){
+  if(undoing){syncAgain=true;return false;}
   if(demo||!auth.hasSession())return false;
   if(!navigator.onLine){scanningMore=false;syncAgain=false;issue='Offline · unread sync will retry when the connection returns.';updateConnection();updateRefresh();if(!stories.length)render();return false;}
   if(syncing){syncAgain=true;return syncTask;}
@@ -165,7 +175,9 @@ function setPivot(clientY){
 async function act(action,releaseDx=0,motion={}){
   if(busy||!stories.length)return;
   if(card.dataset.storyHash!==stories[0].story_hash){resetDrag();return;}
-  busy=true;const s=stories[0];let marking=false,tuck=null;
+  const fromDrag=dragging||gestureActive,s=stories[0],bucket=storyScore(s)>0?'ps':'nt';
+  const undo=fromDrag?{action,story:s,queue:stories.slice(),deferred:[...deferred],deckTurn,scrollY:window.scrollY,nodes:Array.from(content.childNodes||content.children),scope:selected,demo,bucket,bucketBefore:Number(feeds[s.story_feed_id]?.[bucket]||0)}:null;
+  busy=true;let marking=false,tuck=null;
   if(frame){cancelAnimationFrame(frame);frame=0;}
   if(!dragging)setPivot(window.innerHeight/2);
   gestureActive=false;dragging=false;dragAxis=['up','down'].includes(motion.axis)?motion.axis:'horizontal';pullDistance=dragAxis==='horizontal'?0:Math.abs(motion.dy);dy=(dragAxis==='down'?1:-1)*Math.min(180,pullDistance*.65);dx=releaseDx;paint();highlightAction(action,true);
@@ -195,9 +207,35 @@ async function act(action,releaseDx=0,motion={}){
       tuck=tuckUnderDeck(stage,{height:paperHeight,dy:departureDy,targetTransform:paperTransform(deckPose.back[0],paperHeight),reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
       await tuck.finished;
     }
+    if(undo){undo.title=action==='defer'?'Sent to bottom of deck':action==='share'?'Shared & marked read':'Marked as read';undoToast.show(undo);}else undoToast.clear();
     if(!demo&&stories.filter(item=>!deferred.has(item.story_hash)).length<10)sync({refill:true});
   }catch(error){if(marking)noteIssue(error);status.textContent=error.name==='AbortError'?'Share cancelled. Kept unread.':error.message||'Sharing failed. Kept unread.';}
   finally{tuck?.cancel();departure.cancel();busy=false;resetDrag();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;updateConnection();}
+}
+async function undoAction(record){
+  if(record.scope!==selected||record.demo!==demo)throw new Error('This reading selection has changed.');
+  busy=undoing=true;const v=++version;
+  $('read').disabled=$('share').disabled=picker.disabled=$('account').disabled=true;
+  try{
+    let metadata=null;
+    if(record.action!=='defer'&&!demo){
+      await api('unread',{hash:record.story.story_hash});
+      try{metadata=await api('feeds');}catch(error){noteIssue(error);}
+    }
+    if(v!==version||record.scope!==selected||record.demo!==demo)throw new Error('This reading selection has changed.');
+    if(metadata){feeds=normalizeFeeds(metadata.feeds);rawFolders=metadata.folders||[];issue='';lastSync=Date.now();}
+    else if(record.action!=='defer'){
+      const feed=feeds[record.story.story_feed_id];if(feed)feed[record.bucket]=demo?record.bucketBefore:Math.max(Number(feed[record.bucket]||0),record.bucketBefore);
+    }
+    record.story.read_status=0;
+    const restored=restoreUndoQueue(record,stories,consumed);
+    consumed.clear();restored.consumed.forEach(hash=>consumed.add(hash));deferred.clear();restored.deferred.forEach(hash=>deferred.add(hash));
+    stories=restored.stories.filter(story=>eligibleStory(story,feeds));deckTurn=record.deckTurn;prepared.set(record.story.story_hash,Promise.resolve(record.story));
+    options();render(record);status.textContent=stories[0]===record.story?'Action undone. Restored unread story.':'Action undone. Story is hidden by your current NewsBlur filters.';
+  }finally{
+    busy=undoing=false;resetDrag();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;updateConnection();
+    if(!demo){syncAgain=false;sync({refill:true});}
+  }
 }
 function paint(){
   frame=0;
@@ -235,8 +273,9 @@ bindSwipe(card,{
   onCancel:resetDrag,onRelease:act
 });
 $('read').onclick=()=>act('read');$('share').onclick=()=>act('share');
-picker.onchange=()=>{scanningMore=false;scopeChecked=false;issue='';selected=picker.value;const scope=[...menu.folders,...menu.feeds].find(f=>f.value===selected);scopeFeeds=scope?.feeds||[];version++;stories=[];prepared.clear();window.scrollTo(0,0);if(demo)loadSamples();else{render();sync();}};
+picker.onchange=()=>{undoToast.clear(false);scanningMore=false;scopeChecked=false;issue='';selected=picker.value;const scope=[...menu.folders,...menu.feeds].find(f=>f.value===selected);scopeFeeds=scope?.feeds||[];version++;stories=[];prepared.clear();window.scrollTo(0,0);if(demo)loadSamples();else{render();sync();}};
 $('account').onclick=async()=>{
+  undoToast.clear(false);
   if(auth.hasSession()){
     version++;let message='Disconnected. Local NewsBlur access was cleared.';
     try{await auth.disconnect();}catch(error){message=error.message;}
@@ -250,10 +289,11 @@ $('returnForm').onsubmit=async event=>{
   try{await auth.finish(value);demo=false;scopeChecked=false;issue='';version++;consumed.clear();deferred.clear();stories=[];selected='all';render();await sync();$('login').close();}catch(error){$('loginError').textContent=error.message;}finally{button.disabled=false;}
 };
 function startDemo(){
+  undoToast?.clear(false);
   version++;demo=true;scopeChecked=true;scanningMore=false;issue='';lastSync=0;selected='all';scopeFeeds=[];consumed.clear();deferred.clear();prepared.clear();
   feeds={'1':{feed_title:'The Everyday',nt:2},'2':{feed_title:'Common Ground',nt:1}};rawFolders=[{Life:[1]},{Design:[2]}];loadSamples();status.textContent='Sample stories · connect in Settings';updateConnection();
 }
-window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||$('login').open||$('settings').open;});
+window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||undoToast?.active||$('login').open||$('settings').open;});
 window.addEventListener('fieldnotes:save-update',()=>saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:stories[0]?.story_hash||'',scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:auth.hasSession(),deckTurn,consumedDemo:demo?[...consumed]:[]}));
 for(const id of ['login','settings'])$(id).addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
 if(auth.hasSession()){
@@ -274,7 +314,7 @@ let returnTurn=0;
 returnTidy=bindReturnTidy({page:window,document,
   canPlay:()=>stories.length>0&&card.dataset.storyHash===stories[0]?.story_hash&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&$('aboutPopover').hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&(window.visualViewport?.scale||1)===1,
   everyReturn:()=>settings.tidyEveryReturn(),
-  createEffect:()=>scatterDeck(document.body,{stage,stories:stories.slice(0,8),width:window.visualViewport?.width||window.innerWidth,height:window.visualViewport?.height||window.innerHeight,turn:++returnTurn,target:()=>card.getBoundingClientRect()}),
+  createEffect:({awayMs})=>scatterDeck(document.body,{stage,stories:stories.slice(0,8),width:window.visualViewport?.width||window.innerWidth,height:window.visualViewport?.height||window.innerHeight,turn:++returnTurn,awayMs,target:()=>card.getBoundingClientRect()}),
   onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle'))
 });
 function foreground(){if(document.visibilityState!=='hidden'&&auth.hasSession()&&!demo&&Date.now()-lastSync>15000)sync();}
