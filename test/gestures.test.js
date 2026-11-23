@@ -2,9 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {bindSwipe,atArticleEnd,atArticleTop} from '../public/gestures.js';
 import {direction} from '../public/logic.js';
-function setup({atEnd=false,atTop=false}={}){
+function setup({atEnd=false,atTop=false,safeTop}={}){
   const handlers={},moves=[],actions=[],pulls=[],downPulls=[],releases=[];let resets=0,allowed=true;
-  const card={addEventListener:(name,fn,options)=>handlers[name]={fn,options},setPointerCapture:()=>{}};
+  const card={ownerDocument:{getElementById:()=>safeTop===undefined?null:{getBoundingClientRect:()=>({top:safeTop,bottom:844})}},addEventListener:(name,fn,options)=>handlers[name]={fn,options},setPointerCapture:()=>{}};
   bindSwipe(card,{canStart:()=>allowed,onStart:()=>{},onMove:x=>moves.push(x),onCancel:()=>resets++,canPullDown:()=>atTop,onPullDown:d=>downPulls.push(d),canPullUp:()=>atEnd,onPull:d=>pulls.push(d),onRelease:(a,dx,motion)=>{actions.push(a);releases.push({a,dx,motion});}});
   const fire=(name,props={})=>{let prevented=false;handlers[name].fn({target:card,cancelable:true,preventDefault:()=>prevented=true,...props});return prevented;};
   const point=(x,y=0)=>({identifier:7,clientX:x,clientY:y});
@@ -86,4 +86,20 @@ test('vertical action direction stays locked when both ends of a short card are 
 });
 test('top eligibility accounts for viewport position and the card’s own downward translation',()=>{
   assert.equal(atArticleTop({top:150},800),true);assert.equal(atArticleTop({top:-20},800),false);assert.equal(atArticleTop({top:790},800),false);assert.equal(atArticleTop({top:250},800,100),true);assert.equal(atArticleTop(undefined,800),false);
+});
+
+
+test('home-bar starts never arm a touch action or claim native scrolling after leaving the safe area',()=>{
+  for(const [x,y] of [[200,600],[20,820],[370,820],[200,844]]){
+    const s=setup({atEnd:true,atTop:true,safeTop:798});
+    s.start(200,820);assert.equal(s.move(x,y),false);
+    s.fire('touchend',{touches:[],changedTouches:[s.point(x,y)]});
+    assert.deepEqual(s.actions,[]);assert.deepEqual(s.moves,[]);assert.deepEqual(s.pulls,[]);assert.deepEqual(s.downPulls,[]);assert.equal(s.resets,0);
+  }
+});
+test('home-bar guard covers pointer starts and its boundary without limiting valid drags above it',()=>{
+  const s=setup({atEnd:true,safeTop:798}),props={pointerType:'pen',isPrimary:true,button:0,pointerId:9,clientX:200,clientY:798};
+  s.fire('pointerdown',props);s.fire('pointermove',{...props,clientY:500});s.fire('pointerup',{...props,clientY:500});assert.deepEqual(s.actions,[]);
+  s.start(200,797);assert.equal(s.move(200,600),true);s.fire('touchend',{touches:[],changedTouches:[s.point(200,600)]});assert.deepEqual(s.actions,['read']);
+  s.start(200,600);s.move(350,600);s.move(350,820);s.fire('touchend',{touches:[],changedTouches:[s.point(350,820)]});assert.deepEqual(s.actions,['read','read'],'a valid gesture may cross into the safe area');
 });

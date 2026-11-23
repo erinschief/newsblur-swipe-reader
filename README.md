@@ -309,3 +309,9 @@ Tests cover new/same-version receipts, acknowledgement persistence, first instal
 ## v28: linger before tidying
 
 Scattered return cards stay in their initial positions for an additional 500 ms before the existing movement begins. Each card retains its 900 ms travel, the 400 ms stagger span, whole-card rotation, and layer-switch timing relative to travel. The scene now completes within 1.8 seconds. Touching or scrolling still dismisses it immediately, and Reduce Motion remains respected.
+
+## v29: protect the home-bar edge
+
+A fixed bottom strip reserves the iPhone safe-area inset plus 12 px (at least 28 px on other screens) for native system gestures. It has no action handlers and uses the current page background. Article and cleared-stack swipes also reject starts inside its measured bounds, even if an event reaches their surface. Starting there and dragging into the article cannot arm an action. Drags that start above it keep their full travel range. Bottom page padding and the undo toast clear the protected strip.
+
+On iPhone Home Screen, scroll to an article end and swipe from the home bar to leave the app: it must stay unread and in place on return. Repeat with a cleared stack and confirm it does not change folders. Begin a pull just above the strip to verify marking read and folder navigation still work, and verify the undo toast is fully tappable above the strip. Tests cover touch/pointer starts, boundary coordinates, leaving the guard, valid pulls just above it, and drags crossing into it.

@@ -10,6 +10,9 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
   let active=null;
   const ignored=target=>target?.closest?.('a,button,input,select,textarea');
   function begin(id,x,y,target,kind){
+    // Read the fixed home-bar guard once at gesture start, never while tracking.
+    const safeArea=surface.ownerDocument?.getElementById?.('gestureSafeArea')?.getBoundingClientRect();
+    if(safeArea&&safeArea.bottom>safeArea.top&&y>=safeArea.top&&y<=safeArea.bottom)return;
     if(!canStart()||ignored(target))return;
     active={id,x,y,axis:null,kind,pullAllowed:false,downAllowed:false,verticalMode:null};onStart({x,y});active.pullAllowed=canPullUp();active.downAllowed=canPullDown();
   }
