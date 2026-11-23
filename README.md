@@ -219,3 +219,8 @@ Undo now restores the original article DOM, scroll, counts, and temporary deck o
 A failed unread write keeps the local restoration and shows a yellow sync issue in Settings. Use **Check for new stories** there to retry; reconnecting, returning to the page, and the periodic refresh also retry. The site does not report a refused change as saved. Pending changes stay in this page's memory; an explicit reload or closing the page discards any unsaved undo, and NewsBlur's actual state applies on the next load. Automatic app updates wait for pending changes. Disconnecting clears account-scoped retries. Sharing undo still cannot retract a handoff to another app.
 
 Validation covers immediate restoration before a delayed response, retained article nodes and scroll, stale metadata exclusion, server refusal and retry, same-story unread/read ordering, independent writes, account clearing, and layer changes only after a card fully clears the deck edge. Browser sample checks verified the compact bottom placement, full-toast click, restored article, revised insertion layering, and cleanup. On iPhone, repeat with a slow connection and airplane mode, undo and immediately read again, then reconnect and confirm the final unread state in NewsBlur. Use Debug to compare the return animation on a short and long article.
+
+
+## v19: smaller, softer undo toast
+
+The bottom undo toast is now 128 pixels wide (about 91 pixels tall), with proportionally smaller type, padding, and corners. It uses 85% opacity and a lighter shadow, including while disabled. Its bottom safe-area anchor, five-second undo window, and full-card tap target remain.
