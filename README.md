@@ -224,3 +224,9 @@ Validation covers immediate restoration before a delayed response, retained arti
 ## v19: smaller, softer undo toast
 
 The bottom undo toast is now 128 pixels wide (about 91 pixels tall), with proportionally smaller type, padding, and corners. It uses 85% opacity and a lighter shadow, including while disabled. Its bottom safe-area anchor, five-second undo window, and full-card tap target remain.
+
+## v20: visible app update progress
+
+The About button now swaps its information symbol for a rotating circular arrow while an existing app update downloads, waits for a safe reading moment, or activates. The old highlight ring is removed. The button remains usable to open About and read the detailed update status; its accessible label identifies downloading, waiting, or installation. Reduce Motion shows a stationary arrow. Failed downloads restore the ordinary information icon and show retry guidance. The automatic update and reading-position safeguards remain.
+
+Lifecycle checks cover downloading → deferred installation → activation, first installation, and failed-download cleanup, alongside the existing update tests.

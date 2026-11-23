@@ -14,10 +14,14 @@ if(!('serviceWorker'in navigator)||!isSecureContext){
       requested=true;checkStatus.textContent='Installing the new version automatically…';waiting.postMessage('ACTIVATE_UPDATE');return true;
     }
     function offer(){
-      const available=Boolean(reg.waiting&&reg.active);
-      const about=document.getElementById('aboutButton');about.classList.toggle('update-available',available);
-      about.setAttribute('aria-label',available?'About Fieldnotes · app update ready':'About Fieldnotes');
+      const available=Boolean(reg.waiting&&reg.active&&reg.waiting.state!=='redundant');
+      const downloading=Boolean(reg.active&&reg.installing&&!['redundant','activated'].includes(reg.installing.state));
       if(available)applyUpdate();
+      const updating=requested||available||downloading,about=document.getElementById('aboutButton');
+      about.classList.toggle('is-updating',updating);
+      about.setAttribute('aria-busy',String(updating));
+      about.setAttribute('aria-label',requested?'About Fieldnotes · installing app update':available?'About Fieldnotes · app update ready; waiting for reader':downloading?'About Fieldnotes · downloading app update':'About Fieldnotes');
+      if(downloading&&!available&&!requested)checkStatus.textContent='Downloading an app update…';
     }
     async function checkForUpdates(){
       if(!navigator.onLine){checkStatus.textContent='Offline. Reconnect to check for app updates.';return;}
@@ -32,8 +36,8 @@ if(!('serviceWorker'in navigator)||!isSecureContext){
     const observe=worker=>{
       if(!worker)return;
       const changed=()=>{
-        if(worker.state==='installed'||worker.state==='activated')offer();
-        if(worker.state==='redundant'){checkStatus.textContent='The update could not be installed. Check again to retry.';}
+        if(worker.state==='redundant'){requested=false;offer();checkStatus.textContent='The update could not be installed. Check again to retry.';}
+        else offer();
       };
       worker.addEventListener('statechange',changed);changed();
     };
