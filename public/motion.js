@@ -59,7 +59,7 @@ export function scatterDeck(container,{stage,stories,width,height,turn=0,awayMs=
       const rect=target(),x=Math.max(18,Math.min(width-layout.width-18,rect.left+(rect.width-layout.width)/2)),y=Math.max(76,Math.min(height-layout.height-24,rect.top+36));
       stage.classList.add('return-collecting');
       cards.forEach(({card,pose},i)=>{
-        const delay=cards.length>1?i*400/(cards.length-1):0,options={duration:900,delay,easing:'linear',fill:'forwards'};
+        const delay=500+(cards.length>1?i*400/(cards.length-1):0),options={duration:900,delay,easing:'linear',fill:'forwards'};
         // Get the entire card outside the article before changing layers. The
         // following straight stroke progressively occludes it under the deck,
         // rather than abruptly hiding an overlapping card or shrinking it away.

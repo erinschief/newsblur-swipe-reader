@@ -35,14 +35,14 @@ test('scatter uses bounded short portrait cards with varied paper angles, capped
   }
 });
 
-test('return snapshots contain only titles/authors, rotate with their paper, and all slip behind the front card within 1.3 seconds',async()=>{
+test('return snapshots contain only titles/authors, rotate with their paper, and pause half a second before slipping behind the front card within 1.8 seconds',async()=>{
   const s=scene(),effect=scatterDeck(s.container,s.options),overlay=s.container.overlay;
   assert.equal(overlay.attributes['aria-hidden'],'true');assert.equal(overlay.children.length,8);assert.equal(s.frames.length,0,'snapshots wait for playback');
   for(let i=0;i<8;i++){const card=overlay.children[i];assert.equal(card.children.length,3);assert.equal(card.children[1].textContent,'Title '+i);assert.equal(card.children[2].textContent,'Author '+i);assert.match(card.style.transform,/rotate\(/);assert.equal(card.children[0].style.transform,undefined,'paper and text share the outer card rotation');}
   assert.equal(s.nodes.some(node=>node.textContent==='DO NOT COPY BODY'||node.tag==='img'||node.tag==='a'),false);
-  const playing=effect.play();assert.equal(s.frames.length,8);assert.equal(s.timers.length,8);assert.ok(Math.abs(s.timers[0].ms-513)<.001);s.timers[0].fn();assert.ok(s.classes.has('return-collecting'));assert.equal(s.container.overlays[1].children[0],overlay.children[0]);
-  for(const frame of s.frames){assert.ok(frame.options.duration+frame.options.delay<=1300);assert.equal(frame.options.duration,900);if(frame.node.className==='return-card')assert.ok(frame.keyframes.every(key=>/rotate\(/.test(key.transform)));}
-  assert.equal(Math.max(...s.frames.map(f=>f.options.duration+f.options.delay)),1300);
+  const playing=effect.play();assert.equal(s.frames.length,8);assert.equal(s.timers.length,8);assert.ok(Math.abs(s.timers[0].ms-1013)<.001);s.timers[0].fn();assert.ok(s.classes.has('return-collecting'));assert.equal(s.container.overlays[1].children[0],overlay.children[0]);
+  for(const frame of s.frames){assert.ok(frame.options.duration+frame.options.delay<=1800);assert.equal(frame.options.duration,900);assert.ok(frame.options.delay>=500);if(frame.node.className==='return-card')assert.ok(frame.keyframes.every(key=>/rotate\(/.test(key.transform)));}
+  assert.equal(Math.max(...s.frames.map(f=>f.options.duration+f.options.delay)),1800);
   for(const frame of s.frames.filter(f=>f.node.className==='return-card')){const entry=frame.keyframes[2];assert.equal(entry.transform,frame.keyframes[3].transform,'layer changes while stationary outside the deck');assert.doesNotMatch(frame.keyframes.map(k=>k.transform).join(' '),/scale|opacity/);const entryX=Number(entry.transform.match(/translate3d\(([-\d.]+)px/)[1]);assert.ok(entryX+178<20||entryX>370,'card must fully clear the front paper before switching layers');}
   s.pending.forEach(finish=>finish());await playing;assert.equal(overlay.removed,true);assert.equal(s.classes.has('return-collecting'),false);assert.deepEqual(s.cleared,[1,2,3,4,5,6,7,8]);
 });

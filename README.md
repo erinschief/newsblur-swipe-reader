@@ -305,3 +305,7 @@ A blue dot on About indicates that a newer version has launched since the previo
 Return tidying now finishes within 1.3 seconds instead of 2.5. Each mini card begins moving after a shorter hold, clears the article more quickly, and slips behind the deck as before. Rotation is applied to the entire mini card, so the title and author follow its paper angle throughout travel. Different cards retain their own angles; the real article text and active deck remain unchanged. The 15-minute gate, one-hour extra scatter, Debug override, Reduce Motion behavior, and immediate gesture dismissal remain.
 
 Tests cover new/same-version receipts, acknowledgement persistence, first installation, existing-install migration, unavailable storage, faster timing, shared text/paper rotation, layering, and cleanup. The account-free browser check confirmed the blue dot and its acknowledgement, rotated title/author text, and complete removal of the quick return scene. On iPhone, update/relaunch and open About to clear the dot, then enable the return Debug switch and leave/return to compare the quicker motion and aligned mini-card titles.
+
+## v28: linger before tidying
+
+Scattered return cards stay in their initial positions for an additional 500 ms before the existing movement begins. Each card retains its 900 ms travel, the 400 ms stagger span, whole-card rotation, and layer-switch timing relative to travel. The scene now completes within 1.8 seconds. Touching or scrolling still dismisses it immediately, and Reduce Motion remains respected.
