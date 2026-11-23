@@ -1,3 +1,14 @@
+// A device-local release receipt survives update reloads until About is opened.
+const aboutButton=document.getElementById('aboutButton'),releaseVersion=(document.getElementById('versionNote')?.textContent||'').match(/^v[\d.]+/)?.[0]||'';
+let installedUnseen=false,aboutLabel='About Fieldnotes';
+try{
+  const previous=JSON.parse(localStorage.getItem('fieldnotes.releaseNotice')||'null');
+  installedUnseen=Boolean(releaseVersion&&(previous?.version?previous.version!==releaseVersion||previous.unseen===true:navigator.serviceWorker?.controller));
+}catch{/* Storage restrictions must not interrupt reading or update installation. */}
+function saveReleaseReceipt(){try{if(releaseVersion)localStorage.setItem('fieldnotes.releaseNotice',JSON.stringify({version:releaseVersion,unseen:installedUnseen}));}catch{}}
+function labelAbout(label=aboutLabel){aboutLabel=label;aboutButton.classList.toggle('has-installed-update',installedUnseen);aboutButton.setAttribute('aria-label',label+(installedUnseen?' · new version installed':''));}
+saveReleaseReceipt();labelAbout();
+window.addEventListener('fieldnotes:about-open',()=>{installedUnseen=false;saveReleaseReceipt();labelAbout();});
 function publishUpdate(phase){
   const message=phase==='downloading'?'Updating app · downloading the new version…':phase==='ready'?'App update ready · waiting to finish safely…':phase==='installing'?'Updating app · installing the new version…':'';
   if(window.fieldnotesUpdate?.phase===phase)return;
@@ -28,7 +39,7 @@ if(!('serviceWorker'in navigator)||!isSecureContext){
       const updating=requested||available||downloading,about=document.getElementById('aboutButton');
       about.classList.toggle('is-updating',updating);
       about.setAttribute('aria-busy',String(updating));
-      about.setAttribute('aria-label',requested?'About Fieldnotes · installing app update':available?'About Fieldnotes · app update ready; waiting for reader':downloading?'About Fieldnotes · downloading app update':'About Fieldnotes');
+      labelAbout(requested?'About Fieldnotes · installing app update':available?'About Fieldnotes · app update ready; waiting for reader':downloading?'About Fieldnotes · downloading app update':'About Fieldnotes');
       if(downloading&&!available&&!requested)checkStatus.textContent='Downloading an app update…';
     }
     async function checkForUpdates(){

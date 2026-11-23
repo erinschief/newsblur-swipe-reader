@@ -47,7 +47,7 @@ export function scatterDeck(container,{stage,stories,width,height,turn=0,awayMs=
   const cards=layout.cards.map((pose,i)=>{
     const card=doc.createElement('div'),skin=doc.createElement('div'),title=doc.createElement('h2'),author=doc.createElement('p');
     card.className='return-card';skin.className='return-card-paper';title.textContent=stories[i].story_title||'Untitled story';author.textContent=stories[i].story_authors||'Unknown author';
-    card.style.width=layout.width+'px';card.style.height=layout.height+'px';card.style.transform=`translate3d(${pose.x}px,${pose.y}px,0)`;skin.style.transform=`rotate(${pose.angle}deg)`;
+    card.style.width=layout.width+'px';card.style.height=layout.height+'px';card.style.transform=`translate3d(${pose.x}px,${pose.y}px,0) rotate(${pose.angle}deg)`;
     card.append(skin,title,author);overlay.append(card);return {card,skin,pose};
   });
   container.append(overlay);container.append(underlay);
@@ -58,21 +58,20 @@ export function scatterDeck(container,{stage,stories,width,height,turn=0,awayMs=
     try{
       const rect=target(),x=Math.max(18,Math.min(width-layout.width-18,rect.left+(rect.width-layout.width)/2)),y=Math.max(76,Math.min(height-layout.height-24,rect.top+36));
       stage.classList.add('return-collecting');
-      cards.forEach(({card,skin,pose},i)=>{
-        const delay=cards.length>1?i*1050/(cards.length-1):0,options={duration:1450,delay,easing:'linear',fill:'forwards'};
+      cards.forEach(({card,pose},i)=>{
+        const delay=cards.length>1?i*400/(cards.length-1):0,options={duration:900,delay,easing:'linear',fill:'forwards'};
         // Get the entire card outside the article before changing layers. The
         // following straight stroke progressively occludes it under the deck,
         // rather than abruptly hiding an overlapping card or shrinking it away.
         const fromLeft=pose.x+layout.width/2<rect.left+rect.width/2;
         const entryX=fromLeft?rect.left-layout.width-24:rect.left+rect.width+24;
         timers.push(schedule(()=>{if(!closed)underlay.append(card);},delay+options.duration*.57));
-        const start=`translate3d(${pose.x}px,${pose.y}px,0)`,entry=`translate3d(${entryX}px,${y}px,0)`;
+        const start=`translate3d(${pose.x}px,${pose.y}px,0) rotate(${pose.angle}deg)`,entry=`translate3d(${entryX}px,${y}px,0) rotate(${fromLeft?-2:2}deg)`;
         animations.push(card.animate([
-          {transform:start,offset:0},{transform:start,offset:.10,easing:'cubic-bezier(.4,0,.3,1)'},
+          {transform:start,offset:0},{transform:start,offset:.05,easing:'cubic-bezier(.4,0,.3,1)'},
           {transform:entry,offset:.55},{transform:entry,offset:.59,easing:'cubic-bezier(.2,0,.35,1)'},
-          {transform:`translate3d(${x}px,${y}px,0)`,offset:1}
+          {transform:`translate3d(${x}px,${y}px,0) rotate(${fromLeft?-2:2}deg)`,offset:1}
         ],options));
-        animations.push(skin.animate([{transform:`rotate(${pose.angle}deg)`,offset:0},{transform:`rotate(${fromLeft?-2:2}deg)`,offset:.55},{transform:`rotate(${fromLeft?-2:2}deg)`,offset:1}],options));
       });
       await Promise.allSettled(animations.map(a=>a.finished));
     }finally{cancel();}

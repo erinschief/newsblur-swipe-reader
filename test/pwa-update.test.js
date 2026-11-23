@@ -2,14 +2,16 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
-async function setup(reg,{blocked=false}={}){
-  const elements=Object.fromEntries(['installStatus','aboutButton','checkUpdates','updateStatus'].map(id=>[id,{hidden:true,textContent:'',classes:new Set(),attributes:{},classList:{toggle(name,on){on?elements[id].classes.add(name):elements[id].classes.delete(name);}},setAttribute(name,value){this.attributes[name]=value;}}]));
+async function setup(reg,{blocked=false,version='v27',storage,controller=null}={}){
+  const elements=Object.fromEntries(['installStatus','aboutButton','checkUpdates','updateStatus','versionNote'].map(id=>[id,{hidden:true,textContent:'',classes:new Set(),attributes:{},classList:{toggle(name,on){on?elements[id].classes.add(name):elements[id].classes.delete(name);}},setAttribute(name,value){this.attributes[name]=value;}}]));
+  elements.versionNote.textContent=version+' · test release';
+  const data=new Map();storage ||= {getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,value)};
   const events={},states=[];let reloads=0,saves=0;
   const page=new EventTarget();page.addEventListener('fieldnotes:update-state',event=>states.push(event.detail));page.addEventListener('fieldnotes:before-update',e=>e.detail.defer=blocked);page.addEventListener('fieldnotes:save-update',()=>saves++);
-  const serviceWorker={register:async()=>reg,ready:Promise.resolve(reg),addEventListener:(name,fn)=>(events[name]||=[]).push(fn)};
-  const context={document:{getElementById:id=>elements[id],addEventListener:()=>{}},window:page,CustomEvent,Event,navigator:{serviceWorker,onLine:true},matchMedia:()=>({matches:false}),isSecureContext:true,location:{reload:()=>reloads++}};
+  const serviceWorker={controller,register:async()=>reg,ready:Promise.resolve(reg),addEventListener:(name,fn)=>(events[name]||=[]).push(fn)};
+  const context={localStorage:storage,document:{getElementById:id=>elements[id],addEventListener:()=>{}},window:page,CustomEvent,Event,navigator:{serviceWorker,onLine:true},matchMedia:()=>({matches:false}),isSecureContext:true,location:{reload:()=>reloads++}};
   vm.runInNewContext(await readFile(new URL('../public/pwa.js',import.meta.url),'utf8'),context);await Promise.resolve();await Promise.resolve();
-  return {elements,states,event:name=>events[name]?.forEach(fn=>fn()),idle:()=>page.dispatchEvent(new Event('fieldnotes:idle')),setBlocked:value=>blocked=value,get reloads(){return reloads;},get saves(){return saves;}};
+  return {elements,states,openAbout:()=>page.dispatchEvent(new Event('fieldnotes:about-open')),event:name=>events[name]?.forEach(fn=>fn()),idle:()=>page.dispatchEvent(new Event('fieldnotes:idle')),setBlocked:value=>blocked=value,get reloads(){return reloads;},get saves(){return saves;}};
 }
 function registration(active,waiting){const events=new EventTarget();return {active,waiting,installing:null,addEventListener:events.addEventListener.bind(events),dispatchEvent:events.dispatchEvent.bind(events),update:async()=>{}};}
 test('first installation does not reload itself',async()=>{
@@ -48,4 +50,18 @@ test('a failed download restores the ordinary About icon and successful first in
 test('reader receives update state before activation gates, and failure publishes idle to resume fetching',async()=>{
   const reg=registration({},null),s=await setup(reg,{blocked:true}),worker=new EventTarget();worker.state='installing';worker.postMessage=()=>{};reg.installing=worker;reg.dispatchEvent(new Event('updatefound'));assert.equal(s.states.at(-1).phase,'downloading');assert.equal(s.states.at(-1).active,true);
   reg.waiting=worker;reg.installing=null;worker.state='installed';worker.dispatchEvent(new Event('statechange'));assert.equal(s.states.at(-1).phase,'ready');s.setBlocked(false);s.idle();assert.equal(s.states.at(-1).phase,'installing');worker.state='redundant';worker.dispatchEvent(new Event('statechange'));assert.equal(s.states.at(-1).phase,'idle');assert.equal(s.states.at(-1).active,false);
+});
+
+
+test('a newly installed version shows a blue-dot state until About is opened, including across launches',async()=>{
+ const data=new Map([['fieldnotes.releaseNotice',JSON.stringify({version:'v26',unseen:false})]]),storage={getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,value)};
+ const first=await setup(registration({},null),{storage});assert.equal(first.elements.aboutButton.classes.has('has-installed-update'),true);assert.match(first.elements.aboutButton.attributes['aria-label'],/new version installed/);
+ const again=await setup(registration({},null),{storage});assert.equal(again.elements.aboutButton.classes.has('has-installed-update'),true);again.openAbout();assert.equal(again.elements.aboutButton.classes.has('has-installed-update'),false);assert.equal(JSON.parse(data.get('fieldnotes.releaseNotice')).unseen,false);
+ const read=await setup(registration({},null),{storage});assert.equal(read.elements.aboutButton.classes.has('has-installed-update'),false);const next=await setup(registration({},null),{storage,version:'v28'});assert.equal(next.elements.aboutButton.classes.has('has-installed-update'),true);
+});
+
+test('first installation has no update dot; existing installs can bootstrap the release receipt',async()=>{
+ const fresh=await setup(registration(null,null));assert.equal(fresh.elements.aboutButton.classes.has('has-installed-update'),false);
+ const existing=await setup(registration({},null),{controller:{}});assert.equal(existing.elements.aboutButton.classes.has('has-installed-update'),true);
+ const blocked=await setup(registration({},null),{storage:{getItem:()=>{throw Error('blocked');},setItem:()=>{throw Error('blocked');}}});assert.equal(blocked.elements.checkUpdates.disabled,false);
 });

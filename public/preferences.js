@@ -30,7 +30,7 @@ export function initSettings({storage,onRetry}){
   dark.addEventListener('change',apply);apply();
   const about=$('aboutPopover');
   function hideAbout(){about.hidden=true;$('aboutButton').setAttribute('aria-expanded','false');}
-  $('aboutButton').onclick=()=>{about.hidden=!about.hidden;$('aboutButton').setAttribute('aria-expanded',String(!about.hidden));};
+  $('aboutButton').onclick=()=>{about.hidden=!about.hidden;$('aboutButton').setAttribute('aria-expanded',String(!about.hidden));if(!about.hidden)window.dispatchEvent(new Event('fieldnotes:about-open'));};
   document.addEventListener('click',event=>{if(!about.hidden&&!about.contains(event.target)&&!$('aboutButton').contains(event.target))hideAbout();});
   document.addEventListener('keydown',event=>{if(event.key==='Escape')hideAbout();});
   $('settingsButton').onclick=()=>{hideAbout();$('settings').showModal();};
