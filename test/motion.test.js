@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {swipeAway,swipeTransform,tuckUnderDeck,cardFrame} from '../public/motion.js';
+import {swipeAway,swipeTransform,tuckUnderDeck,cardFrame,riseStack} from '../public/motion.js';
 import {deckLayout,paperTransform} from '../public/deck.js';
 import {commitAction} from '../public/logic.js';
 
@@ -77,4 +77,10 @@ test('large vertical releases start departure and bottom insertion at the full d
     let frames;const departure=swipeAway({animate:f=>{frames=f;return {finished:Promise.resolve(),cancel(){}};}},action,0,{width:390,height:844,axis,dy});assert.equal(frames[0].transform,`translate3d(0,${dy}px,0) rotate(0deg)`);await departure.finished;
     if(axis==='down')assert.match(frames[1].transform,/520px/);else assert.ok(Number(frames[1].transform.match(/0,(-[\d.]+)px/)[1])<dy);
   }
+});
+
+
+test('a next-folder deck continues upward from its release offset without a fade or bounce',async()=>{
+ let frames,options,cancelled=false;const motion=riseStack({animate:(f,o)=>{frames=f;options=o;return {finished:Promise.resolve(),cancel:()=>cancelled=true};}},{fromY:420});assert.equal(frames[0].transform,'translate3d(0,420px,0)');assert.equal(frames[1].transform,'translate3d(0,0,0)');assert.equal(options.duration,320);assert.equal(frames.some(frame=>'opacity'in frame),false);await motion.finished;motion.cancel();assert.equal(cancelled,true);
+ await riseStack({animate:()=>assert.fail()},{fromY:420,reducedMotion:true}).finished;await riseStack({animate:()=>assert.fail()},{fromY:0}).finished;
 });

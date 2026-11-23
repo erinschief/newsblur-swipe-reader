@@ -55,9 +55,9 @@ test('empty-feed copy distinguishes refresh, failure, stale positive counts, and
 
 test('confirmed empty scopes show card-free completion while background checks continue',async()=>{
   const r=await reader();assert.equal(r.title(),'Refreshing feed…');assert.equal(r.get('stage').attributes['aria-busy'],'true');assert.equal(r.get('stage').dataset.depth,'4');assert.equal(r.get('stage').classList.contains('shuffling'),true);
-  r.requests[0].resolve(metadata(0));await flush();assert.equal(r.title(),'All feeds read');assert.equal(r.get('stage').classList.contains('refreshing'),false);assert.equal(r.get('stage').classList.contains('shuffling'),false);
-  const pending=r.retry();assert.equal(r.title(),'All feeds read');assert.equal(r.get('stage').hidden,true);assert.equal(r.get('count').textContent,'0 stories ready');assert.equal(r.get('cardContent').children.some(child=>child.tagName==='button'),false);
-  r.requests[1].resolve(metadata(0));await pending;assert.equal(r.title(),'All feeds read');assert.equal(r.get('stage').attributes['aria-busy'],'false');
+  r.requests[0].resolve(metadata(0));await flush();assert.equal(r.title(),'Stack cleared');assert.equal(r.get('stage').classList.contains('refreshing'),false);assert.equal(r.get('stage').classList.contains('shuffling'),false);
+  const pending=r.retry();assert.equal(r.title(),'Stack cleared');assert.equal(r.get('stage').hidden,true);assert.equal(r.get('count').textContent,'0 stories ready');assert.equal(r.get('cardContent').children.some(child=>child.tagName==='button'),false);
+  r.requests[1].resolve(metadata(0));await pending;assert.equal(r.title(),'Stack cleared');assert.equal(r.get('stage').attributes['aria-busy'],'false');
 });
 
 test('refresh stays visible through story fetching and background refresh preserves article DOM',async()=>{
@@ -236,12 +236,12 @@ test('a cold offline launch displays saved full article bodies without any NewsB
 
 test('reading the last story in a folder hides all cards and stays complete if its refill fails',async()=>{
  const r=await reader();r.requests[0].resolve(metadata(1));await flush();r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();r.run("selected='folder:'+JSON.stringify(['Fixture']);scopeFeeds=['1'];options();gestureActive=dragging=true");const action=r.run("act('read',150)");r.requests[2].resolve({code:1});await action;
- assert.equal(r.title(),'Feed read');assert.equal(r.get('stage').hidden,true);assert.equal(r.get('feedRead').hidden,false);assert.equal(r.get('footer').hidden,true);assert.equal(r.get('nextFeedButton').hidden,true);r.requests[3].reject(Error('Load failed'));await flush();assert.equal(r.title(),'Feed read');assert.equal(r.get('stage').hidden,true);assert.equal(r.get('status').hidden,true);
+ assert.equal(r.title(),'Stack cleared');assert.equal(r.get('stage').hidden,true);assert.equal(r.get('feedRead').hidden,false);assert.equal(r.get('footer').hidden,true);assert.equal(r.get('nextFeedButton').hidden,true);r.requests[3].reject(Error('Load failed'));await flush();assert.equal(r.title(),'Stack cleared');assert.equal(r.get('stage').hidden,true);assert.equal(r.get('status').hidden,true);
  await r.get('undoToast').onclick();await flush();assert.equal(r.title(),'Story A');assert.equal(r.get('stage').hidden,false);assert.equal(r.get('feedRead').hidden,true);
 });
 
 test('completed-folder pull-up grows and fills its indicator, commits only on release, and opens the next folder',async()=>{
- const r=await reader({demo:true});await flush();r.run("selected='folder:'+JSON.stringify(['Design']);scopeFeeds=['2'];loadSamples()");r.run('gestureActive=dragging=true');await r.run("act('read',150)");assert.equal(r.title(),'Feed read');assert.equal(r.get('nextFeedButton').hidden,false);assert.match(r.get('nextFeedName').textContent,/Life/);
+ const r=await reader({demo:true});await flush();r.run("selected='folder:'+JSON.stringify(['Design']);scopeFeeds=['2'];loadSamples()");r.run('gestureActive=dragging=true');await r.run("act('read',150)");assert.equal(r.title(),'Stack cleared');assert.equal(r.get('nextFeedButton').hidden,false);assert.match(r.get('nextFeedName').textContent,/Life/);
  const surface=r.get('feedRead'),point=(x,y)=>({target:surface,pointerType:'mouse',isPrimary:true,button:0,pointerId:4,clientX:x,clientY:y,cancelable:true,preventDefault(){}}),before=r.run('selected');
  surface.handlers.pointerdown(point(200,500));surface.handlers.pointermove(point(200,370));assert.equal(r.get('nextFeedButton').classList.contains('ready'),true);assert.equal(r.run('selected'),before);surface.handlers.pointermove(point(200,460));assert.equal(r.get('nextFeedButton').classList.contains('ready'),false);surface.handlers.pointerup(point(200,460));assert.equal(r.run('selected'),before);
  surface.handlers.pointerdown(point(200,500));surface.handlers.pointermove(point(350,500));surface.handlers.pointerup(point(350,500));assert.equal(r.run('selected'),before,'horizontal drags must not change feeds');
@@ -249,5 +249,23 @@ test('completed-folder pull-up grows and fills its indicator, commits only on re
 });
 
 test('the completion indicator also supports a direct tap without changing unread counts',async()=>{
- const r=await reader({demo:true});r.run("selected='feed:2';scopeFeeds=['2'];loadSamples()");await r.run("act('read')");const count=r.run('menu.total');assert.equal(r.title(),'Feed read');r.get('nextFeedButton').onclick();assert.equal(r.run('selected'),'feed:1');assert.equal(r.run('menu.total'),count);assert.equal(r.get('stage').hidden,false);
+ const r=await reader({demo:true});r.run("selected='feed:2';scopeFeeds=['2'];loadSamples()");await r.run("act('read')");const count=r.run('menu.total');assert.equal(r.title(),'Stack cleared');r.get('nextFeedButton').onclick();assert.equal(r.run('selected'),'feed:1');assert.equal(r.run('menu.total'),count);assert.equal(r.get('stage').hidden,false);
+});
+
+
+test('next-folder cards track the upward pull, keep their content, and promote those nodes on release',async()=>{
+ const r=await reader({demo:true});r.run("matchMedia=()=>({matches:false});selected='folder:'+JSON.stringify(['Design']);scopeFeeds=['2'];loadSamples()");await flush();r.run('gestureActive=dragging=true');await r.run("act('read',150)");await flush();assert.equal(r.title(),'Stack cleared');assert.equal(r.run('scopePreview.ready'),true);
+ const previewTitle=r.get('scopePreviewContent').children[0],surface=r.get('feedRead'),point=y=>({target:surface,pointerType:'mouse',isPrimary:true,button:0,pointerId:1,clientX:200,clientY:y,cancelable:true,preventDefault(){}});
+ surface.handlers.pointerdown(point(500));surface.handlers.pointermove(point(420));assert.equal(r.get('scopePreview').hidden,false);assert.equal(r.get('scopePreviewDeck').style.transform,'translate3d(0,720px,0)');assert.equal(r.run('selected'),r.run("'folder:'+JSON.stringify(['Design'])"));
+ surface.handlers.pointermove(point(350));assert.equal(r.get('scopePreviewDeck').style.transform,'translate3d(0,650px,0)');surface.handlers.pointerup(point(350));await flush();assert.equal(r.run('selected'),r.run("'folder:'+JSON.stringify(['Life'])"));assert.equal(r.get('cardContent').children[0],previewTitle);assert.equal(r.get('scopePreview').hidden,true);assert.equal(r.run('consumed.size'),1);
+});
+
+test('a short next-stack pull slides its preview back without changing folder or unread state',async()=>{
+ const r=await reader({demo:true});r.run("matchMedia=()=>({matches:false});selected='folder:'+JSON.stringify(['Design']);scopeFeeds=['2'];loadSamples()");await flush();await r.run("act('read')");await flush();const surface=r.get('feedRead'),point=y=>({target:surface,pointerType:'mouse',isPrimary:true,button:0,pointerId:1,clientX:200,clientY:y,cancelable:true,preventDefault(){}});
+ surface.handlers.pointerdown(point(500));surface.handlers.pointermove(point(440));surface.handlers.pointerup(point(440));assert.equal(r.title(),'Stack cleared');assert.equal(r.run('consumed.size'),1);assert.equal(r.get('scopePreviewDeck').style.transform,'translate3d(0,800px,0)');assert.match(r.get('scopePreviewDeck').style.transition,/180ms/);
+});
+
+
+test('returning to samples clears the previous next-stack article preview and entrance state',async()=>{
+ const r=await reader({demo:true});r.run("selected='folder:'+JSON.stringify(['Design']);scopeFeeds=['2'];loadSamples()");await flush();assert.ok(r.get('scopePreviewContent').children.length);r.run('startDemo()');assert.equal(r.get('scopePreviewContent').children.length,0);assert.equal(r.get('scopePreview').hidden,true);assert.equal(r.run('scopeEntryAnimation'),null);assert.equal(r.run('pendingScopeEnter'),null);
 });
