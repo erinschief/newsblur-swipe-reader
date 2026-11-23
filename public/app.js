@@ -16,6 +16,7 @@ configureAuth(auth);
 let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:0};
 let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null;
 let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null;
+let appUpdating=Boolean(window.fieldnotesUpdate?.active);const articleRequests=new Set();
 let deckPose=deckLayout(0),previewStory=null,pendingBody=null;
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
 const prepared=new Map(),consumed=new Set(),deferred=new Set(),renderedBodies=new WeakMap();
@@ -53,19 +54,33 @@ function options(){
   updateCount();
 }
 function selectedFeeds(){return (selected==='all'?Object.keys(feeds):scopeFeeds).filter(id=>unreadCount(feeds[id])>0);}
-function isRefreshing(){return !demo&&!unreadWrites.failed&&(syncing||scanningMore||syncAgain||(!scopeChecked&&!issue));}
+function isRefreshing(){return !appUpdating&&!demo&&!unreadWrites.failed&&(syncing||scanningMore||syncAgain||(!scopeChecked&&!issue));}
 function updateCount(){$('count').textContent=isRefreshing()&&!card.dataset.storyHash?'Refreshing…':stories.length+(stories.length===1?' story ready':' stories ready');}
 function updateRefresh(){
+  updateAppNotice();
   const refreshing=isRefreshing(),empty=!card.dataset.storyHash;
   stage.classList.toggle('refreshing',refreshing);stage.classList.toggle('is-empty',empty);stage.classList.toggle('shuffling',refreshing&&empty);stage.setAttribute('aria-busy',String(refreshing));updateCount();
 }
+async function fetchArticles(path){
+  if(appUpdating)throw new DOMException('App update in progress.','AbortError');
+  const controller=new AbortController();articleRequests.add(controller);
+  try{
+    const result=await api(path,undefined,{signal:controller.signal});
+    if(controller.signal.aborted||appUpdating)throw new DOMException('App update in progress.','AbortError');
+    return result;
+  }finally{articleRequests.delete(controller);}
+}
+function updateAppNotice(){
+  $('cardUpdate').hidden=!appUpdating||!card.dataset.storyHash;
+  $('cardUpdateText').textContent=window.fieldnotesUpdate?.message||'Updating app…';
+}
 function prepare(s){
-  if(!s)return Promise.resolve();
+  if(!s||appUpdating)return Promise.resolve(s);
   if(!prepared.has(s.story_hash))prepared.set(s.story_hash,(async()=>{
     preparing++;
     try{
     let body=s.story_content||'';
-    if(!demo&&excerpt(s)){try{const data=await api('text?hash='+encodeURIComponent(s.story_hash));body=data.original_text||data.story_content||body;}catch(e){s.textFailed=true;noteIssue(e);}}
+    if(!demo&&excerpt(s)){try{const data=await fetchArticles('text?hash='+encodeURIComponent(s.story_hash));body=data.original_text||data.story_content||body;}catch(e){if(e.name==='AbortError'){prepared.delete(s.story_hash);return s;}s.textFailed=true;noteIssue(e);}}
     s.body=body;
     const image=s.image_urls?.[0];if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
     return s;
@@ -89,11 +104,14 @@ function renderNext(){
   if(!next){previewStory=null;nextContent.replaceChildren();return;}
   if(previewStory!==next){
     previewStory=next;nextContent.replaceChildren();nextContent.style.transform='';const body=fillStory(nextContent,next);
-    prepare(next).then(()=>{
-      if(previewStory===next&&stories[1]===next&&renderedBodies.get(body)!==next.body){body.replaceChildren(clean(next.body,next.story_permalink||location.href));renderedBodies.set(body,next.body);}
-    });
+    refreshNextBody(next,body);
   }
   nextPaper.style.transform=paperTransform(deckLayout(deckTurn+1).top,paperHeight);
+}
+function refreshNextBody(next,body){
+  prepare(next).then(()=>{
+    if(previewStory===next&&stories[1]===next&&next.body!==undefined&&renderedBodies.get(body)!==next.body){body.replaceChildren(clean(next.body,next.story_permalink||location.href));renderedBodies.set(body,next.body);}
+  });
 }
 function alignNext(){
   // Keep the next article's beginning in view even halfway down a long story.
@@ -110,7 +128,7 @@ function flushPreparedBody(){
 function watchPreparedBody(s){
   const node=Array.from(content.children).find(child=>child.className==='body'),source=renderedBodies.get(node);
   prepare(s).then(()=>{
-    if(stories[0]===s&&node&&source!==s.body){pendingBody={story:s,node};flushPreparedBody();}
+    if(stories[0]===s&&node&&s.body!==undefined&&source!==s.body){pendingBody={story:s,node};flushPreparedBody();}
   });
 }
 function render(restored=null){
@@ -120,10 +138,10 @@ function render(restored=null){
   $('read').disabled=$('share').disabled=busy||!stories.length;picker.disabled=busy;$('account').disabled=busy;
   if(!stories.length){
     const unread=selected==='all'?menu.total:([...menu.folders,...menu.feeds].find(item=>item.value===selected)?.count||0);
-    const state=emptyFeedState({refreshing:isRefreshing(),checked:demo||scopeChecked,error:demo?'':issue,unread});
+    const state=appUpdating?{kind:'updating',title:'Updating app…',detail:'Installing the latest version. Articles will load automatically afterward.'}:emptyFeedState({refreshing:isRefreshing(),checked:demo||scopeChecked,error:demo?'':issue,unread});
     const h=document.createElement('h1');h.textContent=state.title;content.append(h);
     const message=document.createElement('p');message.className='refresh-copy';message.setAttribute('role','status');message.textContent=state.detail;content.append(message);
-    if(state.kind!=='refreshing'){const button=document.createElement('button');button.textContent=demo?'Read samples again':'Refresh feed';button.onclick=()=>{if(demo){consumed.clear();loadSamples();}else sync();};content.append(button);}
+    if(!['refreshing','updating'].includes(state.kind)){const button=document.createElement('button');button.textContent=demo?'Read samples again':'Refresh feed';button.onclick=()=>{if(demo){consumed.clear();loadSamples();}else sync();};content.append(button);}
     applyDeck();return;
   }
   if(restored?.story===stories[0]&&restored.nodes.length){
@@ -153,6 +171,7 @@ function loadSamples(){
   options();render();
 }
 async function sync({refill=false,continuation=null}={}){
+  if(appUpdating)return false;
   if(unreadWrites.active){syncAgain=true;if(unreadWrites.failed){issue=issue||'Undo changes still need to save to NewsBlur. Retry in Settings.';updateConnection();updateRefresh();if(!stories.length)render();}return false;}
   if(demo||!auth.hasSession())return false;
   if(!navigator.onLine){scanningMore=false;syncAgain=false;issue='Offline · unread sync will retry when the connection returns.';updateConnection();updateRefresh();if(!stories.length)render();return false;}
@@ -161,7 +180,7 @@ async function sync({refill=false,continuation=null}={}){
   if(!card.dataset.storyHash&&!busy&&!dragging)render();
   syncTask=(async()=>{
     try{
-      const metadata=await api('feeds');if(v!==version)return false;
+      const metadata=await fetchArticles('feeds');if(v!==version)return false;
       feeds=normalizeFeeds(metadata.feeds);rawFolders=metadata.folders||[];options();
       if(resume&&selected!=='all'&&![...menu.folders,...menu.feeds].some(item=>item.value===selected)){selected='all';scopeFeeds=[];options();}
       const previous=stories[0]?.story_hash;stories=stories.filter(s=>eligibleStory(s,feeds));
@@ -173,7 +192,7 @@ async function sync({refill=false,continuation=null}={}){
         const result=await readVisibleWindow(async page=>{
           if(v!==version)throw new Error('Selection changed.');
           const q=new URLSearchParams({page:String(page),order});ids.forEach(id=>q.append('feed',id));
-          return api('stories?'+q);
+          return fetchArticles('stories?'+q);
         },{startPage:continuation?.page||1,known,target:4,scanToKnown:false});
         if(v!==version||scope!==selected)return false;
         incoming=result.stories;
@@ -188,7 +207,7 @@ async function sync({refill=false,continuation=null}={}){
       lastSync=Date.now();issue='';scopeChecked=true;
       if(resume?.authenticated){
         let current=stories.find(s=>s.story_hash===resume.hash);
-        if(!current&&resume.hash){try{const result=await api('story?hash='+encodeURIComponent(resume.hash));current=result.stories?.find(s=>s.story_hash===resume.hash);}catch{/* If the saved story is unavailable, continue with current unread. */}}
+        if(!current&&resume.hash){try{const result=await fetchArticles('story?hash='+encodeURIComponent(resume.hash));current=result.stories?.find(s=>s.story_hash===resume.hash);}catch{/* If the saved story is unavailable, continue with current unread. */}}
         if(v!==version)return false;
         if(current&&eligibleStory(current,feeds)&&Number(current.read_status)!==1&&ids.includes(String(current.story_feed_id))){stories=[current,...stories.filter(s=>s.story_hash!==current.story_hash)];resumeScroll=resume.scrollY;deckTurn=Number.isInteger(resume.deckTurn)?resume.deckTurn:0;}
         resume=null;
@@ -329,6 +348,19 @@ function startDemo(){
   version++;demo=true;scopeChecked=true;scanningMore=false;issue='';lastSync=0;selected='all';scopeFeeds=[];consumed.clear();deferred.clear();prepared.clear();
   feeds={'1':{feed_title:'The Everyday',nt:2},'2':{feed_title:'Common Ground',nt:1}};rawFolders=[{Life:[1]},{Design:[2]}];loadSamples();status.textContent='Sample stories · connect in Settings';updateConnection();
 }
+window.addEventListener('fieldnotes:update-state',()=>{
+  const active=Boolean(window.fieldnotesUpdate?.active),starting=active&&!appUpdating;appUpdating=active;
+  if(starting){++version;syncAgain=false;scanningMore=false;for(const request of articleRequests)request.abort();}
+  updateRefresh();
+  if(!card.dataset.storyHash&&!busy&&!gestureActive)render();
+  if(!active&&!demo)Promise.allSettled([...prepared.values(),syncTask]).then(()=>{
+    if(appUpdating||demo)return;
+    if(stories[0])watchPreparedBody(stories[0]);
+    const next=stories[1],body=Array.from(nextContent.children).find(child=>child.className==='body');
+    if(next&&body)refreshNextBody(next,body);
+    sync();
+  });
+});
 window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||undoToast?.active||unreadWrites.active||$('login').open||$('settings').open;});
 window.addEventListener('fieldnotes:save-update',()=>saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:stories[0]?.story_hash||'',scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:auth.hasSession(),deckTurn,consumedDemo:demo?[...consumed]:[]}));
 for(const id of ['login','settings'])$(id).addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));

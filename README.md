@@ -244,3 +244,12 @@ Validation covers prepared-node promotion, below-threshold reset, share cancella
 ## v22: unrestricted vertical card travel
 
 Pull-up and pull-down actions now translate the front card one-for-one with the finger, with no 180-pixel cap or resistance multiplier. Release animation starts at that full offset, and sending a card to the bottom tucks it back from there. The next-article layer remains stationary and clipped to the original card height. Boundary-only activation, native scrolling within articles, direction locking, the 108-pixel release threshold, and retreat-to-cancel remain. Integration coverage drives actual pointer handlers through long pulls, retreats, and releases in both directions; departure checks cover offsets beyond the previous cap.
+
+
+## v23: top-card update status and paused article requests
+
+While an app upgrade downloads, waits for a safe reading moment, or installs, the current card shows a compact sticky message above the article title. An empty pile instead shows “Updating app…” rather than refreshing or caught-up copy. The About arrow continues to indicate update activity.
+
+Update state is published before the activation safety check and is retained for reader startup. New feed/article/full-text requests are ignored while updating. Existing read-only requests are cancelled with AbortController, their stale results are excluded, and sparse pagination stops. Cancellation is passed through both NewsBlur feed-count probe and feed requests and composed with the existing request deadline, with a fallback for Safari versions lacking AbortSignal.any. Cancelled extraction is retryable and is not reported as a NewsBlur error. Read/undo writes are not cancelled; the existing update gate waits for those operations, gestures, sharing, and the undo window. If installation fails, the notice clears and article fetching and interrupted text extraction resume automatically. A successful update reloads into the new version and its normal startup fetch.
+
+Checks cover initial-fetch cancellation, loaded-card notice/DOM preservation, ignored refresh and extraction requests, immediate update-failure recovery, continuation invalidation, safe read completion, and cancellable authorized requests. The account-free browser fixture verified the visible banner above the title. On iPhone, open a released update on a slow connection, confirm the download/install message and paused article refresh, then confirm the new version fetches normally; also retry after an offline/failed update.

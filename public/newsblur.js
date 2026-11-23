@@ -18,10 +18,10 @@ export function requestFor(path,body){
   else throw new Error('Unsupported NewsBlur operation');
   return {url:origin+remote,options:{method:fields?'POST':'GET',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',...(fields?{headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields)}:{})}};
 }
-async function send(path,body){
+async function send(path,body,requestOptions={}){
   if(!auth)throw new Error('Connect your NewsBlur account first.');
-  const {url,options}=requestFor(path,body),r=await auth.request(url,options);
+  const {url,options}=requestFor(path,body),r=await auth.request(url,{...options,...requestOptions});
   if(!r.ok)throw new Error(r.status===403?'NewsBlur denied access. Confirm this OAuth app has read and write permission.':'NewsBlur request failed. Please retry.');
   const data=await r.json();if(data.code<0||data.authenticated===false)throw new Error(path==='unread'&&data.message?String(data.message).slice(0,500):'NewsBlur rejected the request.');return data;
 }
-export async function api(path,body){if(path==='feeds')await send('probe');return send(path,body);}
+export async function api(path,body,requestOptions){if(path==='feeds')await send('probe',undefined,requestOptions);return send(path,body,requestOptions);}

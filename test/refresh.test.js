@@ -30,17 +30,18 @@ class Element{
 const metadata=count=>({feeds:{1:{feed_title:'Fixture feed',active:true,nt:count}},folders:[{Fixture:[1]}]});
 const story=hash=>({story_hash:hash,story_feed_id:'1',story_title:'Story '+hash,story_timestamp:100,read_status:0,story_content:'<p>'+'Test article. '.repeat(100)+'</p>'});
 const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
-async function reader({demo=false,share}={}){
+async function reader({demo=false,share,updating=false}={}){
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
   get('undoToast').hidden=true;get('stage').layers=Array.from({length:3},()=>new Element());
   const requests=[],timers=[];let retry;
-  const api=path=>new Promise((resolve,reject)=>requests.push({path,resolve,reject}));
+  const api=(path,body,options={})=>new Promise((resolve,reject)=>{requests.push({path,resolve,reject,signal:options.signal});options.signal?.addEventListener('abort',()=>reject(Object.assign(Error('Cancelled for update'),{name:'AbortError'})),{once:true});});
   const page=new EventTarget();Object.assign(page,{innerHeight:800,innerWidth:390,scrollY:0,scrollTo:(x,y)=>{page.scrollY=y;}});
+  if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
   const storage={getItem:()=>null,setItem:()=>{},removeItem:()=>{}};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:()=>{}},navigator:{onLine:true,share},location:{href:'https://reader.example/'},localStorage:storage,sessionStorage:storage,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:fn=>timers.push(fn),setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:()=>{}},navigator:{onLine:true,share},location:{href:'https://reader.example/'},localStorage:storage,sessionStorage:storage,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:fn=>timers.push(fn),setInterval:()=>{},queueMicrotask});
   const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
   vm.runInContext(source,context);
-  return {get,requests,timers,retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent};
+  return {get,requests,timers,update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent};
 }
 
 test('empty-feed copy distinguishes refresh, failure, stale positive counts, and confirmed completion',()=>{
@@ -166,4 +167,36 @@ test('vertical drags follow the full thumb distance and retreat freely before re
     surface.handlers.pointerdown(point(400));surface.handlers.pointermove(point(400+sign*480));r.run('paint()');surface.handlers.pointerup(point(400+sign*480));
     assert.equal(r.run('dy'),sign*480,'release must not jump back to the former 180-pixel cap');await flush();assert.notEqual(r.title(),current);assert.equal(r.run(action==='read'?'consumed.size':'deferred.size'),1);
   }
+});
+
+
+test('an update cancels an initial article fetch and replaces refreshing copy with an updating card',async()=>{
+  const r=await reader();assert.equal(r.requests.length,1);const initial=r.requests[0];r.update(true);await flush();assert.equal(initial.signal.aborted,true);assert.equal(r.title(),'Updating app…');assert.equal(r.get('stage').classList.contains('shuffling'),false);assert.equal(r.run('syncing'),false);assert.equal(r.run('issue'),'');assert.equal(r.get('cardContent').children.some(node=>node.tagName==='button'),false);
+  await r.retry();assert.equal(r.requests.length,1,'manual/background article refreshes are ignored during updates');
+  r.update(false,'idle');await flush();assert.equal(r.requests[1].path,'feeds');assert.equal(r.title(),'Refreshing feed…');
+});
+
+test('updating a loaded reader shows a top-card notice without replacing article nodes or scroll',async()=>{
+  const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});await flush();const original=r.get('cardContent').children[0];r.run('window.scrollY=470');
+  const checking=r.retry();r.update(true,'downloading');await checking;await flush();assert.equal(r.get('cardUpdate').hidden,false);assert.match(r.get('cardUpdateText').textContent,/Updating app/);assert.equal(r.get('cardContent').children[0],original);assert.equal(r.run('window.scrollY'),470);assert.equal(r.requests[2].signal.aborted,true);
+  const before=r.requests.length;await r.retry();await r.run("prepare({...stories[1],story_hash:'new excerpt',story_content:'Brief'})");assert.equal(r.requests.length,before);
+  r.update(true,'installing');assert.match(r.get('cardUpdateText').textContent,/installing/);r.update(false,'idle');await flush();assert.equal(r.get('cardUpdate').hidden,true);assert.equal(r.requests.at(-1).path,'feeds');assert.equal(r.get('cardContent').children[0],original);
+});
+
+test('cancelled next-text extraction is retried after a failed app update, without a false API issue',async()=>{
+  const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),{...story('B'),story_content:'Brief excerpt'}],has_more:false});await flush();assert.match(r.requests[2].path,/text/);
+  r.update(true);r.update(false,'idle');await flush();assert.equal(r.requests[2].signal.aborted,true);assert.equal(r.run('issue'),'');assert.equal(r.run('preparing'),1,'extraction restarts after the cancelled promise settles');assert.match(r.requests[3].path,/text/);r.requests[3].resolve({original_text:'Full article body'});await flush();assert.equal(r.run('stories[1].body'),'Full article body');
+});
+
+test('read writes finish during an app update while refills remain paused',async()=>{
+  const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});await flush();r.run('gestureActive=dragging=true');const action=r.run("act('read',150)");assert.equal(r.requests[2].path,'read');assert.equal(r.requests[2].signal,undefined);r.update(true);r.requests[2].resolve({code:1});await action;assert.equal(r.title(),'Story B');assert.equal(r.requests.length,3);assert.equal(r.get('cardUpdate').hidden,false);
+});
+
+
+test('reader startup honors an update detected before its module loads',async()=>{
+  const r=await reader({updating:true});assert.equal(r.requests.length,0);assert.equal(r.title(),'Updating app…');r.update(false,'idle');await flush();assert.equal(r.requests.length,1);assert.equal(r.requests[0].path,'feeds');
+});
+
+test('an update invalidates queued sparse-page continuation without starting another fetch',async()=>{
+  const r=await reader();r.requests[0].resolve(metadata(10));await flush();for(let page=1;page<=16;page++){r.requests[page].resolve({stories:[],has_more:true});await flush();}assert.equal(r.timers.length,1);r.update(true);const count=r.requests.length;r.timers[0]();await flush();assert.equal(r.requests.length,count);assert.equal(r.title(),'Updating app…');assert.equal(r.run('scanningMore'),false);
 });

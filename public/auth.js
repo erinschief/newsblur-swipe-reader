@@ -1,3 +1,12 @@
+// Compose caller cancellation with the request deadline, including older Safari.
+export function requestSignal(caller,deadline){
+  if(!caller)return deadline;
+  if(AbortSignal.any)return AbortSignal.any([caller,deadline]);
+  const controller=new AbortController(),signals=[caller,deadline];
+  const abort=()=>{controller.abort(signals.find(signal=>signal.aborted)?.reason);for(const signal of signals)signal.removeEventListener('abort',abort);};
+  for(const signal of signals){if(signal.aborted){abort();break;}signal.addEventListener('abort',abort,{once:true});}
+  return controller.signal;
+}
 const NB='https://www.newsblur.com';
 const KEYS={client:'fieldnotes.oauth.client',pending:'fieldnotes.oauth.pending',tokens:'fieldnotes.oauth.tokens'};
 export const registrationUrl='https://www.newsblur.com/api';
@@ -60,9 +69,10 @@ export function createAuth({storage,fetchImpl=fetch,cryptoImpl=crypto,baseUrl,no
     },
     async request(url,options={}){
       if(new URL(url).origin!==NB)throw new Error('Refusing to send NewsBlur authorization to another origin.');
-      const send=async bearer=>fetchImpl(url,{...options,headers:{...options.headers,Authorization:'Bearer '+bearer},credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(20000)});
+      if(options.signal?.aborted)throw new DOMException('Article request cancelled.','AbortError');
+      const send=async bearer=>fetchImpl(url,{...options,headers:{...options.headers,Authorization:'Bearer '+bearer},credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal:requestSignal(options.signal,AbortSignal.timeout(20000))});
       let r=await send(await accessToken());
-      if(r.status===401){const renewed=await refresh();r=await send(renewed.accessToken);if(r.status===401){clear();throw new Error('NewsBlur authorization expired. Please reconnect.');}}
+      if(r.status===401){if(options.signal?.aborted)throw new DOMException('Article request cancelled.','AbortError');const renewed=await refresh();r=await send(renewed.accessToken);if(r.status===401){clear();throw new Error('NewsBlur authorization expired. Please reconnect.');}}
       return r;
     },
     async disconnect(){

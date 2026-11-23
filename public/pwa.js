@@ -1,3 +1,10 @@
+function publishUpdate(phase){
+  const message=phase==='downloading'?'Updating app · downloading the new version…':phase==='ready'?'App update ready · waiting to finish safely…':phase==='installing'?'Updating app · installing the new version…':'';
+  if(window.fieldnotesUpdate?.phase===phase)return;
+  window.fieldnotesUpdate={active:phase!=='idle',phase,message};
+  window.dispatchEvent(new CustomEvent('fieldnotes:update-state',{detail:window.fieldnotesUpdate}));
+}
+publishUpdate('idle');
 const check=document.getElementById('checkUpdates'),checkStatus=document.getElementById('updateStatus');
 check.disabled=true;
 if(!('serviceWorker'in navigator)||!isSecureContext){
@@ -11,11 +18,12 @@ if(!('serviceWorker'in navigator)||!isSecureContext){
       const gate={defer:false};window.dispatchEvent(new CustomEvent('fieldnotes:before-update',{detail:gate}));
       if(gate.defer){checkStatus.textContent='Update ready. It will install automatically when the reader is ready.';return false;}
       window.dispatchEvent(new Event('fieldnotes:save-update'));
-      requested=true;checkStatus.textContent='Installing the new version automatically…';waiting.postMessage('ACTIVATE_UPDATE');return true;
+      requested=true;publishUpdate('installing');checkStatus.textContent='Installing the new version automatically…';waiting.postMessage('ACTIVATE_UPDATE');return true;
     }
     function offer(){
       const available=Boolean(reg.waiting&&reg.active&&reg.waiting.state!=='redundant');
       const downloading=Boolean(reg.active&&reg.installing&&!['redundant','activated'].includes(reg.installing.state));
+      publishUpdate(requested?'installing':available?'ready':downloading?'downloading':'idle');
       if(available)applyUpdate();
       const updating=requested||available||downloading,about=document.getElementById('aboutButton');
       about.classList.toggle('is-updating',updating);

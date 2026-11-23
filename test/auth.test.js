@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
-import {createAuth,parseReturn} from '../public/auth.js';
+import {createAuth,parseReturn,requestSignal} from '../public/auth.js';
 const baseUrl='https://erinschief.github.io/newsblur-swipe-reader/public/';
 function setup(){
   const data=new Map(),requests=[];let time=1000000,handler=async()=>new Response(JSON.stringify({access_token:'device-access',refresh_token:'device-refresh',token_type:'Bearer',expires_in:3600}),{status:200});
@@ -65,4 +65,17 @@ test('disconnect revokes both tokens only at NewsBlur using form POSTs',async()=
 test('a Safari callback can detect an unrelated local sign-in and offer handoff',async()=>{
   const s=setup();s.auth.setClientId('public-client');const u=new URL(await s.auth.begin());assert.equal(s.auth.hasPending(u.searchParams.get('state')),true);assert.equal(s.auth.hasPending('another-installed-app-state'),false);
   assert.throws(()=>parseReturn('code=a&code=b&state=c'),/valid/);
+});
+
+
+test('article cancellation composes with the request deadline and works without native AbortSignal.any',()=>{
+  const caller=new AbortController(),deadline=new AbortController(),signal=requestSignal(caller.signal,deadline.signal);caller.abort();assert.equal(signal.aborted,true);
+  const any=AbortSignal.any;try{AbortSignal.any=undefined;for(const source of ['caller','deadline']){const caller=new AbortController(),deadline=new AbortController(),signal=requestSignal(caller.signal,deadline.signal);({caller,deadline})[source].abort();assert.equal(signal.aborted,true);}}finally{AbortSignal.any=any;}
+});
+
+
+test('authorized NewsBlur reads retain caller cancellation and reject pre-cancelled requests without fetching',async()=>{
+  const s=setup();await login(s);let started;const ready=new Promise(resolve=>started=resolve);
+  s.setHandler((url,options)=>new Promise((resolve,reject)=>{started();options.signal.addEventListener('abort',()=>reject(options.signal.reason),{once:true});}));
+  const controller=new AbortController(),pending=s.auth.request('https://www.newsblur.com/reader/feeds',{signal:controller.signal});await ready;controller.abort();await assert.rejects(pending,{name:'AbortError'});const count=s.requests.length;await assert.rejects(s.auth.request('https://www.newsblur.com/reader/feeds',{signal:controller.signal}),{name:'AbortError'});assert.equal(s.requests.length,count);
 });
