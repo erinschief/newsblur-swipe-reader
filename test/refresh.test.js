@@ -20,7 +20,7 @@ class Element{
   add(child){this.append(child);}
   get selectedOptions(){return [];}
   setAttribute(name,value){this.attributes[name]=value;}
-  addEventListener(){}
+  addEventListener(name,handler){(this.handlers ||= {})[name]=handler;}
   getBoundingClientRect(){return {top:100,left:20,width:350,height:320,bottom:420};}
   querySelector(){return new Element('svg');}
   querySelectorAll(){return this.layers||[];}
@@ -149,4 +149,21 @@ test('late extracted text for a quickly promoted preview is applied without losi
   const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),{...story('B'),story_content:'<p>Brief excerpt.</p>'}],has_more:false});await flush();assert.match(r.requests[2].path,/^text\?hash=B/);const preloaded=r.get('nextContent').children[0];
   r.run('gestureActive=dragging=true;');const action=r.run("act('read',130)");r.requests[3].resolve({code:1});await action;assert.equal(r.title(),'Story B');assert.equal(r.get('cardContent').children[0],preloaded);
   r.run('window.scrollY=120;gestureActive=true;');r.requests[2].resolve({original_text:'<p>Complete extracted article.</p>'});await flush();assert.ok(r.run('pendingBody'));r.run('resetDrag()');assert.equal(r.run('pendingBody'),null);assert.equal(r.run('window.scrollY'),120);assert.equal(r.title(),'Story B');
+});
+
+
+test('vertical drags follow the full thumb distance and retreat freely before release',async()=>{
+  for(const [axis,sign,action] of [['down',1,'defer'],['up',-1,'read']]){
+    const r=await reader({demo:true});await flush();const current=r.title(),surface=r.get('card');
+    surface.getBoundingClientRect=()=>({top:100+r.run('dy'),height:320,left:20,width:350});
+    r.get('articleEnd').getBoundingClientRect=()=>({top:600+r.run('dy'),bottom:680+r.run('dy')});
+    const point=y=>({target:surface,pointerType:'mouse',isPrimary:true,button:0,pointerId:1,clientX:200,clientY:y,cancelable:true,preventDefault(){}});
+    surface.handlers.pointerdown(point(400));
+    for(const distance of [150,300,480,350,70]){
+      surface.handlers.pointermove(point(400+sign*distance));r.run('paint()');assert.equal(r.run('dy'),sign*distance);assert.equal(surface.style.transform,`translate3d(0,${sign*distance}px,0) rotate(0deg)`);assert.equal(r.title(),current,'crossing the threshold must not commit');
+    }
+    surface.handlers.pointerup(point(400+sign*70));assert.equal(r.title(),current);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('deferred.size'),0);assert.equal(r.run('dy'),0);
+    surface.handlers.pointerdown(point(400));surface.handlers.pointermove(point(400+sign*480));r.run('paint()');surface.handlers.pointerup(point(400+sign*480));
+    assert.equal(r.run('dy'),sign*480,'release must not jump back to the former 180-pixel cap');await flush();assert.notEqual(r.title(),current);assert.equal(r.run(action==='read'?'consumed.size':'deferred.size'),1);
+  }
 });

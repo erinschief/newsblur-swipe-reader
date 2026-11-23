@@ -70,3 +70,11 @@ test('card border holds its resting shape through back-and-forth and vertical dr
     }
   }
 });
+
+
+test('large vertical releases start departure and bottom insertion at the full drag offset',async()=>{
+  for(const [axis,dy,action] of [['up',-520,'read'],['down',520,'defer']]){
+    let frames;const departure=swipeAway({animate:f=>{frames=f;return {finished:Promise.resolve(),cancel(){}};}},action,0,{width:390,height:844,axis,dy});assert.equal(frames[0].transform,`translate3d(0,${dy}px,0) rotate(0deg)`);await departure.finished;
+    if(axis==='down')assert.match(frames[1].transform,/520px/);else assert.ok(Number(frames[1].transform.match(/0,(-[\d.]+)px/)[1])<dy);
+  }
+});

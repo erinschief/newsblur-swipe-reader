@@ -222,7 +222,7 @@ async function act(action,releaseDx=0,motion={}){
   busy=true;let marking=false,tuck=null;
   if(frame){cancelAnimationFrame(frame);frame=0;}
   if(!dragging){setPivot(window.innerHeight/2);alignNext();}
-  gestureActive=false;dragging=false;dragAxis=['up','down'].includes(motion.axis)?motion.axis:'horizontal';pullDistance=dragAxis==='horizontal'?0:Math.abs(motion.dy);dy=(dragAxis==='down'?1:-1)*Math.min(180,pullDistance*.65);dx=releaseDx;paint();highlightAction(action,true);
+  gestureActive=false;dragging=false;dragAxis=['up','down'].includes(motion.axis)?motion.axis:'horizontal';pullDistance=dragAxis==='horizontal'?0:Math.abs(motion.dy);dy=(dragAxis==='down'?1:-1)*pullDistance;dx=releaseDx;paint();highlightAction(action,true);
   $('read').disabled=$('share').disabled=picker.disabled=$('account').disabled=true;
   const departureDy=dy;
   const departure=swipeAway(card,action,releaseDx,{width:window.innerWidth,height:window.innerHeight,axis:dragAxis,dy,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
@@ -304,8 +304,8 @@ bindSwipe(card,{
     const end=$('articleEnd');pullAnchor=Math.max(80,Math.min(window.innerHeight-80,(end?.getBoundingClientRect().bottom||window.innerHeight)-62));
   },
   onMove:value=>{dragging=true;dragAxis='horizontal';card.classList.add('dragging');dx=value;if(!frame)frame=requestAnimationFrame(paint);},
-  onPull:distance=>{dragging=true;dragAxis='up';card.classList.add('dragging');pullDistance=distance;dy=-Math.min(180,distance*.65);if(!frame)frame=requestAnimationFrame(paint);},
-  onPullDown:distance=>{dragging=true;dragAxis='down';card.classList.add('dragging');pullDistance=distance;dy=Math.min(180,distance*.65);pullAnchor=topAnchor;if(!frame)frame=requestAnimationFrame(paint);},
+  onPull:distance=>{dragging=true;dragAxis='up';card.classList.add('dragging');pullDistance=distance;dy=-distance;if(!frame)frame=requestAnimationFrame(paint);},
+  onPullDown:distance=>{dragging=true;dragAxis='down';card.classList.add('dragging');pullDistance=distance;dy=distance;pullAnchor=topAnchor;if(!frame)frame=requestAnimationFrame(paint);},
   onCancel:resetDrag,onRelease:act
 });
 $('read').onclick=()=>act('read');$('share').onclick=()=>act('share');
