@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {libraryOptions,appendUnread,normalizeFeeds,unreadCount} from '../public/library.js';
 import {preferences} from '../public/preferences.js';
-import {pivotAt,swipeAngle} from '../public/motion.js';
+import {pivotAt,swipeTransform} from '../public/motion.js';
 import {requestFor} from '../public/newsblur.js';
 
 test('folders sort alphabetically at each depth, count descendants once and hide empty folders',()=>{
@@ -22,28 +22,18 @@ test('background refresh preserves the active story object and ordering and appe
   const merged=appendUnread([current,next],[{story_hash:'newest'},{story_hash:'current'},{story_hash:'read-elsewhere',read_status:1},{story_hash:'just-read'},{story_hash:'newest'}],new Set(['just-read']));
   assert.equal(merged[0],current);assert.equal(merged[1],next);assert.deepEqual(merged.map(s=>s.story_hash),['current','queued','newest']);
 });
-test('swipe geometry follows the thumb at the top, middle and bottom of arbitrarily tall articles',()=>{
+test('text stays level and follows the thumb at every article height',()=>{
   for(const height of [700,3000,30000])for(const scroll of [0,height/2,height-500]){
-    const top=-scroll,pivot=pivotAt(400,top,height);
-    assert.equal(pivot,Math.min(height,400+scroll));
-    for(const dx of [-180,-60,60,180]){
-      const angle=swipeAngle(dx,800)*Math.PI/180;
-      for(const screenY of [100,400,700]){
-        const localY=screenY-top;
-        if(localY<0||localY>height)continue;
-        const horizontal=dx-(localY-pivot)*Math.sin(angle);
-        assert.equal(Math.sign(horizontal),Math.sign(dx));
-        assert.ok(Math.abs(horizontal-dx)<Math.abs(dx)/2,'visible text must track the drag regardless of total height');
-      }
-    }
+    assert.equal(pivotAt(400,-scroll,height),Math.min(height,400+scroll));
+    for(const dx of [-180,-60,60,180])assert.equal(swipeTransform(dx),`translate3d(${dx}px,0,0) rotate(0deg)`);
   }
 });
 test('reading preferences are bounded and sanitized',()=>{
   assert.deepEqual(preferences({theme:'dark',font:'sans',size:'22',spacing:'compact'}),{theme:'dark',font:'sans',size:22,spacing:'compact'});
   assert.deepEqual(preferences({theme:'invalid',font:'url(x)',size:900,spacing:'oops'}),preferences());
 });
-test('NewsBlur newest refresh and oldest refill honor pagination parameters',()=>{
+test('all NewsBlur reading scopes enforce oldest-first while honoring pagination',()=>{
   const refresh=new URL(requestFor('stories?feed=1&order=newest&page=2').url);
-  assert.equal(refresh.searchParams.get('order'),'newest');assert.equal(refresh.searchParams.get('page'),'2');assert.equal(refresh.searchParams.get('limit'),'100');
+  assert.equal(refresh.searchParams.get('order'),'oldest');assert.equal(refresh.searchParams.get('page'),'2');assert.equal(refresh.searchParams.get('limit'),'100');
   assert.equal(new URL(requestFor('stories?feed=1&order=oldest').url).searchParams.get('order'),'oldest');
 });

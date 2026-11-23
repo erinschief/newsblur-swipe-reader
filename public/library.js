@@ -1,4 +1,4 @@
-import {isVisible,isActive} from './visibility.js';
+import {isVisible,isActive,publicationDate} from './visibility.js';
 const compare=(a,b)=>a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'});
 export function unreadCount(feed){if(!isActive(feed))return 0;return ['ps','nt'].reduce((n,key)=>n+Math.max(0,Number(feed?.[key])||0),0);}
 export function normalizeFeeds(value){return Array.isArray(value)?Object.fromEntries(value.map(feed=>[String(feed.id),feed])):value||{};}
@@ -18,5 +18,9 @@ export function appendUnread(current,incoming,consumed=new Set()){
   const seen=new Set([...current.map(s=>s.story_hash),...consumed]);
   const added=[];
   for(const story of incoming){if(!isVisible(story)||!story.story_hash||seen.has(story.story_hash)||Number(story.read_status)===1)continue;seen.add(story.story_hash);added.push(story);}
-  return [...current,...added];
+  const queue=[...current,...added];
+  const active=current[0];
+  const upcoming=active?queue.slice(1):queue;
+  upcoming.sort((a,b)=>(publicationDate(a)?.getTime()??Number.MAX_SAFE_INTEGER)-(publicationDate(b)?.getTime()??Number.MAX_SAFE_INTEGER));
+  return active?[active,...upcoming]:upcoming;
 }

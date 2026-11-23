@@ -116,3 +116,11 @@ Counts and folder choices now use **positive + neutral unread from active subscr
 Filtered pages can be short or empty before the end of unread; pagination now follows `has_more`, with bounded scans and continuation rather than false exhaustion. Publication details include the local date **and time**, preferring NewsBlur's UTC timestamp. About ends with **Check for updates**; checking/downloading does not reload an article, and a waiting release still requires **Update app**. For article refresh, use Settings → Check for new stories.
 
 The reported 1102 vs 289 discrepancy is consistent with the old app counting hidden/muted buckets. We verified those code defects and NewsBlur's canonical `active`/`ps`/`nt`/`ng` fields, but have not inspected this user's account counts. The numerical regression fixture uses the same totals as a synthetic example, not an account export. See [v6 diagnosis](docs/v6-newsblur-filtering.md).
+
+## v7: oldest-first, end-only pull-up and a moving paper deck
+
+All Unread, every folder, and individual feeds now request oldest-first on initial load, refresh, and refill. The upcoming queue also sorts by publication timestamp; background changes keep the article currently being read in place. There is no newest-first discovery path that can put new items ahead of the backlog.
+
+At the end of an article, a new upward drag grows/fills a check bubble and pushes the card upward. Release past 108 CSS pixels to mark read and advance; shorter pulls and cancellation snap back. The article endpoint must already be visible when the gesture starts and still be visible on release. Reaching the bottom during an ordinary scrolling gesture never arms a read action. Downward scrolling and pinch zoom remain native.
+
+Paper edges use small pixel-based quadrilaterals instead of rotating the article content. The top paper is subtly misaligned, three backing layers have different offsets/edge angles, and the layout cycles after each successful read/share. Cancellation preserves the arrangement. Text stays horizontally level during both dragging and departure; only the paper skin can tilt slightly. Below the card, the visible tips read **Share — Swipe left** and **Mark read — Swipe right**. See [v7 iPhone checks](docs/v7-pull-up-and-deck.md).
