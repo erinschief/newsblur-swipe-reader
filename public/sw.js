@@ -1,5 +1,5 @@
 // Cache only the shipped app. Never intercept NewsBlur, login, or publisher traffic.
-const VERSION='fieldnotes-shell-v20';
+const VERSION='fieldnotes-shell-v21';
 // Real backing-card pocket shuffle and timed three-second return tidy.
 const base=new URL('./',self.location.href);
 const assets=['./','index.html','app.js','logic.js','gestures.js','motion.js','undo.js','deck.js','resume.js','library.js','visibility.js','preferences.js','icon-license.txt','newsblur.js','auth.js','callback.js','oauth-callback.html','oauth-setup.html','pwa.js','styles.css','manifest.webmanifest','icon.svg','icon-180.png','icon-192.png','icon-512.png'];

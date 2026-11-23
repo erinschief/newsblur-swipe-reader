@@ -9,16 +9,16 @@ import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate
 import {saveUpdateResume,takeUpdateResume} from './resume.js';
 import {initSettings} from './preferences.js';
 import {createUndoToast,restoreUndoQueue,createUnreadWrites} from './undo.js';
-const $=id=>document.getElementById(id),card=$('card'),content=$('cardContent'),paper=$('cardPaper'),stage=$('stage'),picker=$('picker'),status=$('status');
+const $=id=>document.getElementById(id),card=$('card'),content=$('cardContent'),paper=$('cardPaper'),stage=$('stage'),picker=$('picker'),status=$('status'),nextCard=$('nextCard'),nextContent=$('nextContent'),nextPaper=$('nextPaper');
 const deviceStorage={getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value),removeItem:key=>localStorage.removeItem(key)};
 const auth=createAuth({storage:deviceStorage,baseUrl:new URL('./',location.href).href});
 configureAuth(auth);
 let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:0};
 let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null;
 let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null;
-let deckPose=deckLayout(0);
+let deckPose=deckLayout(0),previewStory=null,pendingBody=null;
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
-const prepared=new Map(),consumed=new Set(),deferred=new Set();
+const prepared=new Map(),consumed=new Set(),deferred=new Set(),renderedBodies=new WeakMap();
 const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
 let resume=takeUpdateResume(updateStorage),resumeScroll=null,preparing=0;
 const unreadWrites=createUnreadWrites({send:hash=>api('unread',{hash}),
@@ -36,7 +36,7 @@ function updateConnection(){settings.connection({connected:auth.hasSession(),iss
 function noteIssue(error){issue=error.message||'NewsBlur is unavailable. Please retry.';updateConnection();}
 const sample=[['The quiet pleasure of taking the long way home','Maya Chen','The Everyday','Life'],['What a city can learn from its trees','Oliver Reed','Common Ground','Design'],['A small observatory, a very big sky','Nora Ellis','The Everyday','Life']].map(([title,author,publisher,folder],i)=>({story_hash:'sample:'+i,story_feed_id:String(i%2+1),story_title:title,story_authors:author,publisher,folder,story_date:'2026-11-20T09:00:00Z',story_permalink:'https://example.com/?story='+i,story_content:`<p>There is a different kind of attention that comes with slowing down. On an ordinary morning, the familiar can become something worth looking at again.</p><h2>Room to notice</h2>${Array.from({length:7},(_,j)=>`<p>${['A walk without a destination makes space for small discoveries: light moving across a wall, the rhythm of a neighborhood, a garden just beyond the pavement.','The best ideas often begin with a simple question. What would change if we made a little more room for curiosity in the everyday?','These quiet observations add up. Over time, they become a way of understanding the places we share and the people who make them feel like home.'][j%3]}</p>`).join('')}`}));
 // Rebuild remote HTML using a small allowlist; never attach remote nodes or attributes.
-function clean(html){const doc=new DOMParser().parseFromString(html||'','text/html');const out=document.createDocumentFragment();const allowed=new Set(['P','BR','H2','H3','H4','BLOCKQUOTE','UL','OL','LI','STRONG','B','EM','I','A','IMG','FIGURE','FIGCAPTION','PRE','CODE','HR']);function copy(n,parent){if(n.nodeType===3){parent.append(document.createTextNode(n.textContent));return;}if(n.nodeType!==1||['SCRIPT','STYLE','IFRAME','OBJECT','FORM','SVG','MATH'].includes(n.tagName))return;let el=parent;if(allowed.has(n.tagName)){el=document.createElement(n.tagName);if(n.tagName==='A'||n.tagName==='IMG'){try{const u=new URL(n.getAttribute(n.tagName==='A'?'href':'src'),stories[0]?.story_permalink||location.href);if(u.protocol==='https:'||u.protocol==='http:'){if(n.tagName==='A'){el.href=u.href;el.target='_blank';el.rel='noopener noreferrer';}else{el.src=u.href;el.loading='lazy';el.alt=n.getAttribute('alt')||'';}}}catch{}}parent.append(el);}for(const child of n.childNodes)copy(child,el);}for(const node of doc.body.childNodes)copy(node,out);return out;}
+function clean(html,base=stories[0]?.story_permalink||location.href){const doc=new DOMParser().parseFromString(html||'','text/html');const out=document.createDocumentFragment();const allowed=new Set(['P','BR','H2','H3','H4','BLOCKQUOTE','UL','OL','LI','STRONG','B','EM','I','A','IMG','FIGURE','FIGCAPTION','PRE','CODE','HR']);function copy(n,parent){if(n.nodeType===3){parent.append(document.createTextNode(n.textContent));return;}if(n.nodeType!==1||['SCRIPT','STYLE','IFRAME','OBJECT','FORM','SVG','MATH'].includes(n.tagName))return;let el=parent;if(allowed.has(n.tagName)){el=document.createElement(n.tagName);if(n.tagName==='A'||n.tagName==='IMG'){try{const u=new URL(n.getAttribute(n.tagName==='A'?'href':'src'),base);if(u.protocol==='https:'||u.protocol==='http:'){if(n.tagName==='A'){el.href=u.href;el.target='_blank';el.rel='noopener noreferrer';}else{el.src=u.href;el.loading='lazy';el.alt=n.getAttribute('alt')||'';}}}catch{}}parent.append(el);}for(const child of n.childNodes)copy(child,el);}for(const node of doc.body.childNodes)copy(node,out);return out;}
 function options(){
   const buckets=unreadBuckets(feeds);$('filterSummary').textContent=`Training filters: ${buckets.visible} visible (${buckets.focused} focused + ${buckets.neutral} neutral); ${buckets.hidden} training-hidden and ${buckets.muted} unread from ${buckets.mutedFeeds} muted sites excluded.`;
   menu=libraryOptions(rawFolders,feeds);
@@ -73,9 +73,49 @@ function prepare(s){
   })());
   return prepared.get(s.story_hash);
 }
+function fillStory(target,s){
+  const h=document.createElement('h1');h.textContent=s.story_title;target.append(h);
+  const m=document.createElement('div');m.className='meta';
+  m.append(document.createTextNode([s.story_authors||'Unknown author',s.publisher||feeds[s.story_feed_id]?.feed_title||'NewsBlur'].join(' · ')));
+  const published=publicationDate(s);
+  if(published){const time=document.createElement('time');time.dateTime=published.toISOString();time.textContent=publicationLabel(s);m.append(document.createTextNode(' · '),time);}
+  target.append(m);
+  if(/^https?:/.test(s.image_urls?.[0])){const img=document.createElement('img');img.className='thumbnail';img.src=s.image_urls[0];img.alt='';target.append(img);}
+  const body=document.createElement('div');body.className='body';body.append(clean(s.body??s.story_content,s.story_permalink||location.href));renderedBodies.set(body,s.body??s.story_content);target.append(body);return body;
+}
+function renderNext(){
+  const next=stories[1];
+  nextCard.hidden=!next;
+  if(!next){previewStory=null;nextContent.replaceChildren();return;}
+  if(previewStory!==next){
+    previewStory=next;nextContent.replaceChildren();nextContent.style.transform='';const body=fillStory(nextContent,next);
+    prepare(next).then(()=>{
+      if(previewStory===next&&stories[1]===next&&renderedBodies.get(body)!==next.body){body.replaceChildren(clean(next.body,next.story_permalink||location.href));renderedBodies.set(body,next.body);}
+    });
+  }
+  nextPaper.style.transform=paperTransform(deckLayout(deckTurn+1).top,paperHeight);
+}
+function alignNext(){
+  // Keep the next article's beginning in view even halfway down a long story.
+  // Read layout once at gesture start, never in the animation-frame loop.
+  const rect=card.getBoundingClientRect();
+  nextContent.style.transform=`translate3d(0,${Math.max(0,-rect.top+16)}px,0)`;
+}
+function flushPreparedBody(){
+  if(!pendingBody||busy||gestureActive)return;
+  const {story,node}=pendingBody;pendingBody=null;
+  if(stories[0]!==story||!Array.from(content.children).includes(node))return;
+  const y=window.scrollY;node.replaceChildren(clean(story.body,story.story_permalink||location.href));renderedBodies.set(node,story.body);window.scrollTo(0,y);
+}
+function watchPreparedBody(s){
+  const node=Array.from(content.children).find(child=>child.className==='body'),source=renderedBodies.get(node);
+  prepare(s).then(()=>{
+    if(stories[0]===s&&node&&source!==s.body){pendingBody={story:s,node};flushPreparedBody();}
+  });
+}
 function render(restored=null){
   stories=stories.filter(s=>eligibleStory(s,feeds));
-  content.replaceChildren();card.dataset.storyHash=stories[0]?.story_hash||'';dx=0;dy=0;pullDistance=0;dragAxis='horizontal';paint();updateRefresh();
+  pendingBody=null;content.replaceChildren();card.dataset.storyHash=stories[0]?.story_hash||'';dx=0;dy=0;pullDistance=0;dragAxis='horizontal';paint();updateRefresh();
   $('topHint').hidden=deckTurn>0||!stories.length;
   $('read').disabled=$('share').disabled=busy||!stories.length;picker.disabled=busy;$('account').disabled=busy;
   if(!stories.length){
@@ -87,16 +127,12 @@ function render(restored=null){
     applyDeck();return;
   }
   if(restored?.story===stories[0]&&restored.nodes.length){
-    content.append(...restored.nodes);applyDeck();requestAnimationFrame(()=>window.scrollTo(0,restored.scrollY));prepare(stories[1]);return;
+    content.append(...restored.nodes);watchPreparedBody(restored.story);applyDeck();requestAnimationFrame(()=>window.scrollTo(0,restored.scrollY));prepare(stories[1]);return;
   }
-  const s=stories[0],h=document.createElement('h1');h.textContent=s.story_title;content.append(h);
-  const m=document.createElement('div');m.className='meta';
-  m.append(document.createTextNode([s.story_authors||'Unknown author',s.publisher||feeds[s.story_feed_id]?.feed_title||'NewsBlur'].join(' · ')));
-  const published=publicationDate(s);
-  if(published){const time=document.createElement('time');time.dateTime=published.toISOString();time.textContent=publicationLabel(s);m.append(document.createTextNode(' · '),time);}
-  content.append(m);
-  if(/^https?:/.test(s.image_urls?.[0])){const img=document.createElement('img');img.className='thumbnail';img.src=s.image_urls[0];img.alt='';content.append(img);}
-  const body=document.createElement('div');body.className='body';body.append(clean(s.body??s.story_content));content.append(body);
+  const s=stories[0];
+  if(previewStory===s&&nextContent.children.length){content.append(...Array.from(nextContent.childNodes||nextContent.children));previewStory=null;}
+  else fillStory(content,s);
+  watchPreparedBody(s);
   if(s.textFailed){const button=document.createElement('button');button.textContent='Retry full text';button.onclick=async()=>{const scroll=window.scrollY;prepared.delete(s.story_hash);s.textFailed=false;await prepare(s);if(stories[0]===s&&!busy&&!dragging){render();window.scrollTo(0,scroll);}};content.append(button);}
   const end=document.createElement('div');end.id='articleEnd';end.className='article-end';
   end.innerHTML='<span class="pull-arrow" aria-hidden="true">↑</span><span id="pullHint">Pull up to mark as read and view next article</span>';
@@ -107,7 +143,7 @@ function render(restored=null){
 function applyDeck(){
   deckPose=deckLayout(deckTurn);paperHeight=card.offsetHeight;
   paper.style.transform=paperTransform(deckPose.top,paperHeight);
-  updateRefresh();stage.dataset.depth=String(isRefreshing()&&!card.dataset.storyHash?4:Math.min(stories.length,4));
+  renderNext();updateRefresh();stage.dataset.depth=String(isRefreshing()&&!card.dataset.storyHash?4:Math.min(stories.length,4));
   stage.querySelectorAll('.back-paper').forEach((layer,index)=>{layer.style.transform=paperTransform(deckPose.back[index],paperHeight);});
 }
 function loadSamples(){
@@ -148,7 +184,8 @@ async function sync({refill=false,continuation=null}={}){
 
       }
       if(v!==version)return false;
-      stories=appendUnread(stories,incoming.filter(s=>eligibleStory(s,feeds)),consumed,deferred,card.dataset.storyHash===stories[0]?.story_hash);lastSync=Date.now();issue='';scopeChecked=true;
+      stories=appendUnread(stories,incoming.filter(s=>eligibleStory(s,feeds)),consumed,deferred,card.dataset.storyHash===stories[0]?.story_hash);if((gestureActive||busy)&&previewStory&&stories.some(s=>s===previewStory)&&stories[0]!==previewStory){stories=[stories[0],previewStory,...stories.slice(1).filter(s=>s!==previewStory)];}
+      lastSync=Date.now();issue='';scopeChecked=true;
       if(resume?.authenticated){
         let current=stories.find(s=>s.story_hash===resume.hash);
         if(!current&&resume.hash){try{const result=await api('story?hash='+encodeURIComponent(resume.hash));current=result.stories?.find(s=>s.story_hash===resume.hash);}catch{/* If the saved story is unavailable, continue with current unread. */}}
@@ -184,7 +221,7 @@ async function act(action,releaseDx=0,motion={}){
   const undo=fromDrag?{action,story:s,queue:stories.slice(),deferred:[...deferred],deckTurn,scrollY:window.scrollY,nodes:Array.from(content.childNodes||content.children),scope:selected,demo,bucket,bucketBefore:Number(feeds[s.story_feed_id]?.[bucket]||0)}:null;
   busy=true;let marking=false,tuck=null;
   if(frame){cancelAnimationFrame(frame);frame=0;}
-  if(!dragging)setPivot(window.innerHeight/2);
+  if(!dragging){setPivot(window.innerHeight/2);alignNext();}
   gestureActive=false;dragging=false;dragAxis=['up','down'].includes(motion.axis)?motion.axis:'horizontal';pullDistance=dragAxis==='horizontal'?0:Math.abs(motion.dy);dy=(dragAxis==='down'?1:-1)*Math.min(180,pullDistance*.65);dx=releaseDx;paint();highlightAction(action,true);
   $('read').disabled=$('share').disabled=picker.disabled=$('account').disabled=true;
   const departureDy=dy;
@@ -237,6 +274,7 @@ function undoAction(record){
 
 function paint(){
   frame=0;
+  stage.classList.toggle('engaged',gestureActive||busy);
   const visual=cardFrame({axis:dragAxis,dx,dy,pose:deckPose.top,height:paperHeight});
   card.style.transform=visual.card;paper.style.transform=visual.paper;
   const bubble=$('bubble'),action=dragAxis==='down'?'defer':dragAxis==='up'?'read':dx<0?'share':'read';
@@ -252,14 +290,14 @@ function resetDrag(){
   if(frame){cancelAnimationFrame(frame);frame=0;}
   gestureActive=false;dragging=false;dx=dy=pullDistance=0;dragAxis='horizontal';card.classList.remove('dragging','held');card.style.transition='transform 180ms ease-out';paint();
   if(card.dataset.storyHash&&card.dataset.storyHash!==(stories[0]?.story_hash||'')){window.scrollTo(0,0);render();}
-  if(!busy)window.dispatchEvent(new Event('fieldnotes:idle'));
+  if(!busy){flushPreparedBody();window.dispatchEvent(new Event('fieldnotes:idle'));}
 }
 bindSwipe(card,{
   canStart:()=>!busy&&stories.length>0,
   canPullDown:()=>atArticleTop(card.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis!=='horizontal'?dy:0),
   canPullUp:()=>atArticleEnd($('articleEnd')?.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis==='up'?dy:0),
   onStart:({y})=>{
-    gestureActive=true;card.classList.add('held');
+    gestureActive=true;stage.classList.add('engaged');alignNext();card.classList.add('held');
     if(frame){cancelAnimationFrame(frame);frame=0;}
     dx=dy=pullDistance=0;dragAxis='horizontal';card.style.transition='none';card.style.transform=swipeTransform(0);setPivot(y);
     topAnchor=Math.max(80,Math.min(window.innerHeight-80,card.getBoundingClientRect().top+30));

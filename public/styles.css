@@ -41,3 +41,6 @@ footer{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:st
 
 /* The whole landscape playing card is the undo target. */
 .undo-toast{position:fixed;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));z-index:60;transform:translateX(-50%);transform-origin:50% 50%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;width:128px;max-width:calc(100vw - 40px);aspect-ratio:7/5;padding:9px;border:1px solid var(--line);border-radius:11px;background:var(--card);color:var(--ink);box-shadow:0 4px 14px #0002;opacity:.85;text-align:center;touch-action:manipulation;-webkit-tap-highlight-color:transparent}.undo-title{font:normal 14px/1.14 Georgia,serif;letter-spacing:-.3px}.undo-subtitle{font:10px/1.4 Arial,sans-serif;color:var(--muted)}.undo-toast:disabled{opacity:.85}
+
+/* The next article is prebuilt beneath the moving card; only the front card moves. */
+.next-card{position:absolute;inset:0;contain:layout paint;z-index:1;overflow:hidden;border-radius:20px;pointer-events:none;opacity:0;transition:opacity 180ms ease-out}.stage.engaged .next-card{opacity:1;transition:none}.next-content{position:relative;z-index:1;padding:36px 42px}.next-card .article-paper{transition:none!important}.next-card .body{overflow:hidden}@media(max-width:600px){.next-content{padding:25px 23px}}

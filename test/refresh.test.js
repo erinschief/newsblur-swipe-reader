@@ -122,3 +122,31 @@ test('footer-button actions and failed marks do not create drag-undo notificatio
   const r=await reader({demo:true});await r.run("act('read')");assert.equal(r.get('undoToast').hidden,true);
   const failure=await reader();failure.requests[0].resolve(metadata(2));await flush();failure.requests[1].resolve({stories:[story('A')],has_more:false});await flush();failure.run('dragging=gestureActive=true;');const action=failure.run("act('read',130)");failure.requests[2].reject(new Error('Offline'));await action;assert.equal(failure.title(),'Story A');assert.equal(failure.get('undoToast').hidden,true);
 });
+
+
+test('the next article is prebuilt under a drag and its original nodes become the active card',async()=>{
+  const r=await reader({demo:true});await flush();const next=r.get('nextContent').children[0];assert.match(next.textContent,/city/);assert.equal(r.get('nextCard').hidden,false);assert.ok(r.get('nextContent').children.some(node=>node.className==='body'));
+  r.run('gestureActive=dragging=true;dx=70;paint()');assert.equal(r.get('stage').classList.contains('engaged'),true);const original=r.title();r.run('resetDrag()');assert.equal(r.title(),original);assert.equal(r.get('stage').classList.contains('engaged'),false);assert.equal(r.run('consumed.size'),0);
+  r.run('gestureActive=dragging=true;');await r.run("act('read',130)");assert.equal(r.get('cardContent').children[0],next);assert.match(r.get('nextContent').children[0].textContent,/observatory/);assert.equal(r.get('stage').classList.contains('engaged'),false);
+  await r.run("act('read')");assert.equal(r.get('nextCard').hidden,true);assert.equal(r.get('nextContent').children.length,0);
+});
+
+test('share cancellation keeps the current and preloaded next card and original scroll position',async()=>{
+  const r=await reader({demo:true,share:async()=>{throw Object.assign(Error('Cancel'),{name:'AbortError'});}});await flush();const active=r.get('cardContent').children[0],next=r.get('nextContent').children[0];r.run('window.scrollY=600;gestureActive=dragging=true;');await r.run("act('share',-130)");assert.equal(r.get('cardContent').children[0],active);assert.equal(r.get('nextContent').children[0],next);assert.equal(r.run('window.scrollY'),600);assert.equal(r.run('consumed.size'),0);
+});
+
+test('a long current story positions the next article beginning in view without changing native scroll',async()=>{
+  const r=await reader({demo:true});await flush();r.get('card').getBoundingClientRect=()=>({top:-1000,height:2400,left:20,width:350});r.run('window.scrollY=1100;alignNext()');assert.equal(r.get('nextContent').style.transform,'translate3d(0,1016px,0)');assert.equal(r.run('window.scrollY'),1100);
+});
+
+test('a refresh during a drag cannot swap the article already revealed beneath the current card',async()=>{
+  const r=await reader();r.requests[0].resolve(metadata(3));await flush();r.requests[1].resolve({stories:[story('A'),{...story('B'),story_timestamp:300}],has_more:false});await flush();
+  const next=r.get('nextContent').children[0];r.run('gestureActive=dragging=true;');const sync=r.retry();r.requests[2].resolve(metadata(3));await flush();r.requests[3].resolve({stories:[{...story('C'),story_timestamp:200}],has_more:false});await sync;
+  assert.equal(r.get('nextContent').children[0],next);assert.equal(r.run('stories[1].story_hash'),'B');
+});
+
+test('late extracted text for a quickly promoted preview is applied without losing its scroll',async()=>{
+  const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),{...story('B'),story_content:'<p>Brief excerpt.</p>'}],has_more:false});await flush();assert.match(r.requests[2].path,/^text\?hash=B/);const preloaded=r.get('nextContent').children[0];
+  r.run('gestureActive=dragging=true;');const action=r.run("act('read',130)");r.requests[3].resolve({code:1});await action;assert.equal(r.title(),'Story B');assert.equal(r.get('cardContent').children[0],preloaded);
+  r.run('window.scrollY=120;gestureActive=true;');r.requests[2].resolve({original_text:'<p>Complete extracted article.</p>'});await flush();assert.ok(r.run('pendingBody'));r.run('resetDrag()');assert.equal(r.run('pendingBody'),null);assert.equal(r.run('window.scrollY'),120);assert.equal(r.title(),'Story B');
+});
