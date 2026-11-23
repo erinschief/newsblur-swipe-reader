@@ -1,6 +1,6 @@
 import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
-import {swipeAway,swipeTransform,pivotAt,tuckUnderDeck,cardFrame} from './motion.js';
+import {swipeAway,swipeTransform,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindSwipe,atArticleEnd,atArticleTop} from './gestures.js';
 import {threshold,excerpt,commitAction,emptyFeedState} from './logic.js';
@@ -14,7 +14,7 @@ const auth=createAuth({storage:deviceStorage,baseUrl:new URL('./',location.href)
 configureAuth(auth);
 let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:0};
 let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null;
-let scanningMore=false,gestureActive=false,scopeChecked=false;
+let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null;
 let deckPose=deckLayout(0);
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
 const prepared=new Map(),consumed=new Set(),deferred=new Set();
@@ -258,7 +258,7 @@ function startDemo(){
   version++;demo=true;scopeChecked=true;scanningMore=false;issue='';lastSync=0;selected='all';scopeFeeds=[];consumed.clear();deferred.clear();prepared.clear();
   feeds={'1':{feed_title:'The Everyday',nt:2},'2':{feed_title:'Common Ground',nt:1}};rawFolders=[{Life:[1]},{Design:[2]}];loadSamples();status.textContent='Sample stories · connect in Settings';updateConnection();
 }
-window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=!navigator.onLine||busy||gestureActive||syncing||preparing>0||$('login').open||$('settings').open;});
+window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||$('login').open||$('settings').open;});
 window.addEventListener('fieldnotes:save-update',()=>saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:stories[0]?.story_hash||'',scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:auth.hasSession(),deckTurn,consumedDemo:demo?[...consumed]:[]}));
 for(const id of ['login','settings'])$(id).addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
 if(auth.hasSession()){
@@ -275,6 +275,12 @@ if(auth.hasSession()){
   resume=null;
 }
 // iOS suspends PWAs. Refresh when active again; no promise of OS background jobs.
+let returnTurn=0;
+returnTidy=bindReturnTidy({page:window,document,
+  canPlay:()=>stories.length>0&&card.dataset.storyHash===stories[0]?.story_hash&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&$('aboutPopover').hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&(window.visualViewport?.scale||1)===1,
+  createEffect:()=>scatterDeck(document.body,{stage,stories:stories.slice(0,6),width:window.visualViewport?.width||window.innerWidth,height:window.visualViewport?.height||window.innerHeight,turn:++returnTurn,target:()=>card.getBoundingClientRect()}),
+  onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle'))
+});
 function foreground(){if(document.visibilityState!=='hidden'&&auth.hasSession()&&!demo&&Date.now()-lastSync>15000)sync();}
 document.addEventListener('visibilitychange',foreground);
 window.addEventListener('pageshow',event=>{if(event.persisted)foreground();});

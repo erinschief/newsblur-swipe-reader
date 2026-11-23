@@ -29,3 +29,60 @@ export function tuckUnderDeck(stage,{height,dy=0,targetTransform,reducedMotion=f
   const cancel=()=>{animation.cancel();skin.remove();stage.classList.remove('tucking');};
   return {finished:animation.finished.catch(()=>{}).finally(cancel),cancel};
 }
+
+export function scatteredLayout(count,{width,height,turn=0}){
+  const cardWidth=Math.min(160,Math.max(132,width*.38)),cardHeight=cardWidth*1.35;
+  const positions=[[.03,.05],[.98,.18],[.12,.95],[.92,.88],[.02,.48],[.63,.52]];
+  const left=18,top=Math.min(76,height*.12),spanX=Math.max(0,width-cardWidth-36),spanY=Math.max(0,height-cardHeight-top-24);
+  return {width:cardWidth,height:cardHeight,cards:positions.slice(0,Math.min(6,count)).map(([x,y],i)=>({x:left+spanX*Math.max(0,Math.min(1,x+Math.sin(turn*2+i)*.08)),y:top+spanY*Math.max(0,Math.min(1,y+Math.cos(turn+i*3)*.06)),angle:(i%2?1:-1)*(4+(turn+i*3)%6)}))};
+}
+
+// Temporary title/author snapshots only. The real article and scroll never move.
+export function scatterDeck(container,{stage,stories,width,height,turn=0,target,reducedMotion=false,schedule=setTimeout,unschedule=clearTimeout}){
+  if(reducedMotion||!container.animate||!stories.length)return {play:()=>Promise.resolve(),cancel:()=>{}};
+  const layout=scatteredLayout(stories.length,{width,height,turn}),doc=container.ownerDocument;
+  const overlay=doc.createElement('div');overlay.className='return-tidy';overlay.setAttribute('aria-hidden','true');
+  const cards=layout.cards.map((pose,i)=>{
+    const card=doc.createElement('div'),skin=doc.createElement('div'),title=doc.createElement('h2'),author=doc.createElement('p');
+    card.className='return-card';skin.className='return-card-paper';title.textContent=stories[i].story_title||'Untitled story';author.textContent=stories[i].story_authors||'Unknown author';
+    card.style.width=layout.width+'px';card.style.height=layout.height+'px';card.style.transform=`translate3d(${pose.x}px,${pose.y}px,0)`;skin.style.transform=`rotate(${pose.angle}deg)`;
+    card.append(skin,title,author);overlay.append(card);return {card,skin,pose};
+  });
+  container.append(overlay);
+  let animations=[],timer=null,closed=false,playing=false;
+  const cancel=()=>{if(closed)return;closed=true;if(timer!==null)unschedule(timer);animations.forEach(a=>a.cancel());overlay.remove();stage.classList.remove('return-collecting');};
+  return {cancel,play:async()=>{
+    if(closed||playing)return;playing=true;
+    try{
+      const rect=target(),x=Math.max(18,Math.min(width-layout.width-18,rect.left+(rect.width-layout.width)/2)),y=Math.max(76,Math.min(height-layout.height-24,rect.top+36));
+      timer=schedule(()=>{if(!closed)stage.classList.add('return-collecting');},300);
+      cards.forEach(({card,skin,pose},i)=>{
+        const delay=i*12,options={duration:500-delay,delay,easing:'cubic-bezier(.5,0,.2,1)',fill:'forwards'};
+        animations.push(card.animate([{transform:`translate3d(${pose.x}px,${pose.y}px,0) scale(1)`,opacity:1},{transform:`translate3d(${x}px,${y}px,0) scale(.72)`,opacity:1,offset:.82},{transform:`translate3d(${x}px,${y}px,0) scale(.65)`,opacity:0}],options));
+        animations.push(skin.animate([{transform:`rotate(${pose.angle}deg)`},{transform:'rotate(0deg)'}],options));
+      });
+      await Promise.allSettled(animations.map(a=>a.finished));
+    }finally{cancel();}
+  }};
+}
+
+export function bindReturnTidy({page,document,canPlay,createEffect,onIdle=()=>{}}){
+  let effect=null,away=false;
+  function cancel(notify=true){away=false;const previous=effect;effect=null;previous?.cancel();if(previous&&notify)onIdle();}
+  function leave(){
+    if(away)return;
+    cancel(false);if(!canPlay())return;
+    try{effect=createEffect();away=true;}catch{cancel();}
+  }
+  async function enter(){
+    if(document.visibilityState==='hidden'||!away)return;
+    away=false;if(!canPlay()){cancel();return;}
+    const current=effect;
+    try{await current?.play();}catch{/* A decorative effect must not interrupt reading. */}
+    finally{if(effect===current){effect=null;current?.cancel();onIdle();}}
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leave();else enter();});
+  page.addEventListener('pagehide',leave);page.addEventListener('pageshow',event=>{if(event.persisted)enter();});
+  for(const type of ['pointerdown','touchstart','wheel','keydown'])page.addEventListener(type,()=>cancel(),{capture:true,passive:true});
+  return {cancel:()=>cancel(),get active(){return Boolean(effect);}};
+}
