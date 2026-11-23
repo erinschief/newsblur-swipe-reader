@@ -1,10 +1,18 @@
 export function preferences(value={}){
   return {theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable'};
 }
+export function debugPreferences(value={}){return {tidyEveryReturn:value?.tidyEveryReturn===true};}
 export function initSettings({storage,onRetry}){
   const $=id=>document.getElementById(id);let saved;
   try{saved=JSON.parse(storage.getItem('fieldnotes.preferences')||'{}');}catch{saved={};}
   let prefs=preferences(saved);
+  let debug;
+  try{debug=debugPreferences(JSON.parse(storage.getItem('fieldnotes.debug')||'{}'));}catch{debug=debugPreferences();}
+  $('debugTidyReturns').checked=debug.tidyEveryReturn;
+  $('debugTidyReturns').onchange=event=>{
+    debug=debugPreferences({tidyEveryReturn:event.target.checked});
+    try{storage.setItem('fieldnotes.debug',JSON.stringify(debug));$('debugStatus').textContent='';}catch{$('debugStatus').textContent='Applied for this session; this browser could not save the debug setting.';}
+  };
   const dark=matchMedia('(prefers-color-scheme: dark)');
   function apply(){
     const theme=prefs.theme==='system'?(dark.matches?'dark':'light'):prefs.theme;
@@ -28,7 +36,7 @@ export function initSettings({storage,onRetry}){
   $('settingsButton').onclick=()=>{hideAbout();$('settings').showModal();};
   $('closeSettings').onclick=()=>$('settings').close();
   $('retrySync').onclick=onRetry;
-  return {connection({connected,issue,lastSync,syncing}){
+  return {tidyEveryReturn:()=>debug.tidyEveryReturn,connection({connected,issue,lastSync,syncing}){
     const state=!connected?'disconnected':issue?'issue':'connected';
     $('settingsButton').dataset.connection=state;
     $('settingsButton').setAttribute('aria-label','Settings · '+(!connected?'NewsBlur not connected':issue?'NewsBlur connection issue':'NewsBlur connected'));

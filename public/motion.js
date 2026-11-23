@@ -31,10 +31,10 @@ export function tuckUnderDeck(stage,{height,dy=0,targetTransform,reducedMotion=f
 }
 
 export function scatteredLayout(count,{width,height,turn=0}){
-  const cardWidth=Math.min(160,Math.max(132,width*.38)),cardHeight=cardWidth*1.35;
-  const positions=[[.03,.05],[.98,.18],[.12,.95],[.92,.88],[.02,.48],[.63,.52]];
-  const left=18,top=Math.min(76,height*.12),spanX=Math.max(0,width-cardWidth-36),spanY=Math.max(0,height-cardHeight-top-24);
-  return {width:cardWidth,height:cardHeight,cards:positions.slice(0,Math.min(6,count)).map(([x,y],i)=>({x:left+spanX*Math.max(0,Math.min(1,x+Math.sin(turn*2+i)*.08)),y:top+spanY*Math.max(0,Math.min(1,y+Math.cos(turn+i*3)*.06)),angle:(i%2?1:-1)*(4+(turn+i*3)%6)}))};
+  const cardWidth=Math.min(178,Math.max(136,width*.44)),cardHeight=cardWidth*1.35;
+  const positions=[[.01,.02],[.99,.2],[.38,.48],[.04,.98],[.98,.97],[.01,.5],[.64,.72],[.48,.03]];
+  const left=12,top=Math.min(52,height*.09),spanX=Math.max(0,width-cardWidth-24),spanY=Math.max(0,height-cardHeight-top-12);
+  return {width:cardWidth,height:cardHeight,cards:positions.slice(0,Math.min(8,count)).map(([x,y],i)=>({x:left+spanX*Math.max(0,Math.min(1,x+Math.sin(turn*2+i)*.12)),y:top+spanY*Math.max(0,Math.min(1,y+Math.cos(turn+i*3)*.1)),angle:(i%2?1:-1)*(5+(turn+i*3)%8)}))};
 }
 
 // Temporary title/author snapshots only. The real article and scroll never move.
@@ -55,10 +55,10 @@ export function scatterDeck(container,{stage,stories,width,height,turn=0,target,
     if(closed||playing)return;playing=true;
     try{
       const rect=target(),x=Math.max(18,Math.min(width-layout.width-18,rect.left+(rect.width-layout.width)/2)),y=Math.max(76,Math.min(height-layout.height-24,rect.top+36));
-      timer=schedule(()=>{if(!closed)stage.classList.add('return-collecting');},300);
+      timer=schedule(()=>{if(!closed)stage.classList.add('return-collecting');},2650);
       cards.forEach(({card,skin,pose},i)=>{
-        const delay=i*12,options={duration:500-delay,delay,easing:'cubic-bezier(.5,0,.2,1)',fill:'forwards'};
-        animations.push(card.animate([{transform:`translate3d(${pose.x}px,${pose.y}px,0) scale(1)`,opacity:1},{transform:`translate3d(${x}px,${y}px,0) scale(.72)`,opacity:1,offset:.82},{transform:`translate3d(${x}px,${y}px,0) scale(.65)`,opacity:0}],options));
+        const delay=i*60,options={duration:3000-delay,delay,easing:'cubic-bezier(.45,0,.25,1)',fill:'forwards'};
+        animations.push(card.animate([{transform:`translate3d(${pose.x}px,${pose.y}px,0) scale(1)`,opacity:1},{transform:`translate3d(${pose.x}px,${pose.y}px,0) scale(1)`,opacity:1,offset:.2},{transform:`translate3d(${x}px,${y}px,0) scale(.78)`,opacity:1,offset:.94},{transform:`translate3d(${x}px,${y}px,0) scale(.65)`,opacity:0}],options));
         animations.push(skin.animate([{transform:`rotate(${pose.angle}deg)`},{transform:'rotate(0deg)'}],options));
       });
       await Promise.allSettled(animations.map(a=>a.finished));
@@ -66,19 +66,19 @@ export function scatterDeck(container,{stage,stories,width,height,turn=0,target,
   }};
 }
 
-export function bindReturnTidy({page,document,canPlay,createEffect,onIdle=()=>{}}){
-  let effect=null,away=false;
+export function bindReturnTidy({page,document,canPlay,createEffect,onIdle=()=>{},everyReturn=()=>false,now=Date.now}){
+  let effect=null,away=false,leftAt=0;
   function cancel(notify=true){away=false;const previous=effect;effect=null;previous?.cancel();if(previous&&notify)onIdle();}
   function leave(){
     if(away)return;
     cancel(false);if(!canPlay())return;
-    try{effect=createEffect();away=true;}catch{cancel();}
+    leftAt=now();away=true;
   }
   async function enter(){
     if(document.visibilityState==='hidden'||!away)return;
-    away=false;if(!canPlay()){cancel();return;}
-    const current=effect;
-    try{await current?.play();}catch{/* A decorative effect must not interrupt reading. */}
+    away=false;if(!canPlay()||(!everyReturn()&&now()-leftAt<=15*60*1000)){cancel();return;}
+    let current;
+    try{current=createEffect();effect=current;await current.play();}catch{/* A decorative effect must not interrupt reading. */}
     finally{if(effect===current){effect=null;current?.cancel();onIdle();}}
   }
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leave();else enter();});

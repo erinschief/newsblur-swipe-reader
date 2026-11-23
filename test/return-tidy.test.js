@@ -17,31 +17,31 @@ function scene(){
   const options={stage,stories,width:390,height:844,target:()=>({left:20,top:-3000,width:350}),schedule:(fn,ms)=>{timers.push({fn,ms});return timers.length;},unschedule:id=>cleared.push(id)};
   return {container,stage,stories,options,frames,pending,nodes,timers,cleared,classes};
 }
-function lifecycle(){
-  const page=new EventTarget(),document=new EventTarget(),created=[];document.visibilityState='visible';let allowed=true,idles=0;
-  const controller=bindReturnTidy({page,document,canPlay:()=>allowed,createEffect:()=>{
+function lifecycle({debug=true}={}){
+  const page=new EventTarget(),document=new EventTarget(),created=[];document.visibilityState='visible';let allowed=true,idles=0,clock=1000;
+  const controller=bindReturnTidy({page,document,canPlay:()=>allowed,everyReturn:()=>debug,now:()=>clock,createEffect:()=>{
     let finish;const effect={plays:0,cancelled:false,play:()=>{effect.plays++;return new Promise(resolve=>finish=resolve);},cancel:()=>{effect.cancelled=true;finish?.();},finish:()=>finish?.()};created.push(effect);return effect;
   },onIdle:()=>idles++});
   const visibility=state=>{document.visibilityState=state;document.dispatchEvent(new Event('visibilitychange'));};
   const pageEvent=(name,persisted=false)=>{const event=new Event(name);event.persisted=persisted;page.dispatchEvent(event);};
-  return {controller,created,visibility,pageEvent,allow:value=>allowed=value,get idles(){return idles;}};
+  return {controller,created,visibility,pageEvent,allow:value=>allowed=value,advance:ms=>clock+=ms,setDebug:value=>debug=value,get idles(){return idles;}};
 }
 
-test('scatter uses bounded short portrait cards with varied paper angles, capped at six',()=>{
+test('scatter uses bounded short portrait cards with varied paper angles, capped at eight',()=>{
   for(const [width,height]of [[320,568],[390,844],[1024,768]]){
-    const result=scatteredLayout(100,{width,height,turn:2});assert.equal(result.cards.length,6);assert.ok(result.height>result.width);assert.ok(result.height<=216);
-    for(const card of result.cards){assert.ok(card.x>=18&&card.x+result.width<=width-18);assert.ok(card.y>=0&&card.y+result.height<=height-24);assert.ok(Math.abs(card.angle)<=9);}
-    assert.notDeepEqual(result.cards,scatteredLayout(6,{width,height,turn:3}).cards);
+    const result=scatteredLayout(100,{width,height,turn:2});assert.equal(result.cards.length,8);assert.ok(result.height>result.width);assert.ok(result.height<=241);
+    for(const card of result.cards){assert.ok(card.x>=12&&card.x+result.width<=width-12);assert.ok(card.y>=0&&card.y+result.height<=height-12);assert.ok(Math.abs(card.angle)<=12);}
+    assert.notDeepEqual(result.cards,scatteredLayout(8,{width,height,turn:3}).cards);
   }
 });
 
-test('hidden snapshots contain only titles/authors, stay level, and all collect within 500 ms',async()=>{
+test('return snapshots contain only titles/authors, stay level, and all collect within three seconds',async()=>{
   const s=scene(),effect=scatterDeck(s.container,s.options),overlay=s.container.overlay;
-  assert.equal(overlay.attributes['aria-hidden'],'true');assert.equal(overlay.children.length,6);assert.equal(s.frames.length,0,'no animation while away');
-  for(let i=0;i<6;i++){const card=overlay.children[i];assert.equal(card.children.length,3);assert.equal(card.children[1].textContent,'Title '+i);assert.equal(card.children[2].textContent,'Author '+i);assert.doesNotMatch(card.style.transform,/rotate/);}
+  assert.equal(overlay.attributes['aria-hidden'],'true');assert.equal(overlay.children.length,8);assert.equal(s.frames.length,0,'snapshots wait for playback');
+  for(let i=0;i<8;i++){const card=overlay.children[i];assert.equal(card.children.length,3);assert.equal(card.children[1].textContent,'Title '+i);assert.equal(card.children[2].textContent,'Author '+i);assert.doesNotMatch(card.style.transform,/rotate/);}
   assert.equal(s.nodes.some(node=>node.textContent==='DO NOT COPY BODY'||node.tag==='img'||node.tag==='a'),false);
-  const playing=effect.play();assert.equal(s.frames.length,12);assert.equal(s.timers[0].ms,300);s.timers[0].fn();assert.ok(s.classes.has('return-collecting'));
-  for(const frame of s.frames){assert.equal(frame.options.duration+frame.options.delay,500);if(frame.node.className==='return-card')assert.doesNotMatch(frame.keyframes.map(k=>k.transform).join(' '),/rotate/);}
+  const playing=effect.play();assert.equal(s.frames.length,16);assert.equal(s.timers[0].ms,2650);s.timers[0].fn();assert.ok(s.classes.has('return-collecting'));
+  for(const frame of s.frames){assert.equal(frame.options.duration+frame.options.delay,3000);if(frame.node.className==='return-card')assert.doesNotMatch(frame.keyframes.map(k=>k.transform).join(' '),/rotate/);}
   s.pending.forEach(finish=>finish());await playing;assert.equal(overlay.removed,true);assert.equal(s.classes.has('return-collecting'),false);assert.deepEqual(s.cleared,[1]);
 });
 
@@ -58,13 +58,13 @@ test('Reduce Motion, unavailable animation, and empty decks create no snapshots'
 
 test('cold loads stay still; visibility/BFCache return plays once and clears active state',async()=>{
   const s=lifecycle();s.pageEvent('pageshow');s.pageEvent('pageshow',true);s.visibility('visible');assert.equal(s.created.length,0);
-  s.visibility('hidden');s.pageEvent('pagehide');assert.equal(s.created.length,1);assert.equal(s.created[0].plays,0);assert.equal(s.controller.active,true);
-  s.visibility('visible');s.pageEvent('pageshow',true);assert.equal(s.created[0].plays,1);s.created[0].finish();await flush();assert.equal(s.controller.active,false);assert.equal(s.idles,1);
+  s.visibility('hidden');s.pageEvent('pagehide');assert.equal(s.created.length,0);assert.equal(s.controller.active,false);
+  s.visibility('visible');s.pageEvent('pageshow',true);assert.equal(s.created.length,1);assert.equal(s.created[0].plays,1);s.created[0].finish();await flush();assert.equal(s.controller.active,false);assert.equal(s.idles,1);
 });
 
 test('busy/share/dialog/empty/reduced-motion gates prevent both snapshot creation and playback',async()=>{
   const s=lifecycle();s.allow(false);s.visibility('hidden');s.visibility('visible');assert.equal(s.created.length,0);
-  s.allow(true);s.visibility('hidden');s.allow(false);s.visibility('visible');await flush();assert.equal(s.created[0].plays,0);assert.equal(s.created[0].cancelled,true);assert.equal(s.controller.active,false);
+  s.allow(true);s.visibility('hidden');s.allow(false);s.visibility('visible');await flush();assert.equal(s.created.length,0);assert.equal(s.controller.active,false);
 });
 
 test('touching or scrolling dismisses a return immediately without replaying it',async()=>{
@@ -72,6 +72,23 @@ test('touching or scrolling dismisses a return immediately without replaying it'
 });
 
 test('leaving mid-animation cannot let its late completion cancel the next return',async()=>{
-  const s=lifecycle();s.visibility('hidden');s.visibility('visible');s.visibility('hidden');await flush();assert.equal(s.created.length,2);assert.equal(s.created[0].cancelled,true);assert.equal(s.controller.active,true);assert.equal(s.created[1].cancelled,false);
-  s.visibility('visible');s.created[1].finish();await flush();assert.equal(s.controller.active,false);
+  const s=lifecycle();s.visibility('hidden');s.visibility('visible');s.visibility('hidden');await flush();assert.equal(s.created.length,1);assert.equal(s.created[0].cancelled,true);assert.equal(s.controller.active,false);
+  s.visibility('visible');assert.equal(s.created.length,2);assert.equal(s.created[1].cancelled,false);s.created[1].finish();await flush();assert.equal(s.controller.active,false);
+});
+
+
+test('normal returns require strictly more than fifteen minutes away, including suspended time',async()=>{
+  const s=lifecycle({debug:false});s.visibility('hidden');s.advance(15*60*1000);s.visibility('visible');await flush();assert.equal(s.created.length,0);
+  s.visibility('hidden');s.advance(15*60*1000+1);s.visibility('visible');assert.equal(s.created.length,1);s.created[0].finish();await flush();
+});
+
+test('duplicate hide signals keep the original away timestamp; debug bypasses only the duration gate',async()=>{
+  const s=lifecycle({debug:false});s.visibility('hidden');s.advance(10*60*1000);s.pageEvent('pagehide');s.advance(5*60*1000+1);s.visibility('visible');assert.equal(s.created.length,1);s.created[0].finish();await flush();
+  s.setDebug(true);s.visibility('hidden');s.visibility('visible');assert.equal(s.created.length,2);s.created[1].finish();await flush();
+  s.allow(false);s.visibility('hidden');s.visibility('visible');assert.equal(s.created.length,2,'debug never bypasses busy/share/reduced-motion safety gates');
+});
+
+test('a small phone scatter includes a card over the center of the article, not just its edges',()=>{
+  const layout=scatteredLayout(8,{width:390,height:844,turn:2});assert.ok(layout.cards.some(p=>p.x<195&&p.x+layout.width>195&&p.y<422&&p.y+layout.height>422));
+  const xs=layout.cards.map(p=>p.x),ys=layout.cards.map(p=>p.y);assert.ok(Math.max(...xs)-Math.min(...xs)>150);assert.ok(Math.max(...ys)-Math.min(...ys)>450);
 });

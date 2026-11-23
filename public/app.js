@@ -72,11 +72,6 @@ function render(){
     const state=emptyFeedState({refreshing:isRefreshing(),checked:demo||scopeChecked,error:demo?'':issue,unread});
     const h=document.createElement('h1');h.textContent=state.title;content.append(h);
     const message=document.createElement('p');message.className='refresh-copy';message.setAttribute('role','status');message.textContent=state.detail;content.append(message);
-    if(state.kind==='refreshing'){
-      const shuffle=document.createElement('div');shuffle.className='refresh-shuffle';shuffle.setAttribute('aria-hidden','true');
-      for(const name of ['shuffle-target','shuffle-source','shuffle-over','shuffle-under']){const packet=document.createElement('div');packet.className='shuffle-packet '+name;shuffle.append(packet);}
-      content.append(shuffle);
-    }
     if(state.kind!=='refreshing'){const button=document.createElement('button');button.textContent=demo?'Read samples again':'Refresh feed';button.onclick=()=>{if(demo){consumed.clear();loadSamples();}else sync();};content.append(button);}
     applyDeck();return;
   }
@@ -278,7 +273,8 @@ if(auth.hasSession()){
 let returnTurn=0;
 returnTidy=bindReturnTidy({page:window,document,
   canPlay:()=>stories.length>0&&card.dataset.storyHash===stories[0]?.story_hash&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&$('aboutPopover').hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&(window.visualViewport?.scale||1)===1,
-  createEffect:()=>scatterDeck(document.body,{stage,stories:stories.slice(0,6),width:window.visualViewport?.width||window.innerWidth,height:window.visualViewport?.height||window.innerHeight,turn:++returnTurn,target:()=>card.getBoundingClientRect()}),
+  everyReturn:()=>settings.tidyEveryReturn(),
+  createEffect:()=>scatterDeck(document.body,{stage,stories:stories.slice(0,8),width:window.visualViewport?.width||window.innerWidth,height:window.visualViewport?.height||window.innerHeight,turn:++returnTurn,target:()=>card.getBoundingClientRect()}),
   onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle'))
 });
 function foreground(){if(document.visibilityState!=='hidden'&&auth.hasSession()&&!demo&&Date.now()-lastSync>15000)sync();}
