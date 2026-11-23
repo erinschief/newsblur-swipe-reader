@@ -6,7 +6,7 @@ const poses=[
 ];
 export function deckLayout(turn){
   const n=((turn%poses.length)+poses.length)%poses.length;
-  return {top:{...poses[n],x:0,y:0},back:[1,2,3].map(layer=>({angle:((n+layer)%2?1:-1)*(1.5+layer*.65),lean:((n+layer)%2?-1:1)*(10+layer*3),x:((n+layer)%2?1:-1)*(3+layer*2),y:layer*5}))};
+  return {top:{...poses[n],x:0,y:0},back:[1,2,3].map(layer=>({angle:((n+layer)%2?1:-1)*(1.5+layer*.65),lean:((n+layer)%2?-1:1)*(10+layer*3),x:((n+layer)%2?1:-1)*(3+layer*2),y:[-12,8,-19][layer-1]}))};
 }
 export function paperTilt(dx,viewportHeight){return Math.max(-4.5,Math.min(4.5,Math.atan(dx/(Math.max(320,viewportHeight)*2.1))*180/Math.PI));}
 export function paperTransform(pose,height,dx=0,viewportHeight=800){

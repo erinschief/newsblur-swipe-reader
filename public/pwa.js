@@ -1,10 +1,6 @@
-const note=document.getElementById('installStatus');
 const check=document.getElementById('checkUpdates'),checkStatus=document.getElementById('updateStatus');
-const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
-function ready(){note.textContent=standalone()?'Saved on this device · samples work offline':'Ready for offline use · Safari: Share → Add to Home Screen';}
 check.disabled=true;
 if(!('serviceWorker'in navigator)||!isSecureContext){
-  note.textContent='Open the HTTPS install page in Safari to save this app on your iPhone.';
   checkStatus.textContent='App updates need a secure connection and service-worker support.';
 }else{
   let requested=false,reloaded=false;
@@ -37,16 +33,16 @@ if(!('serviceWorker'in navigator)||!isSecureContext){
       if(!worker)return;
       const changed=()=>{
         if(worker.state==='installed'||worker.state==='activated')offer();
-        if(worker.state==='redundant'){if(!reg.active)note.textContent='Could not save for offline use. Reconnect and reload to retry.';checkStatus.textContent='The update could not be installed. Check again to retry.';}
+        if(worker.state==='redundant'){checkStatus.textContent='The update could not be installed. Check again to retry.';}
       };
       worker.addEventListener('statechange',changed);changed();
     };
     observe(reg.installing);reg.addEventListener('updatefound',()=>observe(reg.installing));
     navigator.serviceWorker.addEventListener('controllerchange',offer);
-    navigator.serviceWorker.ready.then(()=>{ready();offer();});
+    navigator.serviceWorker.ready.then(offer);
     window.addEventListener('fieldnotes:idle',offer);
     window.addEventListener('online',checkForUpdates);
     document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='hidden')checkForUpdates();});
     if(navigator.onLine)reg.update().catch(()=>{});
-  }).catch(()=>{note.textContent='Could not save for offline use. Stay online and reload to retry.';checkStatus.textContent='App update checks are unavailable until installation succeeds.';});
+  }).catch(()=>{checkStatus.textContent='App update checks are unavailable until installation succeeds.';});
 }

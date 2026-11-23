@@ -4,7 +4,7 @@ import {deckLayout,paperTransform} from '../public/deck.js';
 import {appendUnread} from '../public/library.js';
 import {swipeAway} from '../public/motion.js';
 test('deck variations change paper shapes each turn and expose three offset layers',()=>{
-  const tops=new Set();for(let turn=0;turn<6;turn++){const pose=deckLayout(turn);tops.add(pose.top.angle);assert.equal(pose.back.length,3);assert.equal(new Set(pose.back.map(p=>p.angle)).size,3);assert.deepEqual(pose.back.map(p=>p.y),[5,10,15]);}
+  const tops=new Set();for(let turn=0;turn<6;turn++){const pose=deckLayout(turn);tops.add(pose.top.angle);assert.equal(pose.back.length,3);assert.equal(new Set(pose.back.map(p=>p.angle)).size,3);assert.ok(pose.back[0].y<0,'even a two-card stack exposes an upper corner');assert.ok(pose.back.some(p=>p.y>0),'lower corners remain visible');}
   assert.equal(tops.size,6);assert.deepEqual(deckLayout(0),deckLayout(6));
 });
 test('paper fan angles are visible while side drift stays bounded on long articles',()=>{

@@ -1,6 +1,6 @@
 import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
-import {swipeAway,swipeTransform,pivotAt} from './motion.js';
+import {swipeAway,swipeTransform,pivotAt,tuckUnderDeck} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindSwipe,atArticleEnd,atArticleTop} from './gestures.js';
 import {threshold,excerpt,commitAction} from './logic.js';
@@ -16,7 +16,7 @@ let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:
 let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null;
 let scanningMore=false,gestureActive=false;
 let deckPose=deckLayout(0);
-let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,deckTurn=0;
+let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
 const prepared=new Map(),consumed=new Set(),deferred=new Set();
 const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
 let resume=takeUpdateResume(updateStorage),resumeScroll=null,preparing=0;
@@ -151,21 +151,22 @@ function highlightAction(action,ready=false){for(const name of ['read','share'])
 function setPivot(clientY){
   const rect=card.getBoundingClientRect();paperHeight=rect.height;
   card.style.transformOrigin=`50% ${pivotAt(clientY,rect.top,rect.height)}px`;
-  $('bubble').style.top=Math.max(80,Math.min(window.innerHeight-100,clientY-31))+'px';
+  horizontalAnchor=Math.max(80,Math.min(window.innerHeight-100,clientY-31));$('bubble').style.top=horizontalAnchor+'px';
 }
 async function act(action,releaseDx=0,motion={}){
   if(busy||!stories.length)return;
   if(card.dataset.storyHash!==stories[0].story_hash){resetDrag();return;}
-  busy=true;const s=stories[0];let marking=false;
+  busy=true;const s=stories[0];let marking=false,tuck=null;
   if(frame){cancelAnimationFrame(frame);frame=0;}
   if(!dragging)setPivot(window.innerHeight/2);
   gestureActive=false;dragging=false;dragAxis=['up','down'].includes(motion.axis)?motion.axis:'horizontal';pullDistance=dragAxis==='horizontal'?0:Math.abs(motion.dy);dy=(dragAxis==='down'?1:-1)*Math.min(180,pullDistance*.65);dx=releaseDx;paint();highlightAction(action,true);
   $('read').disabled=$('share').disabled=picker.disabled=$('account').disabled=true;
+  const departureDy=dy;
   const departure=swipeAway(card,action,releaseDx,{width:window.innerWidth,height:window.innerHeight,axis:dragAxis,dy,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
   try{
     await commitAction(action,{
       defer:async()=>{
-        await departure.finished;departure.cancel();stories=sendToBottom(stories,deferred);deckTurn++;
+        await departure.finished;stories=sendToBottom(stories,deferred);deckTurn++;
         // Load remaining ordinary unread before cycling deferred cards when the
         // account has more unread than the buffered deck.
         if(!demo&&!stories.some(item=>!deferred.has(item.story_hash))&&menu.total>stories.length)await sync({refill:true});
@@ -180,9 +181,14 @@ async function act(action,releaseDx=0,motion={}){
         options();window.scrollTo(0,0);status.textContent=action==='share'?'Shared and marked read.':'Marked read.';
       }
     });
-    render();if(!demo&&stories.filter(item=>!deferred.has(item.story_hash)).length<10)sync({refill:true});
+    render();departure.cancel();
+    if(action==='defer'){
+      tuck=tuckUnderDeck(stage,{height:paperHeight,dy:departureDy,targetTransform:paperTransform(deckPose.back[0],paperHeight),reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
+      await tuck.finished;
+    }
+    if(!demo&&stories.filter(item=>!deferred.has(item.story_hash)).length<10)sync({refill:true});
   }catch(error){if(marking)noteIssue(error);status.textContent=error.name==='AbortError'?'Share cancelled. Kept unread.':error.message||'Sharing failed. Kept unread.';}
-  finally{departure.cancel();busy=false;resetDrag();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;updateConnection();}
+  finally{tuck?.cancel();departure.cancel();busy=false;resetDrag();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;updateConnection();}
 }
 function paint(){
   frame=0;
@@ -192,7 +198,7 @@ function paint(){
   const progress=Math.min((dragAxis!=='horizontal'?pullDistance:Math.abs(dx))/threshold,1);
   if(bubble.dataset.action!==action){const icon=(action==='defer'?$('deferIcon'):$(action).querySelector('svg'))?.cloneNode(true);if(icon){icon.removeAttribute('id');bubble.replaceChildren(icon);}bubble.dataset.action=action;}
   if(dragAxis!=='horizontal'){bubble.style.left='calc(50% - 31px)';bubble.style.right='auto';bubble.style.top=pullAnchor+'px';}
-  else{bubble.style.left=dx<0?'auto':'16px';bubble.style.right=dx<0?'16px':'auto';}
+  else{bubble.style.left=dx<0?'auto':'16px';bubble.style.right=dx<0?'16px':'auto';bubble.style.top=horizontalAnchor+'px';}
   bubble.style.opacity=String(progress);bubble.style.transform=`scale(${.55+progress*.45})`;bubble.classList.toggle('ready',progress===1);
   const hint=$('pullHint');if(hint){hint.textContent=dragAxis==='up'&&progress===1?'Release to mark read and view next article':'Pull up to mark as read and view next article';$('articleEnd').classList.toggle('ready',dragAxis==='up'&&progress===1);}
   const deferLabel=$('deferLabel');if(deferLabel){deferLabel.textContent=dragAxis==='down'?(busy?'Sending to the bottom…':progress===1?'Release to send this card to the bottom':'Pull down to send this card to the bottom'):'Pull down at the top to send this card to the bottom';$('topHint').classList.toggle('ready',dragAxis==='down'&&progress===1);}
@@ -200,6 +206,7 @@ function paint(){
   highlightAction(progress>0?action:null,progress===1);
 }
 function resetDrag(){
+  if(frame){cancelAnimationFrame(frame);frame=0;}
   gestureActive=false;dragging=false;dx=dy=pullDistance=0;dragAxis='horizontal';card.classList.remove('dragging','held');card.style.transition='transform 180ms ease-out';paint();
   if(card.dataset.storyHash&&card.dataset.storyHash!==(stories[0]?.story_hash||'')){window.scrollTo(0,0);render();}
   if(!busy)window.dispatchEvent(new Event('fieldnotes:idle'));

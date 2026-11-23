@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {swipeAway} from '../public/motion.js';
+import {swipeAway,swipeTransform,tuckUnderDeck} from '../public/motion.js';
 import {commitAction} from '../public/logic.js';
 
 test('departures continue from the thumb toward the matching action and can restore the card',async()=>{
@@ -30,4 +30,30 @@ test('share rejection keeps the story and allows departure to be rolled back',as
   const departure=swipeAway({animate:()=>({finished:Promise.resolve(),cancel:()=>restored=true})},'share',-120,{width:390});
   try{await assert.rejects(commitAction('share',{share:async()=>{throw Object.assign(new Error('cancel'),{name:'AbortError'});},mark:async()=>marked=true,advance:()=>advanced=true}));}finally{departure.cancel();}
   assert.equal(restored,true);assert.equal(marked,false);assert.equal(advanced,false);
+});
+
+test('horizontal back-and-forth motion retains v8 thumb translation after a downward departure',async()=>{
+  await swipeAway({animate:()=>({finished:Promise.resolve(),cancel:()=>{}})},'defer',0,{width:390,axis:'down',dy:90}).finished;
+  for(const dx of [-160,-60,0,60,160,0]){
+    const expected=`translate3d(${dx}px,${-Math.min(10,Math.abs(dx)*.04)}px,0) rotate(0deg)`;
+    assert.equal(swipeTransform(dx),expected);
+    let frames;swipeAway({animate:f=>{frames=f;return {finished:Promise.resolve(),cancel:()=>{}};}},dx<0?'share':'read',dx,{width:390});assert.equal(frames[0].transform,expected);
+  }
+});
+
+test('tuck animation moves a paper-only skin behind the next card and cleans up on completion or cancellation',async()=>{
+  for(const interrupted of [false,true]){
+    let frames,finish,removed=false,cancelled=false;const classes=new Set();
+    const skin={style:{},setAttribute:(key,value)=>assert.equal(key==='aria-hidden'&&value==='true',true),animate:f=>{frames=f;return {finished:new Promise(resolve=>finish=resolve),cancel:()=>cancelled=true};},remove:()=>removed=true};
+    const stage={animate:()=>{},ownerDocument:{createElement:tag=>{assert.equal(tag,'div');return skin;}},classList:{add:name=>classes.add(name),remove:name=>classes.delete(name)},append:element=>assert.equal(element,skin)};
+    const motion=tuckUnderDeck(stage,{height:5000,dy:170,targetTransform:'matrix(1,0,0,1,5,-12)'});
+    assert.equal(skin.className,'paper tucked-paper');assert.equal(skin.style.height,'5000px');assert.ok(classes.has('tucking'));assert.match(frames[0].transform,/18px,170px/);assert.equal(frames[1].transform,'matrix(1,0,0,1,5,-12)');
+    if(interrupted)motion.cancel();finish();await motion.finished;assert.equal(removed,true);assert.equal(cancelled,true);assert.equal(classes.has('tucking'),false);
+  }
+});
+
+test('reduced motion skips the under-deck skin as well as the departure',async()=>{
+  const stage={animate:()=>assert.fail(),ownerDocument:{createElement:()=>assert.fail()}};
+  await tuckUnderDeck(stage,{reducedMotion:true}).finished;
+  await tuckUnderDeck({},{}).finished;
 });
