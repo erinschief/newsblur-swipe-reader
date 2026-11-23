@@ -60,6 +60,7 @@ function prepare(s){
 function render(){
   stories=stories.filter(s=>eligibleStory(s,feeds));
   content.replaceChildren();card.dataset.storyHash=stories[0]?.story_hash||'';dx=0;dy=0;pullDistance=0;dragAxis='horizontal';paint();updateCount();
+  $('topHint').hidden=deckTurn>0||!stories.length;
   $('read').disabled=$('share').disabled=busy||!stories.length;picker.disabled=busy;$('account').disabled=busy;
   if(!stories.length){
     const h=document.createElement('h1');h.textContent=syncing||scanningMore?'Finding your next story…':issue&&!demo?'Unable to load unread stories.':'All caught up.';content.append(h);
@@ -72,7 +73,6 @@ function render(){
   const published=publicationDate(s);
   if(published){const time=document.createElement('time');time.dateTime=published.toISOString();time.textContent=publicationLabel(s);m.append(document.createTextNode(' · '),time);}
   content.append(m);
-  const topHint=document.createElement('div');topHint.className='top-pull-hint';topHint.id='topHint';topHint.innerHTML='<svg id="deferIcon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m-4-4 4 4 4-4M5 17h14M5 21h14"/></svg><span id="deferLabel">Pull down at the top to send this card to the bottom</span>';content.append(topHint);
   if(/^https?:/.test(s.image_urls?.[0])){const img=document.createElement('img');img.className='thumbnail';img.src=s.image_urls[0];img.alt='';content.append(img);}
   const body=document.createElement('div');body.className='body';body.append(clean(s.body??s.story_content));content.append(body);
   if(s.textFailed){const button=document.createElement('button');button.textContent='Retry full text';button.onclick=async()=>{const scroll=window.scrollY;prepared.delete(s.story_hash);s.textFailed=false;await prepare(s);if(stories[0]===s&&!busy&&!dragging){render();window.scrollTo(0,scroll);}};content.append(button);}
@@ -147,7 +147,7 @@ async function sync({refill=false,continuation=null}={}){
   })();
   return syncTask;
 }
-function highlightAction(action,ready=false){for(const name of ['read','share']){$(name).classList.toggle('is-active',name===action);$(name).classList.toggle('is-ready',name===action&&ready);}}
+function highlightAction(action,ready=false){for(const name of ['read','share'])$(name).classList.toggle('is-ready',name===action&&ready);}
 function setPivot(clientY){
   const rect=card.getBoundingClientRect();paperHeight=card.offsetHeight;
   card.style.transformOrigin=`50% ${pivotAt(clientY,rect.top,rect.height)}px`;
@@ -201,9 +201,7 @@ function paint(){
   else{bubble.style.left=dx<0?'auto':'16px';bubble.style.right=dx<0?'16px':'auto';bubble.style.top=horizontalAnchor+'px';}
   bubble.style.opacity=String(progress);bubble.style.transform=`scale(${.55+progress*.45})`;bubble.classList.toggle('ready',progress===1);
   const hint=$('pullHint');if(hint){hint.textContent=dragAxis==='up'&&progress===1?'Release to mark read and view next article':'Pull up to mark as read and view next article';$('articleEnd').classList.toggle('ready',dragAxis==='up'&&progress===1);}
-  const deferLabel=$('deferLabel');if(deferLabel){deferLabel.textContent=dragAxis==='down'?(busy?'Sending to the bottom…':progress===1?'Release to send this card to the bottom':'Pull down to send this card to the bottom'):'Pull down at the top to send this card to the bottom';$('topHint').classList.toggle('ready',dragAxis==='down'&&progress===1);}
-  $('readTip').textContent=dragAxis==='up'?(busy?'Marking read…':progress===1?'Release to mark read':'Pull up to mark read'):'Swipe right or pull up at end';
-  highlightAction(progress>0?action:null,progress===1);
+  highlightAction(action,progress===1);
 }
 function resetDrag(){
   if(frame){cancelAnimationFrame(frame);frame=0;}
