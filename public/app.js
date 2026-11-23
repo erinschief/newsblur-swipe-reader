@@ -45,7 +45,8 @@ function selectedFeeds(){return (selected==='all'?Object.keys(feeds):scopeFeeds)
 function isRefreshing(){return !demo&&(syncing||scanningMore||syncAgain||(!scopeChecked&&!issue));}
 function updateCount(){$('count').textContent=isRefreshing()&&!card.dataset.storyHash?'Refreshing…':stories.length+(stories.length===1?' story ready':' stories ready');}
 function updateRefresh(){
-  const refreshing=isRefreshing();stage.classList.toggle('refreshing',refreshing);stage.classList.toggle('is-empty',!card.dataset.storyHash);stage.setAttribute('aria-busy',String(refreshing));updateCount();
+  const refreshing=isRefreshing(),empty=!card.dataset.storyHash;
+  stage.classList.toggle('refreshing',refreshing);stage.classList.toggle('is-empty',empty);stage.classList.toggle('shuffling',refreshing&&empty);stage.setAttribute('aria-busy',String(refreshing));updateCount();
 }
 function prepare(s){
   if(!s)return Promise.resolve();
@@ -71,6 +72,11 @@ function render(){
     const state=emptyFeedState({refreshing:isRefreshing(),checked:demo||scopeChecked,error:demo?'':issue,unread});
     const h=document.createElement('h1');h.textContent=state.title;content.append(h);
     const message=document.createElement('p');message.className='refresh-copy';message.setAttribute('role','status');message.textContent=state.detail;content.append(message);
+    if(state.kind==='refreshing'){
+      const shuffle=document.createElement('div');shuffle.className='refresh-shuffle';shuffle.setAttribute('aria-hidden','true');
+      for(const name of ['shuffle-target','shuffle-source','shuffle-over','shuffle-under']){const packet=document.createElement('div');packet.className='shuffle-packet '+name;shuffle.append(packet);}
+      content.append(shuffle);
+    }
     if(state.kind!=='refreshing'){const button=document.createElement('button');button.textContent=demo?'Read samples again':'Refresh feed';button.onclick=()=>{if(demo){consumed.clear();loadSamples();}else sync();};content.append(button);}
     applyDeck();return;
   }

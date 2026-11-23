@@ -50,8 +50,8 @@ test('empty-feed copy distinguishes refresh, failure, stale positive counts, and
 });
 
 test('initial and repeated empty refreshes replace caught-up copy immediately and stop when confirmed empty',async()=>{
-  const r=await reader();assert.equal(r.title(),'Refreshing feed…');assert.equal(r.get('stage').attributes['aria-busy'],'true');assert.equal(r.get('stage').dataset.depth,'4');
-  r.requests[0].resolve(metadata(0));await flush();assert.equal(r.title(),'All caught up.');assert.equal(r.get('stage').classList.contains('refreshing'),false);
+  const r=await reader();assert.equal(r.title(),'Refreshing feed…');assert.equal(r.get('stage').attributes['aria-busy'],'true');assert.equal(r.get('stage').dataset.depth,'4');assert.equal(r.get('stage').classList.contains('shuffling'),true);
+  r.requests[0].resolve(metadata(0));await flush();assert.equal(r.title(),'All caught up.');assert.equal(r.get('stage').classList.contains('refreshing'),false);assert.equal(r.get('stage').classList.contains('shuffling'),false);
   const pending=r.retry();assert.equal(r.title(),'Refreshing feed…');assert.equal(r.get('count').textContent,'Refreshing…');assert.equal(r.get('cardContent').children.some(child=>child.tagName==='button'),false);
   r.requests[1].resolve(metadata(0));await pending;assert.equal(r.title(),'All caught up.');assert.equal(r.get('stage').attributes['aria-busy'],'false');
 });
@@ -59,9 +59,9 @@ test('initial and repeated empty refreshes replace caught-up copy immediately an
 test('refresh stays visible through story fetching and background refresh preserves article DOM',async()=>{
   const r=await reader();r.requests[0].resolve(metadata(2));await flush();assert.match(r.requests[1].path,/^stories\?/);assert.equal(r.title(),'Refreshing feed…');
   r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();assert.equal(r.title(),'Story A');
-  const article=r.get('cardContent').children[0],pending=r.retry();assert.equal(r.get('stage').classList.contains('refreshing'),true);assert.equal(r.get('cardContent').children[0],article);
+  const article=r.get('cardContent').children[0],pending=r.retry();assert.equal(r.get('stage').classList.contains('refreshing'),true);assert.equal(r.get('stage').classList.contains('shuffling'),false);assert.equal(r.get('cardContent').children[0],article);
   r.requests[2].resolve(metadata(2));await flush();r.requests[3].resolve({stories:[story('A'),story('B')],has_more:false});await pending;
-  assert.equal(r.get('cardContent').children[0],article);assert.equal(r.get('stage').classList.contains('refreshing'),false);assert.equal(r.get('count').textContent,'2 stories ready');
+  assert.equal(r.get('cardContent').children[0],article);assert.equal(r.get('stage').classList.contains('refreshing'),false);assert.equal(r.get('stage').classList.contains('shuffling'),false);assert.equal(r.get('count').textContent,'2 stories ready');
 });
 
 test('failed and offline refreshes stop shuffling and never claim all caught up',async()=>{
