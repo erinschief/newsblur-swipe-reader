@@ -1,5 +1,5 @@
 const key='fieldnotes.updateResume';
-export function saveUpdateResume(storage,state){try{const marker={hash:state.hash,scope:state.scope,scrollY:state.scrollY,createdAt:state.createdAt,authenticated:Boolean(state.authenticated),deckTurn:state.deckTurn,consumedDemo:Array.isArray(state.consumedDemo)?state.consumedDemo.filter(x=>typeof x==='string'&&/^sample:\d+$/.test(x)).slice(0,100):[]};storage.setItem(key,JSON.stringify(marker));return true;}catch{return false;}}
+export function saveUpdateResume(storage,state){try{const marker={hash:state.resetDeck?'':state.hash,scope:state.scope,scrollY:state.resetDeck?0:state.scrollY,createdAt:state.createdAt,authenticated:Boolean(state.authenticated),deckTurn:state.deckTurn,consumedDemo:Array.isArray(state.consumedDemo)?state.consumedDemo.filter(x=>typeof x==='string'&&/^sample:\d+$/.test(x)).slice(0,100):[]};storage.setItem(key,JSON.stringify(marker));return true;}catch{return false;}}
 export function takeUpdateResume(storage,now=Date.now()){
   try{
     const value=JSON.parse(storage.getItem(key)||'null');storage.removeItem(key);

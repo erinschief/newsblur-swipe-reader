@@ -1,17 +1,17 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {bindSwipe,atArticleEnd} from '../public/gestures.js';
+import {bindSwipe,atArticleEnd,atArticleTop} from '../public/gestures.js';
 import {direction} from '../public/logic.js';
-function setup({atEnd=false}={}){
-  const handlers={},moves=[],actions=[],pulls=[],releases=[];let resets=0,allowed=true;
+function setup({atEnd=false,atTop=false}={}){
+  const handlers={},moves=[],actions=[],pulls=[],downPulls=[],releases=[];let resets=0,allowed=true;
   const card={addEventListener:(name,fn,options)=>handlers[name]={fn,options},setPointerCapture:()=>{}};
-  bindSwipe(card,{canStart:()=>allowed,onStart:()=>{},onMove:x=>moves.push(x),onCancel:()=>resets++,canPullUp:()=>atEnd,onPull:d=>pulls.push(d),onRelease:(a,dx,motion)=>{actions.push(a);releases.push({a,dx,motion});}});
+  bindSwipe(card,{canStart:()=>allowed,onStart:()=>{},onMove:x=>moves.push(x),onCancel:()=>resets++,canPullDown:()=>atTop,onPullDown:d=>downPulls.push(d),canPullUp:()=>atEnd,onPull:d=>pulls.push(d),onRelease:(a,dx,motion)=>{actions.push(a);releases.push({a,dx,motion});}});
   const fire=(name,props={})=>{let prevented=false;handlers[name].fn({target:card,cancelable:true,preventDefault:()=>prevented=true,...props});return prevented;};
   const point=(x,y=0)=>({identifier:7,clientX:x,clientY:y});
   const start=(x=200,y=0)=>fire('touchstart',{touches:[point(x,y)],changedTouches:[point(x,y)]});
   const move=(x,y=0)=>fire('touchmove',{touches:[point(x,y)]});
   const end=x=>fire('touchend',{touches:[],changedTouches:[point(x)]});
-  return {handlers,card,fire,start,move,end,point,moves,actions,pulls,releases,setEnd:value=>atEnd=value,get resets(){return resets;},disable:()=>allowed=false};
+  return {handlers,card,fire,start,move,end,point,moves,actions,pulls,downPulls,releases,setTop:value=>atTop=value,setEnd:value=>atEnd=value,get resets(){return resets;},disable:()=>allowed=false};
 }
 test('Safari touch swipe follows thumb and commits only at release',()=>{
   const s=setup();s.start();assert.equal(s.move(70),true);assert.deepEqual(s.moves,[-130]);assert.deepEqual(s.actions,[]);s.end(70);assert.deepEqual(s.actions,['share']);assert.equal(s.resets,0,'committed release must retain the drag offset for departure');assert.equal(s.handlers.touchmove.options.passive,false);
@@ -62,4 +62,28 @@ test('end eligibility requires the actual article endpoint to be visible',()=>{
 });
 test('a pull-up cancels if a layout change moves the article end out of view',()=>{
   const s=setup({atEnd:true});s.start(200,500);s.move(200,330);s.setEnd(false);s.fire('touchend',{touches:[],changedTouches:[s.point(200,330)]});assert.deepEqual(s.actions,[]);
+});
+test('pull-down at an already-visible article top releases a defer action, not read',()=>{
+  const s=setup({atTop:true});s.start(200,200);assert.equal(s.move(200,203),true);assert.equal(s.move(200,350),true);assert.deepEqual(s.downPulls,[150]);assert.deepEqual(s.actions,[]);
+  s.fire('touchend',{touches:[],changedTouches:[s.point(200,350)]});assert.deepEqual(s.releases,[{a:'defer',dx:0,motion:{axis:'down',dy:150}}]);
+});
+test('scrolling toward the top does not acquire a defer action mid-gesture',()=>{
+  const s=setup();s.start(200,200);s.setTop(true);assert.equal(s.move(200,500),false);s.fire('touchend',{touches:[],changedTouches:[s.point(200,500)]});assert.deepEqual(s.actions,[]);
+});
+test('top pull cancels below threshold, on retreat, interruption, or lost boundary',()=>{
+  const s=setup({atTop:true});
+  s.start(200,200);s.move(200,270);s.fire('touchend',{touches:[],changedTouches:[s.point(200,270)]});assert.deepEqual(s.actions,[]);
+  s.start(200,200);s.move(200,400);s.move(200,240);s.fire('touchend',{touches:[],changedTouches:[s.point(200,240)]});assert.deepEqual(s.actions,[]);
+  s.start(200,200);s.move(200,400);s.fire('touchcancel');s.fire('touchend',{touches:[],changedTouches:[s.point(200,400)]});assert.deepEqual(s.actions,[]);
+  s.start(200,200);s.move(200,400);s.setTop(false);s.fire('touchend',{touches:[],changedTouches:[s.point(200,400)]});assert.deepEqual(s.actions,[]);
+});
+test('upward native scrolling and horizontal swipes remain available at the top',()=>{
+  const s=setup({atTop:true});s.start(200,400);assert.equal(s.move(200,200),false);s.fire('touchend',{touches:[],changedTouches:[s.point(200,200)]});assert.deepEqual(s.actions,[]);
+  s.start(200,300);s.move(350,300);s.fire('touchend',{touches:[],changedTouches:[s.point(350,300)]});assert.deepEqual(s.actions,['read']);
+});
+test('vertical action direction stays locked when both ends of a short card are visible',()=>{
+  const s=setup({atTop:true,atEnd:true});s.start(200,300);s.move(200,450);s.move(200,100);s.fire('touchend',{touches:[],changedTouches:[s.point(200,100)]});assert.deepEqual(s.actions,[]);
+});
+test('top eligibility accounts for viewport position and the card’s own downward translation',()=>{
+  assert.equal(atArticleTop({top:150},800),true);assert.equal(atArticleTop({top:-20},800),false);assert.equal(atArticleTop({top:790},800),false);assert.equal(atArticleTop({top:250},800,100),true);assert.equal(atArticleTop(undefined,800),false);
 });

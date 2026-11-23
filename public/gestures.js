@@ -2,27 +2,32 @@ import {direction,releaseAction,threshold} from './logic.js';
 
 export function atArticleEnd(rect,viewportHeight,translationY=0){return Boolean(rect&&Number.isFinite(rect.bottom)&&rect.bottom-translationY<=viewportHeight-12&&rect.bottom-translationY>=0&&rect.top-translationY<viewportHeight);}
 
+export function atArticleTop(rect,viewportHeight,translationY=0){return Boolean(rect&&Number.isFinite(rect.top)&&rect.top-translationY>=-2&&rect.top-translationY<viewportHeight-80);}
+
 // Touch Events let Safari keep native vertical scrolling while we prevent its
 // default handling only after a horizontal intent is clear. Mouse/pen use capture.
-export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,canPullUp=()=>false,onPull=()=>{}}){
+export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,canPullUp=()=>false,onPull=()=>{},canPullDown=()=>false,onPullDown=()=>{}}){
   let active=null;
   const ignored=target=>target?.closest?.('a,button,input,select,textarea');
   function begin(id,x,y,target,kind){
     if(!canStart()||ignored(target))return;
-    active={id,x,y,axis:null,kind,pullAllowed:false,pulling:false};onStart({x,y});active.pullAllowed=canPullUp();
+    active={id,x,y,axis:null,kind,pullAllowed:false,downAllowed:false,verticalMode:null};onStart({x,y});active.pullAllowed=canPullUp();active.downAllowed=canPullDown();
   }
   function move(id,x,y,event){
     if(!active||active.id!==id)return;
     const dx=x-active.x,dy=y-active.y;
-    // Claim a clear upward movement at an already-visible end before Safari
-    // starts rubber-band scrolling; middle-of-article scrolls are never claimed.
-    if(!active.axis&&active.pullAllowed&&dy<0&&Math.abs(dy)>Math.abs(dx)*1.25&&event.cancelable)event.preventDefault();
+    const eligibleDirection=(dy<0&&active.pullAllowed)||(dy>0&&active.downAllowed);
+    if(!active.axis&&eligibleDirection&&Math.abs(dy)>Math.abs(dx)*1.25&&event.cancelable)event.preventDefault();
     active.axis ||= direction(dx,dy);
-    if(active.axis==='vertical'&&active.pullAllowed&&dy<0){
-      if(!event.cancelable){cancel();return;}
-      event.preventDefault();active.pulling=true;onPull(-dy);return;
+    if(active.axis==='vertical'){
+      if(!active.verticalMode&&eligibleDirection)active.verticalMode=dy<0?'up':'down';
+      if(active.verticalMode){
+        if(!event.cancelable){cancel();return;}
+        event.preventDefault();
+        if(active.verticalMode==='up')onPull(Math.max(0,-dy));else onPullDown(Math.max(0,dy));
+      }
+      return;
     }
-    if(active.pulling&&active.axis==='vertical'){onPull(0);return;}
     if(active.axis!=='horizontal')return;
     if(event.cancelable)event.preventDefault();
     onMove(dx);
@@ -30,11 +35,13 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
   function cancel(){if(!active)return;active=null;onCancel();}
   function finish(id,x,y){
     if(!active||active.id!==id)return;
-    const dx=x-active.x,dy=y-active.y,pull=active.pulling&&active.pullAllowed&&canPullUp()&&active.axis==='vertical';
-    const action=pull?(dy<=-threshold?'read':null):releaseAction(dx,active.axis);
+    const dx=x-active.x,dy=y-active.y;
+    const pull=active.verticalMode==='up'&&active.pullAllowed&&canPullUp();
+    const down=active.verticalMode==='down'&&active.downAllowed&&canPullDown();
+    const action=pull?(dy<=-threshold?'read':null):down?(dy>=threshold?'defer':null):releaseAction(dx,active.axis);
     active=null;
     // Run synchronously inside the release handler to retain Web Share activation.
-    if(action)onRelease(action,pull?0:dx,pull?{axis:'up',dy}:undefined);else onCancel();
+    if(action)onRelease(action,pull||down?0:dx,pull||down?{axis:pull?'up':'down',dy}:undefined);else onCancel();
   }
   surface.addEventListener('touchstart',event=>{
     if(event.touches.length!==1){cancel();return;}

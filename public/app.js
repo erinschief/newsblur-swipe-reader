@@ -2,9 +2,9 @@ import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
 import {swipeAway,swipeTransform,pivotAt} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
-import {bindSwipe,atArticleEnd} from './gestures.js';
+import {bindSwipe,atArticleEnd,atArticleTop} from './gestures.js';
 import {threshold,excerpt,commitAction} from './logic.js';
-import {appendUnread,libraryOptions,normalizeFeeds,unreadCount} from './library.js';
+import {appendUnread,libraryOptions,normalizeFeeds,unreadCount,sendToBottom} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume} from './resume.js';
 import {initSettings} from './preferences.js';
@@ -16,8 +16,8 @@ let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:
 let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null;
 let scanningMore=false,gestureActive=false;
 let deckPose=deckLayout(0);
-let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,deckTurn=0;
-const prepared=new Map(),consumed=new Set();
+let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,deckTurn=0;
+const prepared=new Map(),consumed=new Set(),deferred=new Set();
 const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
 let resume=takeUpdateResume(updateStorage),resumeScroll=null,preparing=0;
 const settings=initSettings({storage:deviceStorage,onRetry:()=>sync()});
@@ -72,6 +72,7 @@ function render(){
   const published=publicationDate(s);
   if(published){const time=document.createElement('time');time.dateTime=published.toISOString();time.textContent=publicationLabel(s);m.append(document.createTextNode(' · '),time);}
   content.append(m);
+  const topHint=document.createElement('div');topHint.className='top-pull-hint';topHint.id='topHint';topHint.innerHTML='<svg id="deferIcon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m-4-4 4 4 4-4M5 17h14M5 21h14"/></svg><span id="deferLabel">Pull down at the top to send this card to the bottom</span>';content.append(topHint);
   if(/^https?:/.test(s.image_urls?.[0])){const img=document.createElement('img');img.className='thumbnail';img.src=s.image_urls[0];img.alt='';content.append(img);}
   const body=document.createElement('div');body.className='body';body.append(clean(s.body??s.story_content));content.append(body);
   if(s.textFailed){const button=document.createElement('button');button.textContent='Retry full text';button.onclick=async()=>{const scroll=window.scrollY;prepared.delete(s.story_hash);s.textFailed=false;await prepare(s);if(stories[0]===s&&!busy&&!dragging){render();window.scrollTo(0,scroll);}};content.append(button);}
@@ -83,14 +84,14 @@ function render(){
 }
 function applyDeck(){
   deckPose=deckLayout(deckTurn);paperHeight=card.offsetHeight;
-  paper.style.transform=paperTransform(deckPose.top,paperHeight,dragAxis==='up'?0:dx,window.innerHeight);
+  paper.style.transform=paperTransform(deckPose.top,paperHeight,dragAxis!=='horizontal'?0:dx,window.innerHeight);
   stage.dataset.depth=String(Math.min(stories.length,4));
   stage.querySelectorAll('.back-paper').forEach((layer,index)=>{layer.style.transform=paperTransform(deckPose.back[index],paperHeight);});
 }
 function loadSamples(){
   for(const [id,feed] of Object.entries(feeds))feed.nt=sample.filter(s=>s.story_feed_id===id&&!consumed.has(s.story_hash)).length;
   options();
-  const ids=selectedFeeds();stories=sample.filter(s=>(!ids.length||ids.includes(s.story_feed_id))&&!consumed.has(s.story_hash)).map(s=>({...s}));stories=appendUnread([],stories);
+  const ids=selectedFeeds();stories=sample.filter(s=>(!ids.length||ids.includes(s.story_feed_id))&&!consumed.has(s.story_hash)).map(s=>({...s}));stories=appendUnread([],stories,consumed,deferred);
   options();render();
 }
 async function sync({refill=false,continuation=null}={}){
@@ -123,7 +124,7 @@ async function sync({refill=false,continuation=null}={}){
 
       }
       if(v!==version)return false;
-      stories=appendUnread(stories,incoming.filter(s=>eligibleStory(s,feeds)),consumed);lastSync=Date.now();issue='';
+      stories=appendUnread(stories,incoming.filter(s=>eligibleStory(s,feeds)),consumed,deferred,card.dataset.storyHash===stories[0]?.story_hash);lastSync=Date.now();issue='';
       if(resume?.authenticated){
         let current=stories.find(s=>s.story_hash===resume.hash);
         if(!current&&resume.hash){try{const result=await api('story?hash='+encodeURIComponent(resume.hash));current=result.stories?.find(s=>s.story_hash===resume.hash);}catch{/* If the saved story is unavailable, continue with current unread. */}}
@@ -158,34 +159,43 @@ async function act(action,releaseDx=0,motion={}){
   busy=true;const s=stories[0];let marking=false;
   if(frame){cancelAnimationFrame(frame);frame=0;}
   if(!dragging)setPivot(window.innerHeight/2);
-  gestureActive=false;dragging=false;dragAxis=motion.axis==='up'?'up':'horizontal';pullDistance=dragAxis==='up'?Math.max(0,-motion.dy):0;dy=-Math.min(180,pullDistance*.65);dx=releaseDx;paint();highlightAction(action,true);
+  gestureActive=false;dragging=false;dragAxis=['up','down'].includes(motion.axis)?motion.axis:'horizontal';pullDistance=dragAxis==='horizontal'?0:Math.abs(motion.dy);dy=(dragAxis==='down'?1:-1)*Math.min(180,pullDistance*.65);dx=releaseDx;paint();highlightAction(action,true);
   $('read').disabled=$('share').disabled=picker.disabled=$('account').disabled=true;
   const departure=swipeAway(card,action,releaseDx,{width:window.innerWidth,height:window.innerHeight,axis:dragAxis,dy,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
   try{
     await commitAction(action,{
+      defer:async()=>{
+        await departure.finished;departure.cancel();stories=sendToBottom(stories,deferred);deckTurn++;
+        // Load remaining ordinary unread before cycling deferred cards when the
+        // account has more unread than the buffered deck.
+        if(!demo&&!stories.some(item=>!deferred.has(item.story_hash))&&menu.total>stories.length)await sync({refill:true});
+        stories=appendUnread([],stories,consumed,deferred,false);
+        window.scrollTo(0,0);status.textContent=stories.length===1?'Only one unread card remains in this scope. Kept unread.':'Sent to the bottom. Kept unread in NewsBlur.';
+      },
       share:()=>{if(!navigator.share)throw new Error('Native sharing needs Safari on HTTPS. Your article is still unread.');return navigator.share({url:s.story_permalink});},
       mark:async()=>{if(!demo){if(!eligibleStory(s,feeds))throw new Error('This story is now hidden or its site is muted. It was kept unread.');marking=true;await api('read',{hash:s.story_hash});marking=false;}},
       advance:async()=>{
-        await departure.finished;departure.cancel();deckTurn++;consumed.add(s.story_hash);stories=stories.filter(item=>item.story_hash!==s.story_hash);prepared.delete(s.story_hash);
+        await departure.finished;departure.cancel();deckTurn++;consumed.add(s.story_hash);deferred.delete(s.story_hash);stories=stories.filter(item=>item.story_hash!==s.story_hash);prepared.delete(s.story_hash);
         const feed=feeds[s.story_feed_id],bucket=storyScore(s)>0?'ps':'nt';if(feed)feed[bucket]=Math.max(0,Number(feed[bucket]||0)-1);
         options();window.scrollTo(0,0);status.textContent=action==='share'?'Shared and marked read.':'Marked read.';
       }
     });
-    render();if(!demo&&stories.length<4)sync({refill:true});
+    render();if(!demo&&stories.filter(item=>!deferred.has(item.story_hash)).length<10)sync({refill:true});
   }catch(error){if(marking)noteIssue(error);status.textContent=error.name==='AbortError'?'Share cancelled. Kept unread.':error.message||'Sharing failed. Kept unread.';}
   finally{departure.cancel();busy=false;resetDrag();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;updateConnection();}
 }
 function paint(){
   frame=0;
-  card.style.transform=dragAxis==='up'?`translate3d(0,${dy}px,0) rotate(0deg)`:swipeTransform(dx);
-  paper.style.transform=paperTransform(deckPose.top,paperHeight,dragAxis==='up'?0:dx,window.innerHeight);
-  const bubble=$('bubble'),action=dragAxis==='up'?'read':dx<0?'share':'read';
-  const progress=Math.min((dragAxis==='up'?pullDistance:Math.abs(dx))/threshold,1);
-  if(bubble.dataset.action!==action){bubble.replaceChildren($(action).querySelector('svg').cloneNode(true));bubble.dataset.action=action;}
-  if(dragAxis==='up'){bubble.style.left='calc(50% - 31px)';bubble.style.right='auto';bubble.style.top=pullAnchor+'px';}
+  card.style.transform=dragAxis!=='horizontal'?`translate3d(0,${dy}px,0) rotate(0deg)`:swipeTransform(dx);
+  paper.style.transform=paperTransform(deckPose.top,paperHeight,dragAxis!=='horizontal'?0:dx,window.innerHeight);
+  const bubble=$('bubble'),action=dragAxis==='down'?'defer':dragAxis==='up'?'read':dx<0?'share':'read';
+  const progress=Math.min((dragAxis!=='horizontal'?pullDistance:Math.abs(dx))/threshold,1);
+  if(bubble.dataset.action!==action){const icon=(action==='defer'?$('deferIcon'):$(action).querySelector('svg'))?.cloneNode(true);if(icon){icon.removeAttribute('id');bubble.replaceChildren(icon);}bubble.dataset.action=action;}
+  if(dragAxis!=='horizontal'){bubble.style.left='calc(50% - 31px)';bubble.style.right='auto';bubble.style.top=pullAnchor+'px';}
   else{bubble.style.left=dx<0?'auto':'16px';bubble.style.right=dx<0?'16px':'auto';}
   bubble.style.opacity=String(progress);bubble.style.transform=`scale(${.55+progress*.45})`;bubble.classList.toggle('ready',progress===1);
   const hint=$('pullHint');if(hint){hint.textContent=dragAxis==='up'&&progress===1?'Release to mark read and view next article':'Pull up to mark as read and view next article';$('articleEnd').classList.toggle('ready',dragAxis==='up'&&progress===1);}
+  const deferLabel=$('deferLabel');if(deferLabel){deferLabel.textContent=dragAxis==='down'?(busy?'Sending to the bottom…':progress===1?'Release to send this card to the bottom':'Pull down to send this card to the bottom'):'Pull down at the top to send this card to the bottom';$('topHint').classList.toggle('ready',dragAxis==='down'&&progress===1);}
   $('readTip').textContent=dragAxis==='up'?(busy?'Marking read…':progress===1?'Release to mark read':'Pull up to mark read'):'Swipe right or pull up at end';
   highlightAction(progress>0?action:null,progress===1);
 }
@@ -196,15 +206,18 @@ function resetDrag(){
 }
 bindSwipe(card,{
   canStart:()=>!busy&&stories.length>0,
+  canPullDown:()=>atArticleTop(card.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis!=='horizontal'?dy:0),
   canPullUp:()=>atArticleEnd($('articleEnd')?.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis==='up'?dy:0),
   onStart:({y})=>{
     gestureActive=true;card.classList.add('held');
     if(frame){cancelAnimationFrame(frame);frame=0;}
     dx=dy=pullDistance=0;dragAxis='horizontal';card.style.transition='none';card.style.transform=swipeTransform(0);setPivot(y);
+    topAnchor=Math.max(80,Math.min(window.innerHeight-80,card.getBoundingClientRect().top+30));
     const end=$('articleEnd');pullAnchor=Math.max(80,Math.min(window.innerHeight-80,(end?.getBoundingClientRect().bottom||window.innerHeight)-62));
   },
   onMove:value=>{dragging=true;dragAxis='horizontal';card.classList.add('dragging');dx=value;if(!frame)frame=requestAnimationFrame(paint);},
   onPull:distance=>{dragging=true;dragAxis='up';card.classList.add('dragging');pullDistance=distance;dy=-Math.min(180,distance*.65);if(!frame)frame=requestAnimationFrame(paint);},
+  onPullDown:distance=>{dragging=true;dragAxis='down';card.classList.add('dragging');pullDistance=distance;dy=Math.min(180,distance*.65);pullAnchor=topAnchor;if(!frame)frame=requestAnimationFrame(paint);},
   onCancel:resetDrag,onRelease:act
 });
 $('read').onclick=()=>act('read');$('share').onclick=()=>act('share');
@@ -220,14 +233,14 @@ $('closeLogin').onclick=()=>$('login').close();
 $('loginForm').onsubmit=async event=>{event.preventDefault();const button=event.currentTarget.querySelector('button');button.disabled=true;try{auth.setClientId($('clientId').value);location.assign(await auth.begin());}catch(error){$('loginError').textContent=error.message;button.disabled=false;}};
 $('returnForm').onsubmit=async event=>{
   event.preventDefault();const button=event.currentTarget.querySelector('button');button.disabled=true;const value=$('pastedCode').value;$('pastedCode').value='';
-  try{await auth.finish(value);demo=false;version++;consumed.clear();stories=[];selected='all';render();await sync();$('login').close();}catch(error){$('loginError').textContent=error.message;}finally{button.disabled=false;}
+  try{await auth.finish(value);demo=false;version++;consumed.clear();deferred.clear();stories=[];selected='all';render();await sync();$('login').close();}catch(error){$('loginError').textContent=error.message;}finally{button.disabled=false;}
 };
 function startDemo(){
-  version++;demo=true;scanningMore=false;issue='';lastSync=0;selected='all';scopeFeeds=[];consumed.clear();prepared.clear();
+  version++;demo=true;scanningMore=false;issue='';lastSync=0;selected='all';scopeFeeds=[];consumed.clear();deferred.clear();prepared.clear();
   feeds={'1':{feed_title:'The Everyday',nt:2},'2':{feed_title:'Common Ground',nt:1}};rawFolders=[{Life:[1]},{Design:[2]}];loadSamples();status.textContent='Sample stories · connect in Settings';updateConnection();
 }
 window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=!navigator.onLine||busy||gestureActive||syncing||preparing>0||$('login').open||$('settings').open;});
-window.addEventListener('fieldnotes:save-update',()=>saveUpdateResume(updateStorage,{hash:stories[0]?.story_hash||'',scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:auth.hasSession(),deckTurn,consumedDemo:demo?[...consumed]:[]}));
+window.addEventListener('fieldnotes:save-update',()=>saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:stories[0]?.story_hash||'',scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:auth.hasSession(),deckTurn,consumedDemo:demo?[...consumed]:[]}));
 for(const id of ['login','settings'])$(id).addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
 if(auth.hasSession()){
   if(resume?.authenticated){selected=resume.scope;deckTurn=Number.isInteger(resume.deckTurn)?resume.deckTurn:0;}else resume=null;

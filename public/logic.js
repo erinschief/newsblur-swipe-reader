@@ -3,4 +3,4 @@ export function direction(dx,dy){if(Math.hypot(dx,dy)<9)return null;if(Math.abs(
 export function releaseAction(dx,axis){return axis==='horizontal'&&Math.abs(dx)>=threshold?(dx<0?'share':'read'):null;}
 export function excerpt(story){const text=(story.story_content||'').replace(/<[^>]*>/g,' ').trim();return text.length<800||/read (more|the full)|continue reading|\[\.\.\.\]|…\s*$/i.test(text);}
 export function folderOptions(folders,prefix='') {return (folders||[]).flatMap(item=>{if(typeof item!=='object')return [];return Object.entries(item).flatMap(([name,children])=>{const collect=xs=>xs.flatMap(x=>typeof x==='object'?Object.values(x).flatMap(collect):[String(x)]);const label=prefix+name;return [{label,feeds:collect(children)},...folderOptions(children,label+' / ')];});});}
-export async function commitAction(action,{share,mark,advance}){if(action==='share')await share();await mark();await advance();}
+export async function commitAction(action,{share,mark,advance,defer}){if(action==='defer'){await defer();return;}if(action==='share')await share();await mark();await advance();}

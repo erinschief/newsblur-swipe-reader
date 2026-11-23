@@ -13,14 +13,22 @@ export function libraryOptions(folders,feeds){
   }
   return {folders:visit(folders),feeds:Object.entries(feeds).map(([id,f])=>({value:'feed:'+id,title:f.feed_title||'Untitled feed',feeds:[id],count:unreadCount(f)})).filter(f=>f.count>0).sort((a,b)=>compare(a.title,b.title)),total:Object.values(feeds).reduce((n,f)=>n+unreadCount(f),0)};
 }
-export function appendUnread(current,incoming,consumed=new Set()){
+export function appendUnread(current,incoming,consumed=new Set(),deferred=new Set(),preserveActive=true){
   current=current.filter(isVisible);
   const seen=new Set([...current.map(s=>s.story_hash),...consumed]);
   const added=[];
   for(const story of incoming){if(!isVisible(story)||!story.story_hash||seen.has(story.story_hash)||Number(story.read_status)===1)continue;seen.add(story.story_hash);added.push(story);}
   const queue=[...current,...added];
-  const active=current[0];
+  const active=preserveActive?current[0]:null;
   const upcoming=active?queue.slice(1):queue;
-  upcoming.sort((a,b)=>(publicationDate(a)?.getTime()??Number.MAX_SAFE_INTEGER)-(publicationDate(b)?.getTime()??Number.MAX_SAFE_INTEGER));
+  const ranks=new Map([...deferred].map((hash,index)=>[hash,index]));
+  upcoming.sort((a,b)=>{const ar=ranks.get(a.story_hash),br=ranks.get(b.story_hash);if(ar!==undefined||br!==undefined)return ar===undefined?-1:br===undefined?1:ar-br;return (publicationDate(a)?.getTime()??Number.MAX_SAFE_INTEGER)-(publicationDate(b)?.getTime()??Number.MAX_SAFE_INTEGER);});
   return active?[active,...upcoming]:upcoming;
+}
+
+// Only this page's in-memory Set owns the deferred FIFO. Nothing is persisted.
+export function sendToBottom(queue,deferred){
+  const current=queue[0];if(!current)return queue;
+  deferred.delete(current.story_hash);deferred.add(current.story_hash);
+  return appendUnread([], [...queue.slice(1),current],new Set(),deferred,false);
 }
