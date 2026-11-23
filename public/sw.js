@@ -1,5 +1,5 @@
 // App shell and explicitly approved article images only. Never cache NewsBlur API/auth traffic.
-const VERSION='fieldnotes-shell-v24';
+const VERSION='fieldnotes-shell-v24.1';
 // Real backing-card pocket shuffle and timed three-second return tidy.
 const base=new URL('./',self.location.href);
 const assets=['./','index.html','app.js','logic.js','gestures.js','motion.js','undo.js','offline.js','deck.js','resume.js','library.js','visibility.js','preferences.js','icon-license.txt','newsblur.js','auth.js','callback.js','oauth-callback.html','oauth-setup.html','pwa.js','styles.css','manifest.webmanifest','icon.svg','icon-180.png','icon-192.png','icon-512.png'];
@@ -31,7 +31,7 @@ self.addEventListener('message',event=>{
 self.addEventListener('fetch',event=>{
   const request=event.request,url=new URL(request.url);
   if(url.hostname.endsWith('newsblur.com')&&!/^\/(media|static)\//.test(url.pathname))return;
-  if(request.method==='GET'&&request.destination==='image'&&url.protocol==='https:'){
+  if(request.method==='GET'&&request.destination==='image'&&url.protocol==='https:'&&!allowed.has(url.href)){
     event.respondWith((async()=>{
       const list=await imageUrls();if(!list.has(url.href))return fetch(request);
       const cache=await caches.open(IMAGE_CACHE),saved=await cache.match(request);if(saved)return saved;

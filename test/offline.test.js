@@ -16,7 +16,7 @@ test('project-path installation precaches every shipped asset and relaunches off
   assert.equal(skipped,false,'updates must wait for the reader to accept');
   let activate;handlers.activate({waitUntil:promise=>activate=promise});await activate;
   for(const path of ['', 'app.js','pwa.js','newsblur.js','styles.css','manifest.webmanifest','icon-180.png']){
-    let result;handlers.fetch({request:new Request(scope+path),respondWith:promise=>result=promise});assert.ok(result,path+' must be intercepted');assert.equal((await result).status,200);
+    let result;const request=new Request(scope+path);if(path.endsWith('.png'))Object.defineProperty(request,'destination',{value:'image'});handlers.fetch({request,respondWith:promise=>result=promise});assert.ok(result,path+' must be intercepted');assert.equal((await result).status,200);
   }
   assert.equal(networkCalls,0);
   for(const [url,method]of [['https://www.newsblur.com/api/login','POST'],['https://www.newsblur.com/reader/feeds','GET'],[scope+'api/login','POST'],[scope+'?password=secret','GET'],['https://erinschief.github.io/other-site/','GET'],['https://publisher.example/image.png','GET']]){
