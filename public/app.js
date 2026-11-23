@@ -8,26 +8,31 @@ import {appendUnread,libraryOptions,normalizeFeeds,unreadCount,sendToBottom} fro
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume} from './resume.js';
 import {initSettings} from './preferences.js';
-import {createUndoToast,restoreUndoQueue} from './undo.js';
+import {createUndoToast,restoreUndoQueue,createUnreadWrites} from './undo.js';
 const $=id=>document.getElementById(id),card=$('card'),content=$('cardContent'),paper=$('cardPaper'),stage=$('stage'),picker=$('picker'),status=$('status');
 const deviceStorage={getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value),removeItem:key=>localStorage.removeItem(key)};
 const auth=createAuth({storage:deviceStorage,baseUrl:new URL('./',location.href).href});
 configureAuth(auth);
 let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:0};
 let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null;
-let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null,undoing=false;
+let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null;
 let deckPose=deckLayout(0);
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
 const prepared=new Map(),consumed=new Set(),deferred=new Set();
 const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
 let resume=takeUpdateResume(updateStorage),resumeScroll=null,preparing=0;
-const settings=initSettings({storage:deviceStorage,onRetry:()=>sync()});
+const unreadWrites=createUnreadWrites({send:hash=>api('unread',{hash}),
+  onError:error=>{noteIssue(new Error('Undo is applied on this device, but NewsBlur has not saved it: '+error.message+' Retry in Settings.'));status.textContent=issue;},
+  onChange:()=>{if(!unreadWrites.active&&status.textContent==='Action undone · syncing with NewsBlur…')status.textContent='Action undone · saved to NewsBlur.';updateConnection();window.dispatchEvent(new Event('fieldnotes:idle'));if(!unreadWrites.active&&!demo&&!busy)sync();}
+});
+function retryUnread(){if(!unreadWrites.active)return sync();return unreadWrites.retry();}
+const settings=initSettings({storage:deviceStorage,onRetry:retryUnread});
 undoToast=createUndoToast({button:$('undoToast'),title:$('undoTitle'),subtitle:$('undoSubtitle'),region:document,onUndo:undoAction,
   canUndo:()=>!busy&&!gestureActive&&!$('settings').open&&!$('login').open,
   onError:error=>{if(!demo)noteIssue(error);status.textContent=error.message||'Could not undo. Tap the notification to retry.';},
   onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle')),reducedMotion:()=>matchMedia('(prefers-reduced-motion: reduce)').matches
 });
-function updateConnection(){settings.connection({connected:auth.hasSession(),issue,lastSync,syncing});}
+function updateConnection(){settings.connection({connected:auth.hasSession(),issue:issue||(unreadWrites.failed?'Undo is still waiting to save to NewsBlur. Retry in Settings.':''),lastSync,syncing});}
 function noteIssue(error){issue=error.message||'NewsBlur is unavailable. Please retry.';updateConnection();}
 const sample=[['The quiet pleasure of taking the long way home','Maya Chen','The Everyday','Life'],['What a city can learn from its trees','Oliver Reed','Common Ground','Design'],['A small observatory, a very big sky','Nora Ellis','The Everyday','Life']].map(([title,author,publisher,folder],i)=>({story_hash:'sample:'+i,story_feed_id:String(i%2+1),story_title:title,story_authors:author,publisher,folder,story_date:'2026-11-20T09:00:00Z',story_permalink:'https://example.com/?story='+i,story_content:`<p>There is a different kind of attention that comes with slowing down. On an ordinary morning, the familiar can become something worth looking at again.</p><h2>Room to notice</h2>${Array.from({length:7},(_,j)=>`<p>${['A walk without a destination makes space for small discoveries: light moving across a wall, the rhythm of a neighborhood, a garden just beyond the pavement.','The best ideas often begin with a simple question. What would change if we made a little more room for curiosity in the everyday?','These quiet observations add up. Over time, they become a way of understanding the places we share and the people who make them feel like home.'][j%3]}</p>`).join('')}`}));
 // Rebuild remote HTML using a small allowlist; never attach remote nodes or attributes.
@@ -48,7 +53,7 @@ function options(){
   updateCount();
 }
 function selectedFeeds(){return (selected==='all'?Object.keys(feeds):scopeFeeds).filter(id=>unreadCount(feeds[id])>0);}
-function isRefreshing(){return !demo&&(syncing||scanningMore||syncAgain||(!scopeChecked&&!issue));}
+function isRefreshing(){return !demo&&!unreadWrites.failed&&(syncing||scanningMore||syncAgain||(!scopeChecked&&!issue));}
 function updateCount(){$('count').textContent=isRefreshing()&&!card.dataset.storyHash?'Refreshing…':stories.length+(stories.length===1?' story ready':' stories ready');}
 function updateRefresh(){
   const refreshing=isRefreshing(),empty=!card.dataset.storyHash;
@@ -112,7 +117,7 @@ function loadSamples(){
   options();render();
 }
 async function sync({refill=false,continuation=null}={}){
-  if(undoing){syncAgain=true;return false;}
+  if(unreadWrites.active){syncAgain=true;if(unreadWrites.failed){issue=issue||'Undo changes still need to save to NewsBlur. Retry in Settings.';updateConnection();updateRefresh();if(!stories.length)render();}return false;}
   if(demo||!auth.hasSession())return false;
   if(!navigator.onLine){scanningMore=false;syncAgain=false;issue='Offline · unread sync will retry when the connection returns.';updateConnection();updateRefresh();if(!stories.length)render();return false;}
   if(syncing){syncAgain=true;return syncTask;}
@@ -195,7 +200,7 @@ async function act(action,releaseDx=0,motion={}){
         window.scrollTo(0,0);status.textContent=stories.length===1?'Only one unread card remains in this scope. Kept unread.':'Sent to the bottom. Kept unread in NewsBlur.';
       },
       share:()=>{if(!navigator.share)throw new Error('Native sharing needs Safari on HTTPS. Your article is still unread.');return navigator.share({url:s.story_permalink});},
-      mark:async()=>{if(!demo){if(!eligibleStory(s,feeds))throw new Error('This story is now hidden or its site is muted. It was kept unread.');marking=true;await api('read',{hash:s.story_hash});marking=false;}},
+      mark:async()=>{if(!demo){if(!eligibleStory(s,feeds))throw new Error('This story is now hidden or its site is muted. It was kept unread.');marking=true;if(unreadWrites.active)await unreadWrites.beforeRead(s.story_hash);await api('read',{hash:s.story_hash});unreadWrites.readSucceeded(s.story_hash);marking=false;}},
       advance:async()=>{
         await departure.finished;departure.cancel();deckTurn++;consumed.add(s.story_hash);deferred.delete(s.story_hash);stories=stories.filter(item=>item.story_hash!==s.story_hash);prepared.delete(s.story_hash);
         const feed=feeds[s.story_feed_id],bucket=storyScore(s)>0?'ps':'nt';if(feed)feed[bucket]=Math.max(0,Number(feed[bucket]||0)-1);
@@ -209,34 +214,27 @@ async function act(action,releaseDx=0,motion={}){
     }
     if(undo){undo.title=action==='defer'?'Sent to bottom of deck':action==='share'?'Shared & marked read':'Marked as read';undoToast.show(undo);}else undoToast.clear();
     if(!demo&&stories.filter(item=>!deferred.has(item.story_hash)).length<10)sync({refill:true});
-  }catch(error){if(marking)noteIssue(error);status.textContent=error.name==='AbortError'?'Share cancelled. Kept unread.':error.message||'Sharing failed. Kept unread.';}
+  }catch(error){if(marking){unreadWrites.readFailed(s.story_hash);noteIssue(error);}status.textContent=error.name==='AbortError'?'Share cancelled. Kept unread.':error.message||'Sharing failed. Kept unread.';}
   finally{tuck?.cancel();departure.cancel();busy=false;resetDrag();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;updateConnection();}
 }
-async function undoAction(record){
+function undoAction(record){
   if(record.scope!==selected||record.demo!==demo)throw new Error('This reading selection has changed.');
-  busy=undoing=true;const v=++version;
-  $('read').disabled=$('share').disabled=picker.disabled=$('account').disabled=true;
-  try{
-    let metadata=null;
-    if(record.action!=='defer'&&!demo){
-      await api('unread',{hash:record.story.story_hash});
-      try{metadata=await api('feeds');}catch(error){noteIssue(error);}
-    }
-    if(v!==version||record.scope!==selected||record.demo!==demo)throw new Error('This reading selection has changed.');
-    if(metadata){feeds=normalizeFeeds(metadata.feeds);rawFolders=metadata.folders||[];issue='';lastSync=Date.now();}
-    else if(record.action!=='defer'){
-      const feed=feeds[record.story.story_feed_id];if(feed)feed[record.bucket]=demo?record.bucketBefore:Math.max(Number(feed[record.bucket]||0),record.bucketBefore);
-    }
-    record.story.read_status=0;
-    const restored=restoreUndoQueue(record,stories,consumed);
-    consumed.clear();restored.consumed.forEach(hash=>consumed.add(hash));deferred.clear();restored.deferred.forEach(hash=>deferred.add(hash));
-    stories=restored.stories.filter(story=>eligibleStory(story,feeds));deckTurn=record.deckTurn;prepared.set(record.story.story_hash,Promise.resolve(record.story));
-    options();render(record);status.textContent=stories[0]===record.story?'Action undone. Restored unread story.':'Action undone. Story is hidden by your current NewsBlur filters.';
-  }finally{
-    busy=undoing=false;resetDrag();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;updateConnection();
-    if(!demo){syncAgain=false;sync({refill:true});}
+  // Invalidate older refresh responses before restoring local state. No network
+  // request or metadata refresh is allowed to delay the original reading DOM.
+  ++version;
+  if(record.action!=='defer'){
+    const feed=feeds[record.story.story_feed_id];if(feed)feed[record.bucket]=record.bucketBefore;
   }
+  record.story.read_status=0;
+  const restored=restoreUndoQueue(record,stories,consumed);
+  consumed.clear();restored.consumed.forEach(hash=>consumed.add(hash));deferred.clear();restored.deferred.forEach(hash=>deferred.add(hash));
+  stories=restored.stories.filter(story=>eligibleStory(story,feeds));deckTurn=record.deckTurn;prepared.set(record.story.story_hash,Promise.resolve(record.story));
+  options();render(record);resetDrag();
+  status.textContent='Action undone.';
+  if(record.action!=='defer'&&!demo){unreadWrites.add(record.story.story_hash);status.textContent='Action undone · syncing with NewsBlur…';}
+  else if(!demo)sync();
 }
+
 function paint(){
   frame=0;
   const visual=cardFrame({axis:dragAxis,dx,dy,pose:deckPose.top,height:paperHeight});
@@ -289,11 +287,11 @@ $('returnForm').onsubmit=async event=>{
   try{await auth.finish(value);demo=false;scopeChecked=false;issue='';version++;consumed.clear();deferred.clear();stories=[];selected='all';render();await sync();$('login').close();}catch(error){$('loginError').textContent=error.message;}finally{button.disabled=false;}
 };
 function startDemo(){
-  undoToast?.clear(false);
+  undoToast?.clear(false);unreadWrites.clear();
   version++;demo=true;scopeChecked=true;scanningMore=false;issue='';lastSync=0;selected='all';scopeFeeds=[];consumed.clear();deferred.clear();prepared.clear();
   feeds={'1':{feed_title:'The Everyday',nt:2},'2':{feed_title:'Common Ground',nt:1}};rawFolders=[{Life:[1]},{Design:[2]}];loadSamples();status.textContent='Sample stories · connect in Settings';updateConnection();
 }
-window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||undoToast?.active||$('login').open||$('settings').open;});
+window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||undoToast?.active||unreadWrites.active||$('login').open||$('settings').open;});
 window.addEventListener('fieldnotes:save-update',()=>saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:stories[0]?.story_hash||'',scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:auth.hasSession(),deckTurn,consumedDemo:demo?[...consumed]:[]}));
 for(const id of ['login','settings'])$(id).addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
 if(auth.hasSession()){
@@ -317,12 +315,12 @@ returnTidy=bindReturnTidy({page:window,document,
   createEffect:({awayMs})=>scatterDeck(document.body,{stage,stories:stories.slice(0,8),width:window.visualViewport?.width||window.innerWidth,height:window.visualViewport?.height||window.innerHeight,turn:++returnTurn,awayMs,target:()=>card.getBoundingClientRect()}),
   onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle'))
 });
-function foreground(){if(document.visibilityState!=='hidden'&&auth.hasSession()&&!demo&&Date.now()-lastSync>15000)sync();}
+function foreground(){if(document.visibilityState!=='hidden'&&auth.hasSession()&&!demo&&Date.now()-lastSync>15000)retryUnread();}
 document.addEventListener('visibilitychange',foreground);
 window.addEventListener('pageshow',event=>{if(event.persisted)foreground();});
-window.addEventListener('online',()=>{if(auth.hasSession()&&!demo)sync();});
+window.addEventListener('online',()=>{if(auth.hasSession()&&!demo)retryUnread();});
 window.addEventListener('offline',()=>{if(auth.hasSession()){issue='Offline · unread sync will retry when the connection returns.';updateConnection();}});
-setInterval(()=>{if(document.visibilityState!=='hidden'&&auth.hasSession()&&!demo)sync();},120000);
+setInterval(()=>{if(document.visibilityState!=='hidden'&&auth.hasSession()&&!demo)retryUnread();},120000);
 
 if('ResizeObserver'in window)new ResizeObserver(()=>applyDeck()).observe(card);
 window.addEventListener('resize',applyDeck);

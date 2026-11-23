@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {animateUndoToast,createUndoToast,restoreUndoQueue} from '../public/undo.js';
+import {animateUndoToast,createUndoToast,restoreUndoQueue,createUnreadWrites} from '../public/undo.js';
 import {requestFor,configureAuth,api} from '../public/newsblur.js';
 
 function setup(onUndo=async()=>{}){
@@ -46,11 +46,30 @@ test('busy gestures cannot undo a previous action or extend its window',async()=
 
 test('queue undo restores the card and prior deferred FIFO while retaining background arrivals',()=>{
   const a=story('A',1),b=story('B',2),c=story('C',3),d=story('D',4),consumed=new Set(['A','X']);
-  const read=restoreUndoQueue({story:a,queue:[a,b,c],deferred:[]},[b,c,d],consumed);assert.deepEqual(read.stories.map(s=>s.story_hash),['A','B','C','D']);assert.deepEqual([...read.consumed],['X']);assert.equal(consumed.has('A'),true,'input state must not mutate before server confirmation');
+  const read=restoreUndoQueue({story:a,queue:[a,b,c],deferred:[]},[b,c,d],consumed);assert.deepEqual(read.stories.map(s=>s.story_hash),['A','B','C','D']);assert.deepEqual([...read.consumed],['X']);assert.equal(consumed.has('A'),true,'queue helper must not mutate input state');
   const defer=restoreUndoQueue({story:b,queue:[b,c,a],deferred:['A','B']},[c,d,a,b],new Set());assert.deepEqual(defer.stories.map(s=>s.story_hash),['B','C','D','A']);assert.deepEqual([...defer.deferred],['A','B']);assert.equal(new Set(defer.stories.map(s=>s.story_hash)).size,4);
 });
 
 test('mark-unread uses the documented fixed NewsBlur endpoint and surfaces provider refusal',async()=>{
   const request=requestFor('unread',{hash:'12:abc'});assert.equal(request.url,'https://www.newsblur.com/reader/mark_story_hash_as_unread');assert.equal(request.options.method,'POST');assert.equal(request.options.credentials,'omit');assert.equal(String(request.options.body),'story_hash=12%3Aabc');
   let calls=0;configureAuth({request:async()=>{calls++;return new Response(JSON.stringify({code:-1,message:'This story is too old to mark unread.'}),{status:200});}});await assert.rejects(api('unread',{hash:'12:abc'}),/too old/);assert.equal(calls,1);
+});
+
+
+test('background unread writes retain failures for retry and ignore disconnected-account completions',async()=>{
+  const requests=[],errors=[];let changes=0;const writes=createUnreadWrites({send:hash=>new Promise((resolve,reject)=>requests.push({hash,resolve,reject})),onError:error=>errors.push(error),onChange:()=>changes++});
+  const first=writes.add('A');await Promise.resolve();assert.equal(writes.pending,true);requests[0].reject(Error('Offline'));await first;assert.equal(writes.active,true);assert.equal(writes.failed,true);assert.equal(errors.length,1);
+  const retry=writes.retry();await Promise.resolve();assert.equal(requests.length,2);requests[1].resolve();await retry;assert.equal(writes.active,false);
+  const old=writes.add('A');await Promise.resolve();writes.clear();const before=changes;requests[2].reject(Error('Old account'));await old;assert.equal(errors.length,1);assert.equal(changes,before);assert.equal(writes.active,false);
+});
+
+test('different stories sync independently; later reads wait for unread and only supersede failure on success',async()=>{
+  const requests=[];const writes=createUnreadWrites({send:hash=>new Promise((resolve,reject)=>requests.push({hash,resolve,reject}))});
+  const a=writes.add('A'),b=writes.add('B');await Promise.resolve();assert.deepEqual(requests.map(r=>r.hash),['A','B']);let finished=false;const next=writes.beforeRead('A').then(()=>finished=true);await Promise.resolve();assert.equal(finished,false);
+  requests[0].reject(Error('Failed unread'));await a;await next;assert.equal(writes.failed,true,'a failed read attempt must not discard the unsaved unread intent');await writes.retry();assert.equal(requests.length,2,'automatic retry must not send an unread write while a newer read is in flight');writes.readFailed('A');writes.readSucceeded('A');assert.equal(writes.failed,false);assert.equal(writes.active,true);requests[1].resolve();await b;assert.equal(writes.active,false);
+});
+
+
+test('clearing account state before a queued unread starts prevents sending it with another session',async()=>{
+  let sends=0;const writes=createUnreadWrites({send:async()=>{sends++;}});const pending=writes.add('Old account story');writes.clear();await pending;assert.equal(sends,0);assert.equal(writes.active,false);
 });

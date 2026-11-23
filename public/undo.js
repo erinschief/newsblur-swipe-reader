@@ -43,3 +43,29 @@ export function createUndoToast({button,title,subtitle,region,onUndo,onError=()=
   region?.addEventListener?.('visibilitychange',expire);
   return {show(value){clear(false);record=value;label();button.hidden=false;animation=animateUndoToast(button,reducedMotion());arm();},clear:notify=>clear(notify!==false),expire,get active(){return Boolean(record)||working;}};
 }
+
+// Pending writes are memory-only and scoped to the current account. Reads of the
+// same story wait for its unread write so the server sees the user's latest intent.
+export function createUnreadWrites({send,onChange=()=>{},onError=()=>{}}){
+  const entries=new Map();
+  function start(hash){
+    const entry={error:null,task:null};entries.set(hash,entry);
+    entry.task=Promise.resolve().then(()=>{if(entries.get(hash)===entry)return send(hash);}).then(()=>{
+      if(entries.get(hash)===entry){entries.delete(hash);onChange();}
+    },error=>{
+      if(entries.get(hash)===entry){entry.error=error;onError(error);onChange();}
+    });
+    return entry.task;
+  }
+  return {
+    add:hash=>entries.get(hash)?.task||start(hash),
+    retry(){return Promise.all([...entries].filter(([,entry])=>entry.error&&!entry.reading).map(([hash])=>start(hash)));},
+    async beforeRead(hash){const entry=entries.get(hash);if(!entry)return;entry.reading=true;await entry.task;},
+    readFailed(hash){const entry=entries.get(hash);if(entry)entry.reading=false;},
+    readSucceeded(hash){entries.delete(hash);},
+    clear(){entries.clear();},
+    get active(){return entries.size>0;},
+    get pending(){return [...entries.values()].some(entry=>!entry.error);},
+    get failed(){return [...entries.values()].some(entry=>entry.error);}
+  };
+}

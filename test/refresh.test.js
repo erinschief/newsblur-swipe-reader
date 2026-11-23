@@ -83,20 +83,29 @@ test('sparse-page continuation keeps the shuffle and refreshing copy between req
 });
 
 
-test('a read swipe undo confirms NewsBlur unread before restoring original nodes, count, and scroll',async()=>{
+test('read swipe undo restores original nodes, count, and scroll before NewsBlur responds',async()=>{
   const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});await flush();
   const original=r.get('cardContent').children[0];r.run('window.scrollY=540;dragging=gestureActive=true;');const action=r.run("act('read',130)");
-  assert.equal(r.requests[2].path,'read');r.requests[2].resolve({code:1});await action;assert.equal(r.title(),'Story B');assert.equal(r.get('undoToast').hidden,false);assert.equal(r.get('undoTitle').textContent,'Marked as read');
-  const reversing=r.get('undoToast').onclick();assert.equal(r.requests[4].path,'unread');assert.equal(r.title(),'Story B','wait for NewsBlur before restoring UI');
-  r.requests[3].resolve(metadata(1));await flush();r.requests[4].resolve({code:1});await flush();assert.equal(r.requests[5].path,'feeds');r.requests[5].resolve(metadata(2));await reversing;
-  assert.equal(r.title(),'Story A');assert.equal(r.get('cardContent').children[0],original);assert.equal(r.run('window.scrollY'),540);assert.equal(r.get('undoToast').hidden,true);assert.equal(r.run('menu.total'),2);
+  r.requests[2].resolve({code:1});await action;assert.equal(r.title(),'Story B');assert.equal(r.get('undoToast').hidden,false);
+  await r.get('undoToast').onclick();assert.equal(r.title(),'Story A');assert.equal(r.get('cardContent').children[0],original);assert.equal(r.run('window.scrollY'),540);assert.equal(r.get('undoToast').hidden,true);assert.equal(r.run('menu.total'),2);assert.equal(r.run('busy'),false);assert.equal(r.requests[4].path,'unread');
+  r.requests[3].resolve(metadata(1));await flush();assert.equal(r.run('menu.total'),2,'stale metadata cannot undo optimistic counts');r.requests[4].resolve({code:1});await flush();assert.equal(r.requests[5].path,'feeds');r.requests[5].resolve(metadata(2));await flush();r.requests[6].resolve({stories:[story('A'),story('B')],has_more:false});await flush();
+  assert.equal(r.get('cardContent').children[0],original);assert.equal(r.run('window.scrollY'),540);
 });
 
-test('failed remote undo preserves the current article and leaves the toast retryable',async()=>{
+test('failed background undo keeps the restored article and can retry from Settings',async()=>{
   const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});await flush();
   r.run('dragging=gestureActive=true;');const action=r.run("act('read',130)");r.requests[2].resolve({code:1});await action;
-  const current=r.get('cardContent').children[0],reversing=r.get('undoToast').onclick();r.requests[4].reject(new Error('Story is too old to mark unread'));await reversing;
-  assert.equal(r.get('cardContent').children[0],current);assert.equal(r.title(),'Story B');assert.equal(r.get('undoToast').hidden,false);assert.match(r.get('status').textContent,/too old/);r.run('undoToast.clear(false)');
+  await r.get('undoToast').onclick();const restored=r.get('cardContent').children[0];r.requests[4].reject(new Error('Story is too old to mark unread'));await flush();
+  assert.equal(r.get('cardContent').children[0],restored);assert.equal(r.title(),'Story A');assert.equal(r.get('undoToast').hidden,true);assert.match(r.get('status').textContent,/too old/);assert.equal(r.run('unreadWrites.failed'),true);assert.equal(r.run('busy'),false);
+  r.requests[3].resolve(metadata(1));await flush();const retry=r.retry();await flush();assert.equal(r.requests[5].path,'unread');r.requests[5].resolve({code:1});await flush();assert.equal(r.run('unreadWrites.active'),false);assert.equal(r.requests[6].path,'feeds');await retry;
+  // Finish a metadata refresh queued after the stale pre-undo request completes.
+  r.requests[6].resolve(metadata(2));await flush();const storiesRequest=r.requests.find((item,i)=>i>6&&item.path.startsWith('stories?'));storiesRequest?.resolve({stories:[story('A'),story('B')],has_more:false});await flush();
+});
+
+test('reading the restored story again serializes unread then read without blocking other browsing',async()=>{
+  const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});await flush();
+  r.run('dragging=gestureActive=true;');let action=r.run("act('read',130)");r.requests[2].resolve({code:1});await action;await r.get('undoToast').onclick();assert.equal(r.title(),'Story A');
+  r.run('dragging=gestureActive=true;');action=r.run("act('read',130)");await flush();assert.equal(r.requests.length,5,'new read waits for same-story unread write');r.requests[4].resolve({code:1});await flush();assert.equal(r.requests[5].path,'read');r.requests[5].resolve({code:1});await action;assert.equal(r.title(),'Story B');assert.equal(r.run('menu.total'),1);
 });
 
 test('send-to-bottom undo restores the original card and queue without a network mutation',async()=>{
