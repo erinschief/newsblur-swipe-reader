@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {swipeAway,swipeTransform,tuckUnderDeck} from '../public/motion.js';
+import {swipeAway,swipeTransform,tuckUnderDeck,cardFrame} from '../public/motion.js';
+import {deckLayout,paperTransform} from '../public/deck.js';
 import {commitAction} from '../public/logic.js';
 
 test('departures continue from the thumb toward the matching action and can restore the card',async()=>{
@@ -56,4 +57,16 @@ test('reduced motion skips the under-deck skin as well as the departure',async()
   const stage={animate:()=>assert.fail(),ownerDocument:{createElement:()=>assert.fail()}};
   await tuckUnderDeck(stage,{reducedMotion:true}).finished;
   await tuckUnderDeck({},{}).finished;
+});
+
+test('card border holds its resting shape through back-and-forth and vertical drags at any article length',()=>{
+  for(const height of [280,5000,50000])for(let turn=0;turn<6;turn++){
+    const pose=deckLayout(turn).top,outline=paperTransform(pose,height);
+    for(const dx of [-180,-60,0,60,180,60,0,-60]){
+      const visual=cardFrame({dx,pose,height});assert.equal(visual.card,swipeTransform(dx));assert.equal(visual.paper,outline);
+    }
+    for(const [axis,dy]of [['down',110],['up',-110],['horizontal',0]]){
+      const visual=cardFrame({axis,dy,pose,height});assert.equal(visual.paper,outline);assert.match(visual.card,/rotate\(0deg\)/);
+    }
+  }
 });

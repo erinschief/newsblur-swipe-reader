@@ -18,3 +18,6 @@ article.held .article-paper{box-shadow:0 10px 24px #00000020}#readTip{transition
 
 /* Corners peek above the active card; the outgoing skin slides below the fan. */
 .stage{margin-top:28px}.tucked-paper{z-index:0;inset:0;transform-origin:50% 50%;pointer-events:none;will-change:transform}.stage.tucking .deck-underlay{z-index:1}.stage.tucking #bubble{opacity:0!important}article:not(.held) .article-paper{transition:transform 180ms ease-out,box-shadow 180ms ease-out}article.held .article-paper{transition:none}
+
+/* Keep the native selection sheet, with a steady muted face and chevron. */
+:root{--picker-ink:#5d6b60;--picker-arrow:#707970}:root[data-theme=dark]{--picker-ink:#aab9ad;--picker-arrow:#7f9384}.scope-picker{position:relative;flex:1;min-width:0;width:0}.picker-row .scope-picker select{display:block;width:100%;appearance:none;-webkit-appearance:none;padding-right:28px;color:var(--picker-ink);-webkit-text-fill-color:var(--picker-ink);opacity:1;background:transparent}.picker-row .scope-picker select:disabled{color:var(--picker-ink);-webkit-text-fill-color:var(--picker-ink);opacity:1}.picker-chevron{position:absolute;right:4px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--picker-arrow)}

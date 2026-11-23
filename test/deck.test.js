@@ -7,10 +7,10 @@ test('deck variations change paper shapes each turn and expose three offset laye
   const tops=new Set();for(let turn=0;turn<6;turn++){const pose=deckLayout(turn);tops.add(pose.top.angle);assert.equal(pose.back.length,3);assert.equal(new Set(pose.back.map(p=>p.angle)).size,3);assert.ok(pose.back[0].y<0,'even a two-card stack exposes an upper corner');assert.ok(pose.back.some(p=>p.y>0),'lower corners remain visible');}
   assert.equal(tops.size,6);assert.deepEqual(deckLayout(0),deckLayout(6));
 });
-test('paper fan angles are visible while side drift stays bounded on long articles',()=>{
-  for(const height of [500,5000,50000])for(const dx of [-500,-100,100,500]){
-    const pose=deckLayout(0).top,values=paperTransform(pose,height,dx,800).slice(7,-1).split(',').map(Number);
-    assert.ok(Math.abs(values[2]*height)<=22.001);assert.ok(Number.isFinite(values[1]));
+test('resting paper fan angles are visible while side drift stays bounded on long articles',()=>{
+  for(const height of [500,5000,50000])for(let turn=0;turn<6;turn++){
+    const pose=deckLayout(turn).top,values=paperTransform(pose,height).slice(7,-1).split(',').map(Number);
+    assert.ok(Math.abs(values[2]*height)<=10.001);assert.ok(Number.isFinite(values[1]));
   }
   assert.ok(Math.abs(deckLayout(0).back[0].angle)>2);
 });

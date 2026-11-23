@@ -1,6 +1,6 @@
 import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
-import {swipeAway,swipeTransform,pivotAt,tuckUnderDeck} from './motion.js';
+import {swipeAway,swipeTransform,pivotAt,tuckUnderDeck,cardFrame} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindSwipe,atArticleEnd,atArticleTop} from './gestures.js';
 import {threshold,excerpt,commitAction} from './logic.js';
@@ -84,7 +84,7 @@ function render(){
 }
 function applyDeck(){
   deckPose=deckLayout(deckTurn);paperHeight=card.offsetHeight;
-  paper.style.transform=paperTransform(deckPose.top,paperHeight,dragAxis!=='horizontal'?0:dx,window.innerHeight);
+  paper.style.transform=paperTransform(deckPose.top,paperHeight);
   stage.dataset.depth=String(Math.min(stories.length,4));
   stage.querySelectorAll('.back-paper').forEach((layer,index)=>{layer.style.transform=paperTransform(deckPose.back[index],paperHeight);});
 }
@@ -149,7 +149,7 @@ async function sync({refill=false,continuation=null}={}){
 }
 function highlightAction(action,ready=false){for(const name of ['read','share']){$(name).classList.toggle('is-active',name===action);$(name).classList.toggle('is-ready',name===action&&ready);}}
 function setPivot(clientY){
-  const rect=card.getBoundingClientRect();paperHeight=rect.height;
+  const rect=card.getBoundingClientRect();paperHeight=card.offsetHeight;
   card.style.transformOrigin=`50% ${pivotAt(clientY,rect.top,rect.height)}px`;
   horizontalAnchor=Math.max(80,Math.min(window.innerHeight-100,clientY-31));$('bubble').style.top=horizontalAnchor+'px';
 }
@@ -192,8 +192,8 @@ async function act(action,releaseDx=0,motion={}){
 }
 function paint(){
   frame=0;
-  card.style.transform=dragAxis!=='horizontal'?`translate3d(0,${dy}px,0) rotate(0deg)`:swipeTransform(dx);
-  paper.style.transform=paperTransform(deckPose.top,paperHeight,dragAxis!=='horizontal'?0:dx,window.innerHeight);
+  const visual=cardFrame({axis:dragAxis,dx,dy,pose:deckPose.top,height:paperHeight});
+  card.style.transform=visual.card;paper.style.transform=visual.paper;
   const bubble=$('bubble'),action=dragAxis==='down'?'defer':dragAxis==='up'?'read':dx<0?'share':'read';
   const progress=Math.min((dragAxis!=='horizontal'?pullDistance:Math.abs(dx))/threshold,1);
   if(bubble.dataset.action!==action){const icon=(action==='defer'?$('deferIcon'):$(action).querySelector('svg'))?.cloneNode(true);if(icon){icon.removeAttribute('id');bubble.replaceChildren(icon);}bubble.dataset.action=action;}

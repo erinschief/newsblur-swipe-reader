@@ -1,5 +1,9 @@
-// Article content only translates. Paper-edge tilt is handled separately.
+import {paperTransform} from './deck.js';
+// Article content only translates. The resting paper outline stays unchanged.
 export function swipeTransform(dx){return `translate3d(${dx}px,${-Math.min(10,Math.abs(dx)*.04)}px,0) rotate(0deg)`;}
+export function cardFrame({axis='horizontal',dx=0,dy=0,pose,height}){
+  return {card:axis==='horizontal'?swipeTransform(dx):`translate3d(0,${dy}px,0) rotate(0deg)`,paper:paperTransform(pose,height)};
+}
 export function pivotAt(clientY,top,height){return Math.max(0,Math.min(height,clientY-top));}
 export function swipeAway(card,action,dx,{width,height=800,reducedMotion=false,axis='horizontal',dy=0}){
   if(reducedMotion||!card.animate)return {finished:Promise.resolve(),cancel:()=>{}};
