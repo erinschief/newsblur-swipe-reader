@@ -269,3 +269,15 @@ test('a short next-stack pull slides its preview back without changing folder or
 test('returning to samples clears the previous next-stack article preview and entrance state',async()=>{
  const r=await reader({demo:true});r.run("selected='folder:'+JSON.stringify(['Design']);scopeFeeds=['2'];loadSamples()");await flush();assert.ok(r.get('scopePreviewContent').children.length);r.run('startDemo()');assert.equal(r.get('scopePreviewContent').children.length,0);assert.equal(r.get('scopePreview').hidden,true);assert.equal(r.run('scopeEntryAnimation'),null);assert.equal(r.run('pendingScopeEnter'),null);
 });
+
+test('reading estimates refresh with extracted text on both the active and preloaded card',async()=>{
+  const r=await reader();
+  r.run("clean=html=>document.createTextNode((html||'').replace(/<[^>]*>/g,' '))");
+  r.requests[0].resolve(metadata(3));await flush();
+  r.requests[1].resolve({stories:[story('A'),{...story('B'),story_content:'<p>Short excerpt.</p>'},{...story('C'),story_content:'<p>Another excerpt.</p>'}],has_more:false});await flush();
+  const badge=id=>r.get(id).children.find(node=>node.className==='reading-time');
+  assert.equal(badge('cardContent').textContent,'~1 min read');assert.equal(badge('nextContent').textContent,'~1 min read');
+  const action=r.run("act('read')");r.requests[3].resolve({code:1});await action;await flush();
+  for(const request of r.requests.slice(2)){if(request.path.startsWith('text?'))request.resolve({original_text:'<p>'+('word '.repeat(request.path.includes('B')?900:675))+'</p>'});}
+  await flush();assert.equal(badge('cardContent').textContent,'~4 min read');assert.equal(badge('nextContent').textContent,'~3 min read');assert.equal(r.title(),'Story B');
+});

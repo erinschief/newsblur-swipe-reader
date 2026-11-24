@@ -10,3 +10,9 @@ export function releaseAction(dx,axis){return axis==='horizontal'&&Math.abs(dx)>
 export function excerpt(story){const text=(story.story_content||'').replace(/<[^>]*>/g,' ').trim();return text.length<800||/read (more|the full)|continue reading|\[\.\.\.\]|…\s*$/i.test(text);}
 export function folderOptions(folders,prefix='') {return (folders||[]).flatMap(item=>{if(typeof item!=='object')return [];return Object.entries(item).flatMap(([name,children])=>{const collect=xs=>xs.flatMap(x=>typeof x==='object'?Object.values(x).flatMap(collect):[String(x)]);const label=prefix+name;return [{label,feeds:collect(children)},...folderOptions(children,label+' / ')];});});}
 export async function commitAction(action,{share,mark,advance,defer}){if(action==='defer'){await defer();return;}if(action==='share')await share();await mark();await advance();}
+
+// Approximate prose reading pace; callers pass sanitized article text only.
+export function readingTimeLabel(text){
+  const words=(text||'').match(/\S+/gu)?.length||0;
+  return words?'~'+Math.max(1,Math.ceil(words/225))+' min read':'';
+}

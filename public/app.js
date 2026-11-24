@@ -4,7 +4,7 @@ import {createAuth} from './auth.js';
 import {swipeAway,swipeTransform,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindSwipe,atArticleEnd,atArticleTop} from './gestures.js';
-import {threshold,excerpt,commitAction,emptyFeedState} from './logic.js';
+import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel} from './logic.js';
 import {appendUnread,libraryOptions,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume} from './resume.js';
@@ -22,7 +22,7 @@ let offlineDownloading=false,offlineDownloadAgain=false,offlineContinuation=null
 let completedScope=null,completionPull=0,completionTarget=null,scopePreview=null,scopePreviewToken=0,scopePreviewTop=0,pendingScopeEnter=null,scopeEntryAnimation=null,scopePreviewHideTimer=null;
 let deckPose=deckLayout(0),previewStory=null,pendingBody=null;
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
-const prepared=new Map(),consumed=new Set(),deferred=new Set(),renderedBodies=new WeakMap();
+const prepared=new Map(),consumed=new Set(),deferred=new Set(),renderedBodies=new WeakMap(),readingBadges=new WeakMap();
 const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
 let resume=takeUpdateResume(updateStorage),resumeScroll=null,preparing=0;
 const offline=createOfflineLibrary({onChange:()=>{
@@ -188,15 +188,21 @@ function prepare(s){
     if(result&&result!==s&&result.body!==undefined){for(const key of ['body','offlineReady','offlineImages','textFailed'])s[key]=result[key];offline.updateStory(s);}return s;
   });
 }
+function updateReadingTime(body){
+  const badge=readingBadges.get(body);if(!badge)return;
+  badge.textContent=readingTimeLabel(body.textContent);badge.hidden=!badge.textContent;
+  badge.setAttribute('aria-label','Estimated reading time: '+badge.textContent);
+}
 function fillStory(target,s){
-  const h=document.createElement('h1');h.textContent=s.story_title;target.append(h);
+  const h=document.createElement('h1');h.className='article-title';h.textContent=s.story_title;target.append(h);
+  const reading=document.createElement('span');reading.className='reading-time';target.append(reading);
   const m=document.createElement('div');m.className='meta';
   m.append(document.createTextNode([s.story_authors||'Unknown author',s.publisher||feeds[s.story_feed_id]?.feed_title||'NewsBlur'].join(' · ')));
   const published=publicationDate(s);
   if(published){const time=document.createElement('time');time.dateTime=published.toISOString();time.textContent=publicationLabel(s);m.append(document.createTextNode(' · '),time);}
   target.append(m);
   if(/^https?:/.test(s.image_urls?.[0])){const img=document.createElement('img');img.className='thumbnail';img.src=s.image_urls[0];img.alt='';target.append(img);}
-  const body=document.createElement('div');body.className='body';body.append(clean(s.body??s.story_content,s.story_permalink||location.href));renderedBodies.set(body,s.body??s.story_content);target.append(body);return body;
+  const body=document.createElement('div');body.className='body';body.append(clean(s.body??s.story_content,s.story_permalink||location.href));renderedBodies.set(body,s.body??s.story_content);target.append(body);readingBadges.set(body,reading);updateReadingTime(body);return body;
 }
 function renderNext(){
   const next=stories[1];
@@ -210,7 +216,7 @@ function renderNext(){
 }
 function refreshNextBody(next,body){
   prepare(next).then(()=>{
-    if(previewStory===next&&stories[1]===next&&next.body!==undefined&&renderedBodies.get(body)!==next.body){body.replaceChildren(clean(next.body,next.story_permalink||location.href));renderedBodies.set(body,next.body);}
+    if(previewStory===next&&stories[1]===next&&next.body!==undefined&&renderedBodies.get(body)!==next.body){body.replaceChildren(clean(next.body,next.story_permalink||location.href));renderedBodies.set(body,next.body);updateReadingTime(body);}
   });
 }
 function alignNext(){
@@ -223,7 +229,7 @@ function flushPreparedBody(){
   if(!pendingBody||busy||gestureActive)return;
   const {story,node}=pendingBody;pendingBody=null;
   if(stories[0]!==story||!Array.from(content.children).includes(node))return;
-  const y=window.scrollY;node.replaceChildren(clean(story.body,story.story_permalink||location.href));renderedBodies.set(node,story.body);window.scrollTo(0,y);
+  const y=window.scrollY;node.replaceChildren(clean(story.body,story.story_permalink||location.href));renderedBodies.set(node,story.body);updateReadingTime(node);window.scrollTo(0,y);
 }
 function watchPreparedBody(s){
   const node=Array.from(content.children).find(child=>child.className==='body'),source=renderedBodies.get(node);

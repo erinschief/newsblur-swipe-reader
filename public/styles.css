@@ -55,3 +55,6 @@ footer{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:st
 
 /* Transparent hit shield: keep the interface visible beneath native gestures. */
 .gesture-safe-area{position:fixed;inset:auto 0 0;height:var(--gesture-safe-bottom);z-index:80;background:transparent;pointer-events:auto;touch-action:auto;user-select:none;-webkit-user-select:none}
+
+/* Keep the estimate above the title at the card's top-right, including previews. */
+.article-title{padding-top:16px}.reading-time{position:absolute;top:-12px;right:0;color:var(--muted);font:11px/1.4 Arial,sans-serif;letter-spacing:.1px;white-space:nowrap;pointer-events:none}.next-content>.reading-time{top:24px;right:42px}@media(max-width:600px){.next-content>.reading-time{top:13px;right:23px}}

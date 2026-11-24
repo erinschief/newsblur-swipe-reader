@@ -319,3 +319,7 @@ On iPhone Home Screen, scroll to an article end and swipe from the home bar to l
 ## v30: invisible home-bar protection
 
 The fixed home-bar touch shield is transparent, so cards and the rest of the interface remain visible to the bottom edge. The extra page padding introduced for the shield is removed, restoring the previous page spacing. Hit testing and swipe-start rejection remain enabled: touches in the protected area cannot activate the content beneath it, and native system gestures retain their normal handling. The undo toast remains above the protected area so it is tappable.
+
+## v31: estimated reading time
+
+Article cards show a quiet `~N min read` estimate in the upper-right corner above the title. It uses the sanitized article body at approximately 225 words per minute, rounded up with a one-minute minimum; textless bodies omit the label. The estimate updates when extracted full text arrives and is included on preloaded cards, folder previews, and restored cards. No extra network request or account data is required.

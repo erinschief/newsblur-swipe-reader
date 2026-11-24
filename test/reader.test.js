@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {direction,releaseAction,commitAction,folderOptions,excerpt} from '../public/logic.js';
+import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel} from '../public/logic.js';
 import {api,requestFor} from '../public/newsblur.js';
 import {createApp} from '../server.js';
 test('direction lock protects native scrolling and threshold requires release distance',()=>{assert.equal(direction(4,2),null);assert.equal(direction(20,80),'vertical');assert.equal(direction(80,20),'horizontal');assert.equal(releaseAction(107,'horizontal'),null);assert.equal(releaseAction(-108,'horizontal'),'share');assert.equal(releaseAction(108,'horizontal'),'read');assert.equal(releaseAction(180,'vertical'),null);});
@@ -18,4 +18,12 @@ test('protected request routes exclude password login and never rely on cross-si
   assert.throws(()=>requestFor('login',{username:'test',password:'secret'}),/Unsupported/);
   assert.throws(()=>requestFor('logout',{}),/Unsupported/);
   assert.throws(()=>requestFor('https://evil.example/steal'),/Unsupported/);
+});
+
+test('reading estimates use 225 words per minute, round up and omit empty bodies',()=>{
+  assert.equal(readingTimeLabel(''), '');assert.equal(readingTimeLabel(' \n\t '), '');
+  assert.equal(readingTimeLabel('A short article.'), '~1 min read');
+  assert.equal(readingTimeLabel('word '.repeat(225)), '~1 min read');
+  assert.equal(readingTimeLabel('word '.repeat(226)), '~2 min read');
+  assert.equal(readingTimeLabel('word\n'.repeat(1125)), '~5 min read');
 });
