@@ -157,3 +157,11 @@ test('link swiping still defers to text selection and prevents native link dragg
   s.fire('touchstart',{target,touches:[s.point(150,90)],changedTouches:[s.point(150,90)]});assert.equal(s.move(300,90),false);s.fire('touchend',{touches:[],changedTouches:[s.point(300,90)]});assert.deepEqual(s.actions,[]);
   s.setSelection(null);s.fire('pointerdown',{target,pointerType:'mouse',isPrimary:true,button:0,pointerId:1,clientX:300,clientY:160});assert.equal(s.fire('dragstart',{target:{closest:()=>link}}),true);
 });
+
+test('programmatic title activation does not consume the guard against the edge drag source link click',()=>{
+  const s=setup({allowLinkStart:true}),link={},target={closest:selector=>selector==='a'?link:null};
+  s.fire('touchstart',{target,touches:[s.point(200,300)],changedTouches:[s.point(200,300)]});s.move(50,300);s.fire('touchend',{touches:[],changedTouches:[s.point(50,300)]});
+  assert.equal(s.fire('click',{target,detail:0,stopImmediatePropagation:()=>{}}),false);
+  assert.equal(s.fire('click',{target:{closest:()=>({})},detail:1,stopImmediatePropagation:()=>{}}),false);
+  assert.equal(s.fire('click',{target,detail:1,stopImmediatePropagation:()=>{}}),true);
+});

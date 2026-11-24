@@ -16,7 +16,7 @@ const auth=createAuth({storage:deviceStorage,baseUrl:new URL('./',location.href)
 configureAuth(auth);
 let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:0};
 let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null;
-let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null;
+let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null,edgeAwaitingTap=false;
 let appUpdating=Boolean(window.fieldnotesUpdate?.active);const articleRequests=new Set(),warmedImages=new Set();
 let offlineDownloading=false,offlineDownloadAgain=false,offlineContinuation=null,initialReconcile=true,imageTimer=null;
 let completedScope=null,completionPull=0,completionTarget=null,scopePreview=null,scopePreviewToken=0,scopePreviewTop=0,pendingScopeEnter=null,scopeEntryAnimation=null,scopePreviewHideTimer=null;
@@ -456,22 +456,39 @@ bindSwipe(card,{
   onPullDown:distance=>{dragging=true;dragAxis='down';card.classList.add('dragging');pullDistance=distance;dy=distance;pullAnchor=topAnchor;if(!frame)frame=requestAnimationFrame(paint);},
   onCancel:resetDrag,onRelease:act
 });
+function dismissEdgeOpen(){
+  edgeAwaitingTap=false;const hint=$('edgeOpenHint');hint.hidden=true;hint.tabIndex=-1;hint.setAttribute('aria-hidden','true');hint.classList.remove('ready','awaiting-tap');
+}
 function openCurrentArticle(){
   const story=stories[0],url=story&&articleUrl(story,feeds[story.story_feed_id]);
   if(!url){status.textContent='No article link is available.';return;}
-  try{window.open(url,'_blank','noopener,noreferrer');}catch{status.textContent='Tap the article title to open it.';}
+  const hint=$('edgeOpenHint');hint.href=url;hint.tabIndex=0;hint.removeAttribute('aria-hidden');hint.setAttribute('aria-label','Tap to open article');hint.title='Tap to open article';hint.classList.add('ready','awaiting-tap');edgeAwaitingTap=true;
+  status.textContent='Opening article. If nothing opens, tap the open icon.';
+  // Use the same anchor activation as the working title tap, synchronously
+  // during release. A native link remains available if iOS blocks that handoff.
+  try{(content.querySelector('.article-title a')||hint).click();}catch{status.textContent='Tap the open icon or article title to open it.';}
 }
 function cancelEdgeOpen(){
-  gestureActive=false;$('edgeOpenHint').hidden=true;$('edgeOpenHint').classList.remove('ready');
+  gestureActive=false;const hint=$('edgeOpenHint');
+  if(edgeAwaitingTap){hint.hidden=false;hint.style.opacity='1';hint.style.transform='translateY(-50%) scale(1)';}
+  else dismissEdgeOpen();
   if(!busy){flushPreparedBody();window.dispatchEvent(new Event('fieldnotes:idle'));}
 }
+window.addEventListener('pagehide',dismissEdgeOpen);
+window.addEventListener('blur',dismissEdgeOpen);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')dismissEdgeOpen();});
+for(const type of ['touchstart','pointerdown'])document.addEventListener(type,event=>{
+  const hint=$('edgeOpenHint');if(edgeAwaitingTap&&event.target!==hint&&!hint.contains?.(event.target))dismissEdgeOpen();
+},{capture:true,passive:true});
+document.addEventListener('keydown',event=>{if(event.key==='Escape')dismissEdgeOpen();});
 bindEdgeOpen(document,{
   viewportWidth:()=>window.innerWidth,
-  canStart:({y})=>{
+  canStart:({y,target})=>{
+    const hint=$('edgeOpenHint');if(edgeAwaitingTap&&(target===hint||hint.contains?.(target)))return false;
     if(busy||gestureActive||scopeEntryAnimation||!stories.length||stage.hidden||$('settings').open||$('login').open||$('aboutPopover').hidden===false)return false;
     const rect=card.getBoundingClientRect();return card.dataset.storyHash===stories[0].story_hash&&y>=Math.max(0,rect.top)&&y<window.innerHeight;
   },
-  onStart:({y})=>{gestureActive=true;const hint=$('edgeOpenHint');hint.style.top=(Math.max(80,Math.min(window.innerHeight-100,y-31))+31)+'px';hint.hidden=false;hint.style.opacity='0';hint.style.transform='translateY(-50%) translateX(8px) scale(.55)';highlightAction(null);},
+  onStart:({y})=>{dismissEdgeOpen();gestureActive=true;const hint=$('edgeOpenHint');hint.style.top=(Math.max(80,Math.min(window.innerHeight-100,y-31))+31)+'px';hint.hidden=false;hint.style.opacity='0';hint.style.transform='translateY(-50%) translateX(8px) scale(.55)';highlightAction(null);},
   onMove:distance=>{const progress=Math.min(distance/threshold,1),hint=$('edgeOpenHint');hint.style.opacity=String(progress);hint.style.transform=`translateY(-50%) translateX(${(1-progress)*8}px) scale(${.55+progress*.45})`;hint.classList.toggle('ready',progress===1);},
   onCancel:cancelEdgeOpen,onOpen:openCurrentArticle
 });

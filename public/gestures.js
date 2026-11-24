@@ -79,8 +79,12 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     if(action)onRelease(action,pull||down?0:dx,pull||down?{axis:pull?'up':'down',dy}:undefined);else onCancel();
   }
   if(allowLinkStart)surface.addEventListener('click',event=>{
-    const block=blockedClick;blockedClick=null;
-    if(block&&event.detail!==0&&Date.now()<=block.until&&event.target?.closest?.('a')===block.link){event.preventDefault();event.stopImmediatePropagation();}
+    // Programmatic title activation and keyboard clicks must not consume the
+    // guard for a later synthetic click on the link beneath the dragged thumb.
+    if(event.detail===0)return;
+    const block=blockedClick;if(!block)return;
+    if(Date.now()>block.until){blockedClick=null;return;}
+    if(event.target?.closest?.('a')===block.link){blockedClick=null;event.preventDefault();event.stopImmediatePropagation();}
   },true);
   surface.addEventListener('touchstart',event=>{
     if(event.touches.length!==1){cancel();return;}

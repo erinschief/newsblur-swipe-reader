@@ -391,3 +391,9 @@ Right-edge opening may now start over linked article content and in the reading 
 Horizontal card swipes can start on the article title, feed name, and body links, as well as plain text and blank card space. Stationary taps still open the appropriate link. A recognized card drag suppresses the subsequent synthetic link click, including a drag released below the action threshold, so moving a card does not also navigate. Native link dragging is prevented only during a card gesture with no selected text.
 
 Vertical movement away from the article boundaries remains native page scrolling. Existing top/bottom pull actions, right-edge opening, selection-handle protection, and outside-tap deselection are preserved. Verify title taps versus left/right title drags, scrolling over title and body links, retreating below threshold, and long-press text selection on iPhone.
+
+## v44: use the working title-link browser handoff
+
+The right-edge release now activates the current article's actual title anchor synchronously, rather than calling `window.open`. This uses the same URL, target, and opener/referrer protection as the working title tap. The normal cancellation paths still never open a link or mark anything read.
+
+Because iOS may reject automatic opening after a drag, the circular open icon is also a real link: if no browser opens, it remains tappable instead of disappearing silently. Browser handoff, leaving the page, or tapping elsewhere dismisses it. It remains keyboard accessible while awaiting a tap, and uses the same feed/newsletter destination. Verify an edge release on iPhone, compare with a title tap, and, if Safari requires direct activation, tap the retained circle. The story and reading position remain unchanged.

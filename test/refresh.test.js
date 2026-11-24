@@ -13,7 +13,7 @@ import * as undo from '../public/undo.js';
 import * as offlineModule from '../public/offline.js';
 
 class Element{
-  constructor(tag='div'){this.tagName=tag;this.children=[];this.dataset={};this.style={};this.attributes={};this.value='';this.offsetHeight=320;const names=new Set();this.classList={toggle:(name,on)=>on?names.add(name):names.delete(name),add:name=>names.add(name),remove:name=>names.delete(name),contains:name=>names.has(name)};}
+  constructor(tag='div'){this.tagName=tag;this.children=[];this.dataset={};this.style={};this.attributes={};this.value='';this.offsetHeight=320;const names=new Set();this.classList={toggle:(name,on)=>on?names.add(name):names.delete(name),add:(...values)=>values.forEach(name=>names.add(name)),remove:(...values)=>values.forEach(name=>names.delete(name)),contains:name=>names.has(name)};}
   set textContent(text){this.text=String(text);this.children=[];}
   get textContent(){return (this.text||'')+this.children.map(child=>child.textContent||'').join('');}
   append(...children){this.children.push(...children);}
@@ -23,7 +23,7 @@ class Element{
   setAttribute(name,value){this.attributes[name]=value;}
   addEventListener(name,handler){(this.handlers ||= {})[name]=handler;}
   getBoundingClientRect(){return {top:100,left:20,width:350,height:320,bottom:420};}
-  querySelector(){return new Element('svg');}
+  querySelector(selector){if(selector==='.article-title a')return this.children.find(node=>node.className==='article-title')?.children.find(node=>node.tagName==='a')||null;return new Element('svg');}
   querySelectorAll(){return this.layers||[];}
   cloneNode(){return new Element(this.tagName);}
   removeAttribute(name){delete this.attributes[name];}
@@ -39,7 +39,7 @@ async function reader({demo=false,share,updating=false,offlineBackend,online=tru
   const page=new EventTarget();Object.assign(page,{innerHeight:800,innerWidth:390,scrollY:0,scrollTo:(x,y)=>{page.scrollY=y;}});
   if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
   const storage={getItem:()=>null,setItem:()=>{},removeItem:()=>{}};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,...offlineModule,bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/'},localStorage:storage,sessionStorage:storage,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:fn=>timers.push(fn),clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,...offlineModule,bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/'},localStorage:storage,sessionStorage:storage,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:fn=>timers.push(fn),clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
   const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
   vm.runInContext('"use strict";\n'+source,context);
   return {get,requests,timers,documentHandlers,get tidyOptions(){return tidyOptions;},update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent||(!get('feedRead').hidden?get('feedReadTitle').textContent:undefined)};
@@ -311,7 +311,7 @@ test('right-edge inward swipe opens the article only on release and preserves un
   const point=(x,y=300)=>({identifier:8,clientX:x,clientY:y});
   const fire=(type,x,y=300)=>{let prevented=false;const event={target:r.get('card'),cancelable:true,preventDefault:()=>prevented=true,touches:type==='touchend'?[]:[point(x,y)],changedTouches:[point(x,y)]};r.get('card').handlers[type]?.(event);r.documentHandlers[type](event);return prevented;};
   fire('touchstart',385);assert.equal(fire('touchmove',245),true);assert.equal(r.run('window.opened.length'),0);assert.equal(r.get('edgeOpenHint').classList.contains('ready'),true);
-  fire('touchend',245);assert.equal(r.run('window.opened.length'),1);assert.equal(r.run('window.opened[0][0]'),'https://example.com/?story=0');assert.equal(r.run('window.opened[0][2]'),'noopener,noreferrer');
+  fire('touchend',245);assert.equal(r.run('window.opened.length'),1);assert.equal(r.run('window.opened[0][0]'),'https://example.com/?story=0');assert.equal(r.run('window.opened[0][2]'),'noopener noreferrer');
   assert.equal(r.title(),title);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('window.scrollY'),240);assert.equal(r.run('gestureActive'),false);assert.equal(r.requests.length,0);
   fire('touchstart',385);fire('touchmove',340);fire('touchend',340);assert.equal(r.run('window.opened.length'),1,'short edge swipe cancels');
   fire('touchstart',385);fire('touchmove',245);fire('touchmove',350);fire('touchend',350);assert.equal(r.run('window.opened.length'),1,'retreat cancels');
@@ -353,4 +353,14 @@ test('the current article title can initiate a card swipe without opening its li
     fire('touchstart',200);fire('touchmove',200+sign*140);r.run('paint()');assert.equal(r.run('dx'),sign*140);assert.equal(r.get('stage').classList.contains('engaged'),true);assert.equal(r.title(),original);assert.equal(r.run('consumed.size'),0);
     fire('touchend',200+sign*140);await flush();assert.notEqual(r.title(),original);assert.equal(shares,sign<0?1:0);let blocked=false;r.get('card').handlers.click({target,detail:1,preventDefault:()=>blocked=true,stopImmediatePropagation:()=>{}});assert.equal(blocked,true);
   }
+});
+
+test('edge release activates the actual title link without window.open, retaining a tappable fallback until handoff',async()=>{
+  const r=await reader({demo:true});await flush();r.run("window.opened=[];window.open=()=>{throw Error('Scripted popups must not be used');}");
+  const link=r.get('cardContent').children[0].children[0];let activations=0;link.click=()=>{activations++;};
+  r.run('gestureActive=true;openCurrentArticle();cancelEdgeOpen()');
+  assert.equal(activations,1);assert.equal(r.get('edgeOpenHint').href,link.href);assert.equal(r.get('edgeOpenHint').hidden,false);assert.equal(r.get('edgeOpenHint').classList.contains('awaiting-tap'),true);assert.equal(r.get('edgeOpenHint').tabIndex,0);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('gestureActive'),false);
+  const point={identifier:1,clientX:385,clientY:300},hint=r.get('edgeOpenHint');r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});
+  r.documentHandlers.touchstart({target:hint,touches:[point],changedTouches:[point]});assert.equal(r.run('gestureActive'),false);r.documentHandlers.touchend({target:hint,touches:[],changedTouches:[point]});assert.equal(hint.hidden,false,'direct fallback taps are not recaptured as edge swipes');
+  r.run("window.dispatchEvent(new Event('blur'))");assert.equal(r.get('edgeOpenHint').hidden,true);assert.equal(r.run('edgeAwaitingTap'),false);
 });
