@@ -417,3 +417,7 @@ Verify the exact round trip on iPhone: edge open → Back → title tap → Back
 A short tap on the article title or linked feed name now follows its URL directly from touch/pointer release, using the same navigation method as edge opening. It does not depend on Safari producing a later compatibility click after returning to the reader. Keyboard/click activation uses that path too, with duplicate navigation suppressed. Swipes, long presses, text selection, and Back-state cleanup remain distinct.
 
 The right-edge action now opens immediately when the circular indicator reaches its threshold; releasing is no longer required. Retreating after the fill does not undo an opening. A short drag that never fills the circle still cancels. One gesture opens at most once, even if it crosses the threshold repeatedly.
+
+## v48: filled edge indicator before opening
+
+Filling the right-edge circle commits the opening, then holds the filled icon at the swipe height for 500 ms before following the article URL. Lifting or retreating during that pause keeps the completed state visible. Ordinary title/feed taps remain immediate. Leaving the page or dismissing with Escape cancels any pending opening, so it cannot fire after returning.

@@ -41,7 +41,7 @@ async function reader({demo=false,share,updating=false,offlineBackend,online=tru
   if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
   const storage={getItem:()=>null,setItem:()=>{},removeItem:()=>{}},sessionValues=new Map();
   const session={getItem:key=>sessionValues.get(key)||null,setItem:(key,value)=>sessionValues.set(key,value),removeItem:key=>sessionValues.delete(key)};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,...offlineModule,bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:fn=>timers.push(fn),clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,...offlineModule,bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
   const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
   vm.runInContext('"use strict";\n'+source,context);
   return {get,requests,timers,documentHandlers,get tidyOptions(){return tidyOptions;},update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent||(!get('feedRead').hidden?get('feedReadTitle').textContent:undefined)};
@@ -312,7 +312,7 @@ test('right-edge inward swipe opens as its circle fills and preserves unread, sc
   r.run('window.scrollY=240;window.opened=[];window.open=(...args)=>window.opened.push(args)');
   const point=(x,y=300)=>({identifier:8,clientX:x,clientY:y});
   const fire=(type,x,y=300)=>{let prevented=false;const event={target:r.get('card'),cancelable:true,preventDefault:()=>prevented=true,touches:type==='touchend'?[]:[point(x,y)],changedTouches:[point(x,y)]};r.get('card').handlers[type]?.(event);r.documentHandlers[type](event);return prevented;};
-  fire('touchstart',385);assert.equal(fire('touchmove',245),true);assert.equal(r.run('window.opened.length'),1,'navigation happens before release');
+  fire('touchstart',385);assert.equal(fire('touchmove',245),true);assert.equal(r.run('window.opened.length'),0,'filled state precedes navigation');assert.equal(r.get('edgeOpenHint').classList.contains('ready'),true);assert.equal(r.get('edgeOpenHint').hidden,false);assert.equal(r.timers.at(-1).delay,500);r.timers.at(-1)();assert.equal(r.run('window.opened.length'),1,'navigation does not require release');
   fire('touchend',245);assert.equal(r.run('window.opened.length'),1);assert.equal(r.run('window.opened[0][0]'),'https://example.com/?story=0');assert.equal(r.run('window.opened[0][1]'),'_self');
   assert.equal(r.title(),title);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('window.scrollY'),240);assert.equal(r.run('gestureActive'),false);assert.equal(r.requests.length,0);
   fire('touchstart',385);fire('touchmove',340);fire('touchend',340);assert.equal(r.run('window.opened.length'),1,'short edge swipe cancels');
@@ -341,7 +341,7 @@ test('edge opening works over linked text and below short cards, with its bubble
   const link=r.get('cardContent').children[0].children[0],target={closest:selector=>selector==='a'?link:null},point=(x,y)=>({identifier:1,clientX:x,clientY:y});
   const fire=(type,x,y)=>{let prevented=false;const event={target,cancelable:true,preventDefault:()=>prevented=true,touches:type==='touchend'?[]:[point(x,y)],changedTouches:[point(x,y)]};r.documentHandlers[type](event);return prevented;};
   for(const y of [240,620]){
-    r.run('finishNavigationReturn()');fire('touchstart',385,y);assert.equal(r.get('edgeOpenHint').style.top,(Math.max(80,Math.min(700,y-31))+31)+'px');assert.equal(fire('touchmove',245,y),true);fire('touchend',245,y);
+    r.run('finishNavigationReturn()');fire('touchstart',385,y);assert.equal(r.get('edgeOpenHint').style.top,(Math.max(80,Math.min(700,y-31))+31)+'px');assert.equal(fire('touchmove',245,y),true);fire('touchend',245,y);r.timers.at(-1)();
     let prevented=false;r.documentHandlers.click({target,preventDefault:()=>prevented=true,stopImmediatePropagation:()=>{}});assert.equal(prevented,true);
   }
   assert.equal(r.run('window.opened.length'),2);assert.equal(r.run('consumed.size'),0);
@@ -358,7 +358,7 @@ test('the current article title can initiate a card swipe without opening its li
 
 test('opening follows the URL directly without window.open or synthetic clicks and saves reader state',async()=>{
   const r=await reader({demo:true});await flush();r.run("window.scrollY=240;window.opened=[];window.open=()=>{throw Error('No popups');}");
-  const link=r.get('cardContent').children[0].children[0];let activations=0;link.click=()=>{activations++;};r.run('openCurrentArticle()');
+  const link=r.get('cardContent').children[0].children[0];let activations=0;link.click=()=>{activations++;};r.run('openCurrentArticle()');r.timers.at(-1)();
   const saved=JSON.parse(r.run("sessionStorage.getItem('fieldnotes.updateResume')"));assert.equal(saved.hash,'sample:0');assert.equal(saved.scrollY,240);
   assert.equal(activations,0);assert.equal(r.run('window.opened.length'),1);assert.equal(r.run('window.opened[0][0]'),link.href);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('navigationInProgress'),true);
 });
@@ -370,7 +370,7 @@ test('edge open, Back, title open, Back clears transient state and preserves the
   for(let round=0;round<2;round++){
     const link=r.get('cardContent').children[0].children[0],target={closest:selector=>selector==='a'?link:null};
     const fire=(type,x)=>r.documentHandlers[type]({target,cancelable:true,preventDefault:()=>{},touches:type==='touchend'?[]:[point(x)],changedTouches:[point(x)]});
-    fire('touchstart',385);fire('touchmove',245);fire('touchend',245);assert.ok(r.run("sessionStorage.getItem('fieldnotes.updateResume')"));pageEvent('pagehide');pageEvent('pageshow');
+    fire('touchstart',385);fire('touchmove',245);fire('touchend',245);r.timers.at(-1)();assert.ok(r.run("sessionStorage.getItem('fieldnotes.updateResume')"));pageEvent('pagehide');pageEvent('pageshow');
     assert.equal(r.run("sessionStorage.getItem('fieldnotes.updateResume')"),null);assert.equal(r.run('gestureActive||dragging||edgeAwaitingTap'),false);assert.equal(r.get('edgeOpenHint').hidden,true);assert.equal(r.get('stage').classList.contains('engaged'),false);assert.equal(r.get('card').style.transform,'translate3d(0px,0px,0) rotate(0deg)');
     const click={target,button:0,detail:1,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopImmediatePropagation:()=>{}};r.documentHandlers.click(click);assert.equal(click.defaultPrevented,true);assert.equal(link.target,'_self');pageEvent('pagehide');pageEvent('pageshow');
     assert.equal(r.title(),original);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('window.scrollY'),260);assert.equal(r.run("sessionStorage.getItem('fieldnotes.updateResume')"),null);
@@ -396,4 +396,18 @@ test('title and feed homepage touches navigate directly after Back without needi
     const click={target,button:0,detail:1,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopImmediatePropagation:()=>{}};r.get('card').handlers.click(click);r.documentHandlers.click(click);assert.equal(r.run('window.opened.length'),before+1,'a following compatibility click cannot open twice');restore();assert.equal(r.run('navigationInProgress'),false);
   }
   assert.equal(r.run('consumed.size'),0);
+});
+
+
+test('filled edge feedback stays latched through retreat and release, and pending navigation is cancelled on leaving',async()=>{
+  const r=await reader({demo:true});await flush();r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});r.run('window.opened=[]');
+  const point=x=>({identifier:1,clientX:x,clientY:300}),target=r.get('card');
+  const fire=(type,x)=>r.documentHandlers[type]({target,cancelable:true,preventDefault:()=>{},touches:type==='touchend'?[]:[point(x)],changedTouches:[point(x)]});
+  fire('touchstart',385);fire('touchmove',245);const first=r.timers.at(-1);
+  fire('touchmove',360);fire('touchend',360);
+  assert.equal(r.get('edgeOpenHint').classList.contains('ready'),true);assert.equal(r.get('edgeOpenHint').hidden,false);assert.equal(r.get('edgeOpenHint').style.opacity,'1');assert.equal(r.run('gestureActive'),true);assert.equal(r.run('window.opened.length'),0);assert.equal(first.delay,500);
+  first();assert.equal(r.run('window.opened.length'),1);assert.equal(r.get('edgeOpenHint').hidden,true);assert.equal(r.run('gestureActive'),false);
+  r.run('finishNavigationReturn()');fire('touchstart',385);fire('touchmove',245);const cancelled=r.timers.at(-1);
+  r.run("window.dispatchEvent(new Event('pagehide'))");cancelled();assert.equal(r.run('window.opened.length'),1);assert.equal(r.get('edgeOpenHint').hidden,true);assert.equal(r.run('edgeOpenTimer'),null);
+  fire('touchstart',385);fire('touchmove',245);const escaped=r.timers.at(-1);fire('touchend',245);r.documentHandlers.keydown({key:'Escape'});escaped();assert.equal(r.run('window.opened.length'),1);assert.equal(r.run('gestureActive'),false);assert.equal(r.get('edgeOpenHint').hidden,true);
 });

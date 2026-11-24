@@ -16,7 +16,7 @@ const auth=createAuth({storage:deviceStorage,baseUrl:new URL('./',location.href)
 configureAuth(auth);
 let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:0};
 let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null;
-let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null,edgeAwaitingTap=false,navigationSaved=false,navigationInProgress=false;
+let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null,edgeAwaitingTap=false,navigationSaved=false,navigationInProgress=false,edgeOpenTimer=null;
 let appUpdating=Boolean(window.fieldnotesUpdate?.active);const articleRequests=new Set(),warmedImages=new Set();
 let offlineDownloading=false,offlineDownloadAgain=false,offlineContinuation=null,initialReconcile=true,imageTimer=null;
 let completedScope=null,completionPull=0,completionTarget=null,scopePreview=null,scopePreviewToken=0,scopePreviewTop=0,pendingScopeEnter=null,scopeEntryAnimation=null,scopePreviewHideTimer=null;
@@ -441,7 +441,7 @@ function resetDrag(){
 }
 const cardSwipe=bindSwipe(card,{
   allowLinkStart:true,onTap:link=>navigateReaderLink(link),
-  canStart:({x})=>!isRightEdge(x,window.innerWidth)&&!busy&&!scopeEntryAnimation&&stories.length>0,
+  canStart:({x})=>!edgeAwaitingTap&&!isRightEdge(x,window.innerWidth)&&!busy&&!scopeEntryAnimation&&stories.length>0,
   canPullDown:()=>atArticleTop(card.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis!=='horizontal'?dy:0),
   canPullUp:()=>atArticleEnd($('articleEnd')?.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis==='up'?dy:0),
   onStart:({y})=>{
@@ -457,20 +457,25 @@ const cardSwipe=bindSwipe(card,{
   onCancel:resetDrag,onRelease:act
 });
 function dismissEdgeOpen(){
+  if(edgeOpenTimer!==null)clearTimeout(edgeOpenTimer);edgeOpenTimer=null;
   if(edgeAwaitingTap&&status.textContent==='Opening article. If nothing opens, tap the open icon.')status.textContent='';
   edgeAwaitingTap=false;const hint=$('edgeOpenHint');hint.hidden=true;hint.tabIndex=-1;hint.setAttribute('aria-hidden','true');hint.classList.remove('ready','awaiting-tap');
 }
 function openCurrentArticle(){
+  if(edgeOpenTimer!==null||navigationInProgress)return;
   const story=stories[0],url=story&&articleUrl(story,feeds[story.story_feed_id]);
   if(!url){status.textContent='No article link is available.';return;}
   const hint=$('edgeOpenHint');hint.href=url;hint.tabIndex=0;hint.removeAttribute('aria-hidden');hint.setAttribute('aria-label','Tap to open article');hint.title='Tap to open article';hint.classList.add('ready','awaiting-tap');edgeAwaitingTap=true;
   status.textContent='Opening article. If nothing opens, tap the open icon.';
   // Following the URL in the current browsing context does not require popup
   // permission or synthetic click activation after a touch drag.
-  followReaderUrl(url);
+  // Latch the filled state before navigation, even if the thumb retreats or lifts.
+  hint.hidden=false;hint.style.opacity='1';hint.style.transform='translateY(-50%) scale(1)';
+  const timer=setTimeout(()=>{if(edgeOpenTimer!==timer)return;edgeOpenTimer=null;followReaderUrl(url);},500);
+  edgeOpenTimer=timer;
 }
 function cancelEdgeOpen(){
-  gestureActive=false;const hint=$('edgeOpenHint');
+  gestureActive=edgeOpenTimer!==null;const hint=$('edgeOpenHint');
   if(edgeAwaitingTap){hint.hidden=false;hint.style.opacity='1';hint.style.transform='translateY(-50%) scale(1)';}
   else dismissEdgeOpen();
   if(!busy){flushPreparedBody();window.dispatchEvent(new Event('fieldnotes:idle'));}
@@ -512,9 +517,9 @@ document.addEventListener('click',event=>{
   if(link&&link.target==='_self'&&(content.contains?.(link)||link===$('edgeOpenHint'))){event.preventDefault();navigateReaderLink(link);}
 });
 for(const type of ['touchstart','pointerdown'])document.addEventListener(type,event=>{
-  const hint=$('edgeOpenHint');if(edgeAwaitingTap&&event.target!==hint&&!hint.contains?.(event.target))dismissEdgeOpen();
+  const hint=$('edgeOpenHint');if(edgeOpenTimer===null&&edgeAwaitingTap&&event.target!==hint&&!hint.contains?.(event.target))dismissEdgeOpen();
 },{capture:true,passive:true});
-document.addEventListener('keydown',event=>{if(event.key==='Escape')dismissEdgeOpen();});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'){dismissEdgeOpen();edgeSwipe.reset({notify:false});cancelEdgeOpen();}});
 const edgeSwipe=bindEdgeOpen(document,{
   onTap:link=>navigateReaderLink(link),
   viewportWidth:()=>window.innerWidth,
@@ -524,7 +529,7 @@ const edgeSwipe=bindEdgeOpen(document,{
     const rect=card.getBoundingClientRect();return card.dataset.storyHash===stories[0].story_hash&&y>=Math.max(0,rect.top)&&y<window.innerHeight;
   },
   onStart:({y})=>{dismissEdgeOpen();gestureActive=true;const hint=$('edgeOpenHint');hint.style.top=(Math.max(80,Math.min(window.innerHeight-100,y-31))+31)+'px';hint.hidden=false;hint.style.opacity='0';hint.style.transform='translateY(-50%) translateX(8px) scale(.55)';highlightAction(null);},
-  onMove:distance=>{const progress=Math.min(distance/threshold,1),hint=$('edgeOpenHint');hint.style.opacity=String(progress);hint.style.transform=`translateY(-50%) translateX(${(1-progress)*8}px) scale(${.55+progress*.45})`;hint.classList.toggle('ready',progress===1);},
+  onMove:distance=>{if(edgeAwaitingTap)return;const progress=Math.min(distance/threshold,1),hint=$('edgeOpenHint');hint.style.opacity=String(progress);hint.style.transform=`translateY(-50%) translateX(${(1-progress)*8}px) scale(${.55+progress*.45})`;hint.classList.toggle('ready',progress===1);},
   onCancel:cancelEdgeOpen,onOpen:openCurrentArticle
 });
 function resetCompletion(notify=true){
