@@ -34,15 +34,15 @@ const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
 async function reader({demo=false,share,updating=false,offlineBackend,online=true}={}){
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
   get('undoToast').hidden=true;get('stage').layers=Array.from({length:3},()=>new Element());
-  const requests=[],timers=[],documentHandlers={};let retry;
+  const requests=[],timers=[],documentHandlers={};let retry,tidyOptions;
   const api=(path,body,options={})=>new Promise((resolve,reject)=>{requests.push({path,resolve,reject,signal:options.signal});options.signal?.addEventListener('abort',()=>reject(Object.assign(Error('Cancelled for update'),{name:'AbortError'})),{once:true});});
   const page=new EventTarget();Object.assign(page,{innerHeight:800,innerWidth:390,scrollY:0,scrollTo:(x,y)=>{page.scrollY=y;}});
   if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
   const storage={getItem:()=>null,setItem:()=>{},removeItem:()=>{}};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,...offlineModule,createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/'},localStorage:storage,sessionStorage:storage,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:fn=>timers.push(fn),clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,...offlineModule,bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/'},localStorage:storage,sessionStorage:storage,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:fn=>timers.push(fn),clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
   const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
   vm.runInContext('"use strict";\n'+source,context);
-  return {get,requests,timers,documentHandlers,update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent||(!get('feedRead').hidden?get('feedReadTitle').textContent:undefined)};
+  return {get,requests,timers,documentHandlers,get tidyOptions(){return tidyOptions;},update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent||(!get('feedRead').hidden?get('feedReadTitle').textContent:undefined)};
 }
 
 test('empty-feed copy distinguishes refresh, failure, stale positive counts, and confirmed completion',()=>{
@@ -327,4 +327,21 @@ test('article titles link to their story and feed titles link only to available 
   assert.equal(title.children[0].tagName,'a');assert.equal(title.children[0].href,'https://publisher.example.test/story');assert.equal(title.textContent,'Read this');
   const feed=meta.children.find(node=>node.className==='feed-homepage');assert.equal(feed.href,'https://publisher.example.test/');assert.equal(feed.textContent,'The Everyday');assert.equal(feed.rel,'noopener noreferrer');assert.equal(feed.target,'_blank');
   assert.equal(meta.children.some(node=>node.className==='open-original'),false);
+});
+
+test('return tidying includes only stories behind the front card and is disabled for a one-story folder',async()=>{
+  const r=await reader({demo:true});await flush();r.run("matchMedia=()=>({matches:false});document.getElementById('aboutPopover').hidden=true;scatterDeck=(container,options)=>{window.scattered=options.stories;return {cancel:()=>{}};}");
+  assert.equal(r.tidyOptions.canPlay(),true);r.tidyOptions.createEffect({awayMs:3600001});assert.equal(r.run('window.scattered.length'),2);assert.equal(r.run('window.scattered.some(story=>story.story_hash===stories[0].story_hash)'),false);
+  r.run("selected='folder:'+JSON.stringify(['Design']);scopeFeeds=['2'];loadSamples()");assert.equal(r.run('stories.length'),1);assert.equal(r.tidyOptions.canPlay(),false);
+});
+test('edge opening works over linked text and below short cards, with its bubble at the touch height',async()=>{
+  const r=await reader({demo:true});await flush();r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});r.run('window.opened=[];window.open=(...args)=>window.opened.push(args)');
+  const link={},target={closest:selector=>selector==='a'?link:null},point=(x,y)=>({identifier:1,clientX:x,clientY:y});
+  const fire=(type,x,y)=>{let prevented=false;const event={target,cancelable:true,preventDefault:()=>prevented=true,touches:type==='touchend'?[]:[point(x,y)],changedTouches:[point(x,y)]};r.documentHandlers[type](event);return prevented;};
+  for(const y of [240,620]){
+    fire('touchstart',385,y);assert.equal(r.get('edgeOpenHint').style.top,(Math.max(80,Math.min(700,y-31))+31)+'px');assert.equal(fire('touchmove',245,y),true);fire('touchend',245,y);
+    let stopped=false,prevented=false;r.documentHandlers.click({target,preventDefault:()=>prevented=true,stopImmediatePropagation:()=>stopped=true});assert.equal(prevented,true);assert.equal(stopped,true);
+  }
+  assert.equal(r.run('window.opened.length'),2);assert.equal(r.run('consumed.size'),0);
+  fire('touchstart',385,240);fire('touchend',385,240);let prevented=false;r.documentHandlers.click({target,preventDefault:()=>prevented=true,stopImmediatePropagation:()=>{}});assert.equal(prevented,false,'a fresh stationary link tap remains native');assert.equal(r.run('window.opened.length'),2);
 });

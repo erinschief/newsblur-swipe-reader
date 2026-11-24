@@ -468,9 +468,9 @@ bindEdgeOpen(document,{
   viewportWidth:()=>window.innerWidth,
   canStart:({y})=>{
     if(busy||gestureActive||scopeEntryAnimation||!stories.length||stage.hidden||$('settings').open||$('login').open||$('aboutPopover').hidden===false)return false;
-    const rect=card.getBoundingClientRect();return card.dataset.storyHash===stories[0].story_hash&&y>=Math.max(0,rect.top)&&y<=Math.min(window.innerHeight,rect.bottom);
+    const rect=card.getBoundingClientRect();return card.dataset.storyHash===stories[0].story_hash&&y>=Math.max(0,rect.top)&&y<window.innerHeight;
   },
-  onStart:()=>{gestureActive=true;const hint=$('edgeOpenHint');hint.hidden=false;hint.style.opacity='0';hint.style.transform='translateY(-50%) translateX(8px) scale(.55)';highlightAction(null);},
+  onStart:({y})=>{gestureActive=true;const hint=$('edgeOpenHint');hint.style.top=(Math.max(80,Math.min(window.innerHeight-100,y-31))+31)+'px';hint.hidden=false;hint.style.opacity='0';hint.style.transform='translateY(-50%) translateX(8px) scale(.55)';highlightAction(null);},
   onMove:distance=>{const progress=Math.min(distance/threshold,1),hint=$('edgeOpenHint');hint.style.opacity=String(progress);hint.style.transform=`translateY(-50%) translateX(${(1-progress)*8}px) scale(${.55+progress*.45})`;hint.classList.toggle('ready',progress===1);},
   onCancel:cancelEdgeOpen,onOpen:openCurrentArticle
 });
@@ -563,9 +563,9 @@ if(auth.hasSession()){
 // iOS suspends PWAs. Refresh when active again; no promise of OS background jobs.
 let returnTurn=0;
 returnTidy=bindReturnTidy({page:window,document,
-  canPlay:()=>!scopeEntryAnimation&&stories.length>0&&card.dataset.storyHash===stories[0]?.story_hash&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&$('aboutPopover').hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&(window.visualViewport?.scale||1)===1,
+  canPlay:()=>!scopeEntryAnimation&&stories.length>1&&card.dataset.storyHash===stories[0]?.story_hash&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&$('aboutPopover').hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&(window.visualViewport?.scale||1)===1,
   everyReturn:()=>settings.tidyEveryReturn(),
-  createEffect:({awayMs})=>scatterDeck(document.body,{stage,feeds,stories:stories.slice(0,8),width:window.visualViewport?.width||window.innerWidth,height:window.visualViewport?.height||window.innerHeight,turn:++returnTurn,awayMs,target:()=>card.getBoundingClientRect()}),
+  createEffect:({awayMs})=>scatterDeck(document.body,{stage,feeds,stories:stories.filter(story=>story.story_hash!==card.dataset.storyHash).slice(0,8),width:window.visualViewport?.width||window.innerWidth,height:window.visualViewport?.height||window.innerHeight,turn:++returnTurn,awayMs,target:()=>card.getBoundingClientRect()}),
   onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle'))
 });
 function refreshPublicationLabels(){for(const time of document.querySelectorAll?.('.meta time[datetime]')||[])time.textContent=publicationLabel({story_date:time.dateTime});}

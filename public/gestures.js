@@ -25,16 +25,17 @@ function insideSelection(ranges,x,y){
 
 // Touch Events let Safari keep native vertical scrolling while we prevent its
 // default handling only after a horizontal intent is clear. Mouse/pen use capture.
-export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,canPullUp=()=>false,onPull=()=>{},canPullDown=()=>false,onPullDown=()=>{}}){
-  let active=null;const document=surface.ownerDocument||surface;
-  const ignored=target=>target?.closest?.('a,button,input,select,textarea');
+export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,canPullUp=()=>false,onPull=()=>{},canPullDown=()=>false,onPullDown=()=>{},allowLinkStart=false}){
+  let active=null,blockedClick=null;const document=surface.ownerDocument||surface;
+  const ignored=target=>target?.closest?.('button,input,select,textarea')||(!allowLinkStart&&target?.closest?.('a'));
   function begin(id,x,y,target,kind){
+    blockedClick=null;
     // Read the fixed home-bar guard once at gesture start, never while tracking.
     const safeArea=document.getElementById?.('gestureSafeArea')?.getBoundingClientRect();
     if(safeArea&&safeArea.bottom>safeArea.top&&y>=safeArea.top&&y<=safeArea.bottom)return;
     if(!canStart({x,y,target})||ignored(target))return;
     const selection=selectedRanges(document);if(insideSelection(selection,x,y))return;
-    active={id,x,y,axis:null,kind,pullAllowed:false,downAllowed:false,verticalMode:null,selection};onStart({x,y});active.pullAllowed=canPullUp();active.downAllowed=canPullDown();
+    active={id,x,y,axis:null,kind,pullAllowed:false,downAllowed:false,verticalMode:null,selection,link:target?.closest?.('a')};onStart({x,y});active.pullAllowed=canPullUp();active.downAllowed=canPullDown();
   }
   function move(id,x,y,event){
     if(!active||active.id!==id)return;
@@ -53,6 +54,7 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
       return;
     }
     if(active.axis!=='horizontal')return;
+    if(allowLinkStart&&active.link)blockedClick={link:active.link,until:Date.now()+1000};
     if(event.cancelable)event.preventDefault();
     onMove(dx);
   }
@@ -72,6 +74,10 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     // Run synchronously inside the release handler to retain Web Share activation.
     if(action)onRelease(action,pull||down?0:dx,pull||down?{axis:pull?'up':'down',dy}:undefined);else onCancel();
   }
+  if(allowLinkStart)surface.addEventListener('click',event=>{
+    const block=blockedClick;blockedClick=null;
+    if(block&&event.detail!==0&&Date.now()<=block.until&&event.target?.closest?.('a')===block.link){event.preventDefault();event.stopImmediatePropagation();}
+  },true);
   surface.addEventListener('touchstart',event=>{
     if(event.touches.length!==1){cancel();return;}
     const t=event.changedTouches[0];begin(t.identifier,t.clientX,t.clientY,event.target,'touch');
@@ -115,7 +121,7 @@ export function isRightEdge(x,width){return Number.isFinite(width)&&width>0&&x>=
 // Reserve edge-origin swipes for opening, keeping ordinary article swipes separate.
 export function bindEdgeOpen(surface,{canStart,viewportWidth,onStart,onMove,onCancel,onOpen}){
   bindSwipe(surface,{
-    canStart:point=>isRightEdge(point.x,viewportWidth())&&canStart(point),onStart,
+    canStart:point=>isRightEdge(point.x,viewportWidth())&&canStart(point),onStart,allowLinkStart:true,
     onMove:dx=>onMove(Math.max(0,-dx)),onCancel,
     onRelease:(action,dx)=>{try{if(action==='share'&&dx<=-threshold)onOpen();}finally{onCancel();}}
   });

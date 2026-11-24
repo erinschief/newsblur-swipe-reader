@@ -379,3 +379,9 @@ Right-edge opening now uses a 62 px circular external-link icon, matching the ot
 A stationary tap outside an existing text highlight now explicitly clears the selection on release. This handles Safari retaining highlights when the reader's gesture recognizer resets after a tap. The observer is passive and never prevents native events: starting inside a highlight or its handles, dragging, scrolling, creating or changing a highlight, opening a context menu, selected-text dragging, and interrupted gestures keep their normal behavior. An outside swipe may still act on the card; moving out and back is not treated as a tap. The protected home-bar strip and editable fields are excluded.
 
 On iPhone, highlight a word and tap blank article padding or unselected text outside the handle buffer: the highlight should clear without moving or marking the story. Repeat near a handle, after dragging a handle, after scrolling, and after an interrupted touch. Verify normal outside-selection swipes and article/feed title links still work.
+
+## v42: upcoming-only return cards and consistent edge opening
+
+Return tidying excludes the currently displayed article and uses up to eight other articles from the current queue. A one-item folder does not play the effect, including with the Debug override. The real front card remains in place.
+
+Right-edge opening may now start over linked article content and in the reading area below a short card. Ordinary link taps, native vertical scrolling, text-selection protection, and the home-bar guard remain intact; a horizontal edge drag suppresses its synthetic link click to avoid opening both destinations. The circular indicator anchors at the starting thumb height using the same clamping as the other horizontal swipe indicators. Opening still happens only on release and leaves the story unread.
