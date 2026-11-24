@@ -1,5 +1,5 @@
 export function preferences(value={}){
-  return {theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable'};
+  return {palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable'};
 }
 export function debugPreferences(value={}){return {tidyEveryReturn:value?.tidyEveryReturn===true};}
 export function initSettings({storage,onRetry}){
@@ -17,13 +17,16 @@ export function initSettings({storage,onRetry}){
   function apply(){
     const theme=prefs.theme==='system'?(dark.matches?'dark':'light'):prefs.theme;
     document.documentElement.dataset.theme=theme;
+    document.documentElement.dataset.palette=prefs.palette;
+    const chrome=prefs.palette==='lire'?(theme==='dark'?'#1f1f1f':'#f6f4f4'):(theme==='dark'?'#18221e':'#f6f3eb');
+    document.querySelector?.('meta[name="theme-color"]')?.setAttribute('content',chrome);
     document.documentElement.style.setProperty('--reading-font',prefs.font==='serif'?'Georgia, serif':'system-ui, sans-serif');
     document.documentElement.style.setProperty('--reading-size',prefs.size+'px');
     document.documentElement.style.setProperty('--reading-leading',prefs.spacing==='compact'?'1.5':'1.75');
-    $('themeSummary').textContent=prefs.theme==='system'?'System · '+theme:theme[0].toUpperCase()+theme.slice(1);
-    for(const key of ['theme','font','size','spacing'])$('pref-'+key).value=String(prefs[key]);
+    $('themeSummary').textContent=(prefs.palette==='lire'?'lire':'Green')+' · '+(prefs.theme==='system'?'System · ':'')+(theme==='dark'?'Dark':'Light');
+    for(const key of ['palette','theme','font','size','spacing'])$('pref-'+key).value=String(prefs[key]);
   }
-  for(const key of ['theme','font','size','spacing'])$('pref-'+key).onchange=event=>{
+  for(const key of ['palette','theme','font','size','spacing'])$('pref-'+key).onchange=event=>{
     prefs=preferences({...prefs,[key]:event.target.value});apply();
     try{storage.setItem('fieldnotes.preferences',JSON.stringify(prefs));}catch{$('preferenceStatus').textContent='Changes apply now, but this browser could not save them.';}
   };

@@ -323,3 +323,7 @@ The fixed home-bar touch shield is transparent, so cards and the rest of the int
 ## v31: estimated reading time
 
 Article cards show a quiet `~N min read` estimate in the upper-right corner above the title. It uses the sanitized article body at approximately 225 words per minute, rounded up with a one-minute minimum; textless bodies omit the label. The estimate updates when extracted full text arrives and is included on preloaded cards, folder previews, and restored cards. No extra network request or account data is required.
+
+## v32: Green and lire palettes
+
+Settings → Appearance now separates Theme (Green or lire) from Light / Dark / Follow system. Green remains the default and existing appearance-mode choices carry over. lire uses softly tinted white paper with charcoal text in light mode and neutral charcoal surfaces with pale gray text in dark mode, following the supplied references. Cards, backing papers, pickers, settings, popovers, undo toast, focus rings, and swipe-action glows all use the selected palette; update and connection dots retain their status colors. Safari's theme-color follows the selected palette and mode. Theme preferences are saved only on this device.
