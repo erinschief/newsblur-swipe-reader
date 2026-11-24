@@ -1,21 +1,13 @@
-name: Publish iPhone web app
+name: Validate iPhone web app
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 permissions:
-  actions: read
   contents: read
-  pages: write
-  id-token: write
-concurrency:
-  group: pages
-  cancel-in-progress: false
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -23,54 +15,5 @@ jobs:
         with:
           node-version: '24'
       - run: npm test
-      - uses: actions/configure-pages@v6
-      - name: Package the reader with a stable installation path
-        run: |
-          mkdir -p "$RUNNER_TEMP/fieldnotes-pages/public"
-          cp index.html "$RUNNER_TEMP/fieldnotes-pages/"
-          cp public/* "$RUNNER_TEMP/fieldnotes-pages/public/"
-      - uses: actions/upload-pages-artifact@v5
-        id: upload
-        with:
-          path: ${{ runner.temp }}/fieldnotes-pages
-      # Use the upload's exact ID: the deploy action's artifact discovery can
-      # return an empty list even when the upload and REST lookup both succeed.
-      - name: Deploy
-        id: deployment
-        uses: actions/github-script@v8
-        timeout-minutes: 7
-        env:
-          PAGES_ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
-        with:
-          script: |
-            const artifactId = process.env.PAGES_ARTIFACT_ID;
-            if (!/^\d+$/.test(artifactId || '')) throw new Error('Missing uploaded Pages artifact ID');
-            const repo = context.repo;
-            const idToken = await core.getIDToken();
-            core.setSecret(idToken);
-            let deployment;
-            try {
-              ({data: deployment} = await github.request('POST /repos/{owner}/{repo}/pages/deployments', {
-                ...repo, artifact_id: Number(artifactId), pages_build_version: context.sha, oidc_token: idToken
-              }));
-            } catch (error) {
-              // Keep authorization data out of error request dumps.
-              throw new Error(`Pages deployment creation failed (HTTP ${error.status || 'unknown'}): ${error.response?.data?.message || 'No server message'}`);
-            }
-            core.setOutput('page_url', deployment.page_url);
-            const deploymentId = deployment.id || deployment.status_url?.split('/').pop() || context.sha;
-            const failed = new Set(['deployment_failed', 'deployment_content_failed', 'deployment_cancelled', 'deployment_lost']);
-            for (let attempt = 0; attempt < 60; attempt++) {
-              await new Promise(resolve => setTimeout(resolve, 5000));
-              const {data} = await github.request('GET /repos/{owner}/{repo}/pages/deployments/{deploymentId}', {
-                ...repo, deploymentId
-              });
-              core.info(`Pages deployment: ${data.status}`);
-              if (data.status === 'succeed') {
-                core.setOutput('status', 'succeed');
-                return;
-              }
-              if (failed.has(data.status)) throw new Error(`Pages deployment failed: ${data.status}`);
-            }
-            await github.request('POST /repos/{owner}/{repo}/pages/deployments/{deploymentId}/cancel', {...repo, deploymentId});
-            throw new Error('Pages deployment timed out after five minutes');
+# GitHub Pages already publishes from main through its built-in
+# "pages build and deployment" workflow. Keep a single publishing path.
