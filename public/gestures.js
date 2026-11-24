@@ -64,7 +64,8 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     onMove(dx);
   }
   function capturePointer(){if(active?.kind!=='pointer'||active.captured)return;active.captured=true;try{surface.setPointerCapture(active.id);}catch{/* Document-level tracking does not require capture. */}}
-  function cancel(){if(!active)return;active=null;onCancel();}
+  function clearActive(){const previous=active;active=null;if(previous?.captured)try{surface.releasePointerCapture?.(previous.id);}catch{/* Capture may already be released by the browser. */}return previous;}
+  function cancel(){if(!active)return;clearActive();onCancel();}
   function cancelForSelection(){if(active&&changedSelection(active.selection,selectedRanges(document))){cancel();return true;}return false;}
   document.addEventListener?.('selectionchange',cancelForSelection);
   surface.addEventListener('contextmenu',cancel);
@@ -79,7 +80,7 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     const pull=active.verticalMode==='up'&&active.pullAllowed&&canPullUp();
     const down=active.verticalMode==='down'&&active.downAllowed&&canPullDown();
     const action=pull?(dy<=-threshold?'read':null):down?(dy>=threshold?'defer':null):releaseAction(dx,active.axis);
-    active=null;
+    clearActive();
     // Run synchronously inside the release handler to retain Web Share activation.
     if(action)onRelease(action,pull||down?0:dx,pull||down?{axis:pull?'up':'down',dy}:undefined);else onCancel();
   }
@@ -126,12 +127,13 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     // That is not a loss of this surface's active pointer.
     if(event.target===surface&&active?.kind==='pointer'&&active.id===event.pointerId)cancel();
   });
+  return {reset({notify=true}={}){blockedClick=null;const previous=clearActive();if(previous&&notify)onCancel();}};
 }
 
 export function isRightEdge(x,width){return Number.isFinite(width)&&width>0&&x>=width-24&&x<=width;}
 // Reserve edge-origin swipes for opening, keeping ordinary article swipes separate.
 export function bindEdgeOpen(surface,{canStart,viewportWidth,onStart,onMove,onCancel,onOpen}){
-  bindSwipe(surface,{
+  return bindSwipe(surface,{
     canStart:point=>isRightEdge(point.x,viewportWidth())&&canStart(point),onStart,allowLinkStart:true,
     onMove:dx=>onMove(Math.max(0,-dx)),onCancel,
     onRelease:(action,dx)=>{try{if(action==='share'&&dx<=-threshold)onOpen();}finally{onCancel();}}
@@ -180,4 +182,5 @@ export function bindSelectionDismissal(document){
   document.addEventListener('pointermove',event=>{if(pending?.kind==='pointer')move(event.pointerId,event.clientX,event.clientY);},observe);
   document.addEventListener('pointerup',event=>{if(pending?.kind==='pointer')finish(event.pointerId,event.clientX,event.clientY);},observe);
   for(const type of ['touchcancel','pointercancel','contextmenu','dragstart'])document.addEventListener(type,()=>{pending=null;},observe);
+  return {reset(){pending=null;}};
 }

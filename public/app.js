@@ -16,7 +16,7 @@ const auth=createAuth({storage:deviceStorage,baseUrl:new URL('./',location.href)
 configureAuth(auth);
 let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:0};
 let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null;
-let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null,edgeAwaitingTap=false;
+let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null,edgeAwaitingTap=false,navigationSaved=false;
 let appUpdating=Boolean(window.fieldnotesUpdate?.active);const articleRequests=new Set(),warmedImages=new Set();
 let offlineDownloading=false,offlineDownloadAgain=false,offlineContinuation=null,initialReconcile=true,imageTimer=null;
 let completedScope=null,completionPull=0,completionTarget=null,scopePreview=null,scopePreviewToken=0,scopePreviewTop=0,pendingScopeEnter=null,scopeEntryAnimation=null,scopePreviewHideTimer=null;
@@ -75,7 +75,7 @@ function updateConnection(){settings.connection({connected:auth.hasSession(),iss
 function noteIssue(error){issue=error.message||'NewsBlur is unavailable. Please retry.';updateConnection();}
 const sample=[['The quiet pleasure of taking the long way home','Maya Chen','The Everyday','Life'],['What a city can learn from its trees','Oliver Reed','Common Ground','Design'],['A small observatory, a very big sky','Nora Ellis','The Everyday','Life']].map(([title,author,publisher,folder],i)=>({story_hash:'sample:'+i,story_feed_id:String(i%2+1),story_title:title,story_authors:author,publisher,folder,story_date:'2026-11-20T09:00:00Z',story_permalink:'https://example.com/?story='+i,story_content:`<p>There is a different kind of attention that comes with slowing down. On an ordinary morning, the familiar can become something worth looking at again.</p><h2>Room to notice</h2>${Array.from({length:7},(_,j)=>`<p>${['A walk without a destination makes space for small discoveries: light moving across a wall, the rhythm of a neighborhood, a garden just beyond the pavement.','The best ideas often begin with a simple question. What would change if we made a little more room for curiosity in the everyday?','These quiet observations add up. Over time, they become a way of understanding the places we share and the people who make them feel like home.'][j%3]}</p>`).join('')}`}));
 // Rebuild remote HTML using a small allowlist; never attach remote nodes or attributes.
-function clean(html,base=stories[0]?.story_permalink||location.href){const doc=new DOMParser().parseFromString(html||'','text/html');const out=document.createDocumentFragment();const allowed=new Set(['P','BR','H2','H3','H4','BLOCKQUOTE','UL','OL','LI','STRONG','B','EM','I','A','IMG','FIGURE','FIGCAPTION','PRE','CODE','HR']);function copy(n,parent){if(n.nodeType===3){parent.append(document.createTextNode(n.textContent));return;}if(n.nodeType!==1||['SCRIPT','STYLE','IFRAME','OBJECT','FORM','SVG','MATH'].includes(n.tagName))return;let el=parent;if(allowed.has(n.tagName)){el=document.createElement(n.tagName);if(n.tagName==='A'||n.tagName==='IMG'){try{const u=new URL(n.getAttribute(n.tagName==='A'?'href':'src'),base);if(u.protocol==='https:'||u.protocol==='http:'){if(n.tagName==='A'){el.href=u.href;el.target='_blank';el.rel='noopener noreferrer';}else{el.src=u.href;el.loading='lazy';el.alt=n.getAttribute('alt')||'';}}}catch{}}parent.append(el);}for(const child of n.childNodes)copy(child,el);}for(const node of doc.body.childNodes)copy(node,out);return out;}
+function clean(html,base=stories[0]?.story_permalink||location.href){const doc=new DOMParser().parseFromString(html||'','text/html');const out=document.createDocumentFragment();const allowed=new Set(['P','BR','H2','H3','H4','BLOCKQUOTE','UL','OL','LI','STRONG','B','EM','I','A','IMG','FIGURE','FIGCAPTION','PRE','CODE','HR']);function copy(n,parent){if(n.nodeType===3){parent.append(document.createTextNode(n.textContent));return;}if(n.nodeType!==1||['SCRIPT','STYLE','IFRAME','OBJECT','FORM','SVG','MATH'].includes(n.tagName))return;let el=parent;if(allowed.has(n.tagName)){el=document.createElement(n.tagName);if(n.tagName==='A'||n.tagName==='IMG'){try{const u=new URL(n.getAttribute(n.tagName==='A'?'href':'src'),base);if(u.protocol==='https:'||u.protocol==='http:'){if(n.tagName==='A'){el.href=u.href;el.target='_self';el.rel='noopener noreferrer';}else{el.src=u.href;el.loading='lazy';el.alt=n.getAttribute('alt')||'';}}}catch{}}parent.append(el);}for(const child of n.childNodes)copy(child,el);}for(const node of doc.body.childNodes)copy(node,out);return out;}
 function options(){
   const buckets=unreadBuckets(feeds);$('filterSummary').textContent=`Training filters: ${buckets.visible} visible (${buckets.focused} focused + ${buckets.neutral} neutral); ${buckets.hidden} training-hidden and ${buckets.muted} unread from ${buckets.mutedFeeds} muted sites excluded.`;
   menu=libraryOptions(rawFolders,feeds);
@@ -196,14 +196,14 @@ function updateReadingTime(body){
 function fillStory(target,s){
   const feed=feeds[s.story_feed_id]||{},linkUrl=articleUrl(s,feed);
   const h=document.createElement('h1');h.className='article-title';
-  if(linkUrl){const link=document.createElement('a');link.href=linkUrl;link.target='_blank';link.rel='noopener noreferrer';link.textContent=s.story_title;h.append(link);}else h.textContent=s.story_title;
+  if(linkUrl){const link=document.createElement('a');link.href=linkUrl;link.target='_self';link.rel='noopener noreferrer';link.textContent=s.story_title;h.append(link);}else h.textContent=s.story_title;
   target.append(h);
   const reading=document.createElement('span');reading.className='reading-time';
   const m=document.createElement('div'),author=articleAuthor(s,feed);m.className='meta';
   const title=feed.feed_title||s.publisher||'NewsBlur',homepage=feedHomepage(feed);
   if(homepage){
     if(author)m.append(document.createTextNode(author+' · '));
-    const link=document.createElement('a');link.className='feed-homepage';link.href=homepage;link.target='_blank';link.rel='noopener noreferrer';link.textContent=title;m.append(link);
+    const link=document.createElement('a');link.className='feed-homepage';link.href=homepage;link.target='_self';link.rel='noopener noreferrer';link.textContent=title;m.append(link);
   }else m.append(document.createTextNode([author,title].filter(Boolean).join(' · ')));
   const published=publicationDate(s);
   if(published){const time=document.createElement('time');time.dateTime=published.toISOString();time.textContent=publicationLabel(s);m.append(time);}
@@ -439,7 +439,7 @@ function resetDrag(){
   if(card.dataset.storyHash&&card.dataset.storyHash!==(stories[0]?.story_hash||'')){window.scrollTo(0,0);render();}
   if(!busy){flushPreparedBody();window.dispatchEvent(new Event('fieldnotes:idle'));}
 }
-bindSwipe(card,{
+const cardSwipe=bindSwipe(card,{
   allowLinkStart:true,
   canStart:({x})=>!isRightEdge(x,window.innerWidth)&&!busy&&!scopeEntryAnimation&&stories.length>0,
   canPullDown:()=>atArticleTop(card.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis!=='horizontal'?dy:0),
@@ -467,7 +467,7 @@ function openCurrentArticle(){
   status.textContent='Opening article. If nothing opens, tap the open icon.';
   // Following the URL in the current browsing context does not require popup
   // permission or synthetic click activation after a touch drag.
-  saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:story.story_hash,scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:!demo,deckTurn,consumedDemo:demo?[...consumed]:[]});
+  saveReaderNavigation();
   try{location.assign(url);}catch{status.textContent='Tap the open icon or article title to open it.';}
 }
 function cancelEdgeOpen(){
@@ -476,14 +476,35 @@ function cancelEdgeOpen(){
   else dismissEdgeOpen();
   if(!busy){flushPreparedBody();window.dispatchEvent(new Event('fieldnotes:idle'));}
 }
-window.addEventListener('pagehide',dismissEdgeOpen);
-window.addEventListener('blur',dismissEdgeOpen);
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')dismissEdgeOpen();});
+function saveReaderNavigation(){
+  const story=stories[0];if(!story)return;
+  navigationSaved=saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:story.story_hash,scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:!demo,deckTurn,consumedDemo:demo?[...consumed]:[]});
+}
+function resetTransientInteractions({leaving=false}={}){
+  cardSwipe.reset({notify:false});edgeSwipe.reset({notify:false});completionSwipe.reset({notify:false});selectionDismissal.reset();
+  if(frame){cancelAnimationFrame(frame);frame=0;}
+  if(leaving)returnTidy?.cancel({notify:false});
+  scopeEntryAnimation?.cancel();scopeEntryAnimation=null;pendingScopeEnter=null;
+  resetCompletion(false);dismissEdgeOpen();dragging=gestureActive=false;dx=dy=pullDistance=0;dragAxis='horizontal';
+  card.classList.remove('dragging','held');card.style.transition='none';paint();
+}
+// Register before return-tidy's listeners so restored gesture state is clean
+// before a genuine long-away decorative effect is allowed to begin.
+window.addEventListener('pagehide',()=>resetTransientInteractions({leaving:true}));
+window.addEventListener('blur',()=>resetTransientInteractions({leaving:true}));
+function finishNavigationReturn(){if(navigationSaved){takeUpdateResume(updateStorage);navigationSaved=false;}}
+window.addEventListener('pageshow',event=>{resetTransientInteractions();if(event.persisted)finishNavigationReturn();});
+document.addEventListener('visibilitychange',()=>{const leaving=document.visibilityState==='hidden';resetTransientInteractions({leaving});if(!leaving)finishNavigationReturn();});
+document.addEventListener('click',event=>{
+  if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+  const link=event.target?.closest?.('a');
+  if(link&&link.target==='_self'&&content.contains?.(link)){saveReaderNavigation();resetTransientInteractions({leaving:true});}
+});
 for(const type of ['touchstart','pointerdown'])document.addEventListener(type,event=>{
   const hint=$('edgeOpenHint');if(edgeAwaitingTap&&event.target!==hint&&!hint.contains?.(event.target))dismissEdgeOpen();
 },{capture:true,passive:true});
 document.addEventListener('keydown',event=>{if(event.key==='Escape')dismissEdgeOpen();});
-bindEdgeOpen(document,{
+const edgeSwipe=bindEdgeOpen(document,{
   viewportWidth:()=>window.innerWidth,
   canStart:({y,target})=>{
     const hint=$('edgeOpenHint');if(edgeAwaitingTap&&(target===hint||hint.contains?.(target)))return false;
@@ -512,7 +533,7 @@ function moveToNextFeed(expected=null){
   pendingScopeEnter={scope:target.value,stories:ready?scopePreview.stories:[],hash:ready?scopePreview.stories[0]?.story_hash:null,nodes:ready?Array.from($('scopePreviewContent').childNodes||$('scopePreviewContent').children):[],offset:completionPull>0?Math.max(0,scopePreviewTop-(scopePreview?.top||0)):window.innerHeight};
   resetCompletion(false);picker.value=target.value;picker.onchange();window.dispatchEvent(new Event('fieldnotes:idle'));
 }
-bindSwipe($('feedRead'),{
+const completionSwipe=bindSwipe($('feedRead'),{
   canStart:()=>!busy&&!scopeEntryAnimation&&scopeRead()&&Boolean(nextUnreadScope(rawFolders,feeds,selected)),
   canPullUp:()=>scopeRead()&&Boolean(nextUnreadScope(rawFolders,feeds,selected)),
   onStart:()=>{completionTarget=nextUnreadScope(rawFolders,feeds,selected)?.value;gestureActive=true;if(scopePreviewHideTimer!==null)clearTimeout(scopePreviewHideTimer);scopePreviewHideTimer=null;$('scopePreviewDeck').style.transition='none';locateScopePreview();$('feedReadContent').style.transition='none';},
@@ -600,4 +621,4 @@ setInterval(()=>{if(document.visibilityState==='hidden')return;refreshPublicatio
 if('ResizeObserver'in window)new ResizeObserver(()=>applyDeck()).observe(card);
 window.addEventListener('resize',applyDeck);
 
-bindSelectionDismissal(document);
+const selectionDismissal=bindSelectionDismissal(document);

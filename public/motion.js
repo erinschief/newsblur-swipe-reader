@@ -97,7 +97,7 @@ export function bindReturnTidy({page,document,canPlay,createEffect,onIdle=()=>{}
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leave();else enter();});
   page.addEventListener('pagehide',leave);page.addEventListener('pageshow',event=>{if(event.persisted)enter();});
   for(const type of ['pointerdown','touchstart','wheel','keydown'])page.addEventListener(type,()=>cancel(),{capture:true,passive:true});
-  return {cancel:()=>cancel(),get active(){return Boolean(effect);}};
+  return {cancel:({notify=true}={})=>cancel(notify),get active(){return Boolean(effect);}};
 }
 
 // The new folder continues upward from the preview's release position.

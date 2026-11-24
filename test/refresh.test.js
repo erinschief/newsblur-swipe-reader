@@ -19,6 +19,7 @@ class Element{
   append(...children){this.children.push(...children);}
   replaceChildren(...children){this.text='';this.children=children;}
   add(child){this.append(child);}
+  contains(node){return this===node||this.children.some(child=>child===node||child.contains?.(node));}
   get selectedOptions(){return [];}
   setAttribute(name,value){this.attributes[name]=value;}
   addEventListener(name,handler){(this.handlers ||= {})[name]=handler;}
@@ -326,7 +327,7 @@ test('article titles link to their story and feed titles link only to available 
   r.run("feeds['1'].feed_link='https://publisher.example.test/';fillStory(document.getElementById('linkFixture'),{story_title:'Read this',story_feed_id:'1',story_authors:'Writer',story_permalink:'https://publisher.example.test/story',story_content:'Body'})");
   const title=r.get('linkFixture').children[0],meta=r.get('linkFixture').children.find(node=>node.className==='meta');
   assert.equal(title.children[0].tagName,'a');assert.equal(title.children[0].href,'https://publisher.example.test/story');assert.equal(title.textContent,'Read this');
-  const feed=meta.children.find(node=>node.className==='feed-homepage');assert.equal(feed.href,'https://publisher.example.test/');assert.equal(feed.textContent,'The Everyday');assert.equal(feed.rel,'noopener noreferrer');assert.equal(feed.target,'_blank');
+  const feed=meta.children.find(node=>node.className==='feed-homepage');assert.equal(feed.href,'https://publisher.example.test/');assert.equal(feed.textContent,'The Everyday');assert.equal(feed.rel,'noopener noreferrer');assert.equal(feed.target,'_self');
   assert.equal(meta.children.some(node=>node.className==='open-original'),false);
 });
 
@@ -365,4 +366,26 @@ test('edge release follows the URL directly without window.open or synthetic tit
   const point={identifier:1,clientX:385,clientY:300},hint=r.get('edgeOpenHint');r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});
   r.documentHandlers.touchstart({target:hint,touches:[point],changedTouches:[point]});assert.equal(r.run('gestureActive'),false);r.documentHandlers.touchend({target:hint,touches:[],changedTouches:[point]});assert.equal(hint.hidden,false,'direct fallback taps are not recaptured as edge swipes');
   r.run("window.dispatchEvent(new Event('blur'))");assert.equal(r.get('edgeOpenHint').hidden,true);assert.equal(r.run('edgeAwaitingTap'),false);
+});
+
+test('edge open, Back, title open, Back clears transient state and preserves the current story',async()=>{
+  const r=await reader({demo:true});await flush();const original=r.title();r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});r.run('window.opened=[];window.scrollY=260');
+  const pageEvent=name=>r.run(`(()=>{const event=new Event('${name}');event.persisted=true;window.dispatchEvent(event);})()`);
+  const point=x=>({identifier:1,clientX:x,clientY:300});
+  for(let round=0;round<2;round++){
+    const link=r.get('cardContent').children[0].children[0],target={closest:selector=>selector==='a'?link:null};
+    const fire=(type,x)=>r.documentHandlers[type]({target,cancelable:true,preventDefault:()=>{},touches:type==='touchend'?[]:[point(x)],changedTouches:[point(x)]});
+    fire('touchstart',385);fire('touchmove',245);fire('touchend',245);assert.ok(r.run("sessionStorage.getItem('fieldnotes.updateResume')"));pageEvent('pagehide');pageEvent('pageshow');
+    assert.equal(r.run("sessionStorage.getItem('fieldnotes.updateResume')"),null);assert.equal(r.run('gestureActive||dragging||edgeAwaitingTap'),false);assert.equal(r.get('edgeOpenHint').hidden,true);assert.equal(r.get('stage').classList.contains('engaged'),false);assert.equal(r.get('card').style.transform,'translate3d(0px,0px,0) rotate(0deg)');
+    const click={target,button:0,detail:1,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopImmediatePropagation:()=>{}};r.documentHandlers.click(click);assert.equal(click.defaultPrevented,false);assert.equal(link.target,'_self');link.click();pageEvent('pagehide');pageEvent('pageshow');
+    assert.equal(r.title(),original);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('window.scrollY'),260);assert.equal(r.run("sessionStorage.getItem('fieldnotes.updateResume')"),null);
+  }
+  assert.equal(r.run('window.opened.length'),4);
+  r.run('busy=true;resetTransientInteractions()');assert.equal(r.run('busy'),true,'cleanup must not reset an in-flight read/write transaction');
+});
+test('browser visibility cleanup cancels held cards and leaves subsequent vertical scrolling native',async()=>{
+  const r=await reader({demo:true});await flush();r.run("saveReaderNavigation();gestureActive=dragging=true;dx=140;paint();document.visibilityState='hidden'");r.documentHandlers.visibilitychange();
+  assert.equal(r.run('gestureActive||dragging'),false);assert.equal(r.get('read').classList.contains('is-ready'),false);r.run("document.visibilityState='visible'");r.documentHandlers.visibilitychange();assert.equal(r.run("sessionStorage.getItem('fieldnotes.updateResume')"),null);assert.equal(r.run('navigationSaved'),false);
+  r.get('card').getBoundingClientRect=()=>({top:-400,bottom:1600,height:2000,left:20,width:350});r.get('articleEnd').getBoundingClientRect=()=>({top:1500,bottom:1600});
+  const point=y=>({identifier:1,clientX:200,clientY:y}),target=r.get('card');r.get('card').handlers.touchstart({target,touches:[point(400)],changedTouches:[point(400)]});let prevented=false;r.get('card').handlers.touchmove({target,touches:[point(250)],cancelable:true,preventDefault:()=>prevented=true});assert.equal(prevented,false);assert.equal(r.run('dx'),0);assert.equal(r.run('dy'),0);r.get('card').handlers.touchend({target,touches:[],changedTouches:[point(250)]});assert.equal(r.run('consumed.size'),0);
 });

@@ -403,3 +403,11 @@ Because iOS may reject automatic opening after a drag, the circular open icon is
 Link touches now remain fully native until movement clearly becomes a drag. Small finger movement no longer calls `preventDefault` at an article boundary, and mouse/pen pointer capture is deferred for links so a normal click reaches the title anchor. Card swipes over linked text, vertical scrolling, and selection protection remain available.
 
 The edge action now follows the article URL directly with top-level navigation instead of `window.open` or a synthetic title click. This avoids popup activation requirements after a swipe. The reading position and current story are saved only in device-local session storage before leaving; a normal browser Back can return to the reader. iOS controls whether an out-of-scope destination appears in its browser view or navigates the current view. The circular animation is unchanged, and the icon is itself a native link if navigation is rejected. Test native title taps with slight finger movement, title drags, and edge release on the iPhone.
+
+## v46: clean navigation and browser returns
+
+Article titles, feed homepages, article-body links, and edge opening now use the same current browsing context. Native link taps remain native; they no longer create an additional browser window. Reading state is saved locally before following a link.
+
+Leaving, losing visibility, and browser `pageshow` reset gesture tracking, click suppression, pointer capture, pending selection dismissal, drag transforms, action glows, open feedback, and folder-entry previews. This reset preserves the article DOM, scroll position, unread queue, credentials, and in-flight read/undo writes. When Back restores a live cached page, the one-use navigation marker is consumed so it cannot affect a later reload. Long-away return tidying remains eligible after the gesture reset.
+
+Verify the exact round trip on iPhone: edge open → Back → title tap → Back, then scroll vertically and swipe the card. Repeat several times, including a cancelled drag before leaving, a selected word, and a feed homepage link. Every return should leave the same unread story in place with no held-card styles or stray open bubble.
