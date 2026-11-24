@@ -5,12 +5,12 @@ import {readFile} from 'node:fs/promises';
 import {debugPreferences} from '../public/preferences.js';
 
 async function settings(storage,{dark=false}={}){
-  const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,{value:'',checked:false,setAttribute:()=>{},classList:{toggle:()=>{}}});return nodes.get(id);};
+  const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,{value:'',checked:false,focus(){this.focused=true;},showModal(){this.open=true;},setAttribute:()=>{},classList:{toggle:()=>{}}});return nodes.get(id);};
   let onAppearanceChange=()=>{};const media={matches:dark,addEventListener:(name,fn)=>{onAppearanceChange=fn;}},chrome={setAttribute:(name,value)=>{chrome[name]=value;}};
-  const context={storage,document:{getElementById:get,documentElement:{dataset:{},style:{setProperty:()=>{}}},querySelector:()=>chrome,addEventListener:()=>{}},matchMedia:()=>media};
+  const properties={};const context={storage,document:{getElementById:get,documentElement:{dataset:{},style:{setProperty:(name,value)=>{properties[name]=value;}}},querySelector:()=>chrome,addEventListener:()=>{}},matchMedia:()=>media};
   const source=(await readFile(new URL('../public/preferences.js',import.meta.url),'utf8')).replace(/^export /gm,'');
   const api=vm.runInNewContext(source+'\ninitSettings({storage,onRetry:()=>{}})',context);
-  return {api,get,root:context.document.documentElement,chrome,setDark:value=>{media.matches=value;onAppearanceChange();}};
+  return {api,get,properties,root:context.document.documentElement,chrome,setDark:value=>{media.matches=value;onAppearanceChange();}};
 }
 
 test('debug override defaults off and persists only a boolean device preference',async()=>{
@@ -45,4 +45,16 @@ test('existing appearance choices migrate to Green and unavailable storage does 
   assert.equal(old.root.dataset.palette,'green');assert.equal(old.root.dataset.theme,'dark');assert.equal(old.get('pref-font').value,'sans');assert.equal(old.get('pref-size').value,'22');
   const s=await settings({getItem:()=>{throw Error('blocked');},setItem:()=>{throw Error('blocked');}});
   s.get('pref-palette').onchange({target:{value:'lire'}});assert.equal(s.root.dataset.palette,'lire');assert.match(s.get('preferenceStatus').textContent,/could not save/);
+});
+
+test('article width updates live, persists locally and applies equally after reload',async()=>{
+  const saved=new Map(),storage={getItem:key=>saved.get(key)||null,setItem:(key,value)=>saved.set(key,value)};
+  const s=await settings(storage);assert.equal(s.get('pref-width').value,'65');
+  s.get('pref-width').oninput({target:{value:'100'}});assert.equal(s.properties['--reader-gutter'],'6px');assert.equal(s.properties['--reader-inset'],'12px');assert.equal(s.get('widthValue').textContent,'100%');
+  const reload=await settings(storage);assert.equal(reload.get('pref-width').value,'100');assert.equal(reload.properties['--reader-inset'],'12px');
+  reload.get('pref-width').oninput({target:{value:'0'}});assert.equal(reload.properties['--reader-gutter'],'18px');assert.equal(reload.properties['--reader-inset'],'26px');
+});
+test('opening Settings focuses its heading instead of highlighting the close button',async()=>{
+  const s=await settings({getItem:()=>null,setItem:()=>{}});s.get('settingsButton').onclick();
+  assert.equal(s.get('settings').open,true);assert.equal(s.get('settingsTitle').focused,true);assert.equal(s.get('closeSettings').focused,undefined);
 });

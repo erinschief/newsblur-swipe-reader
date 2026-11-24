@@ -327,3 +327,9 @@ Article cards show a quiet `~N min read` estimate in the upper-right corner abov
 ## v32: Green and lire palettes
 
 Settings → Appearance now separates Theme (Green or lire) from Light / Dark / Follow system. Green remains the default and existing appearance-mode choices carry over. lire uses softly tinted white paper with charcoal text in light mode and neutral charcoal surfaces with pale gray text in dark mode, following the supplied references. Cards, backing papers, pickers, settings, popovers, undo toast, focus rings, and swipe-action glows all use the selected palette; update and connection dots retain their status colors. Safari's theme-color follows the selected palette and mode. Theme preferences are saved only on this device.
+
+## v33: wider articles and adjustable reading width
+
+The default card stack and text area are slightly wider. Settings → Reading layout → Article width offers a live Narrower / Wider slider, saved only on this device. It adjusts the stack's page gutters and inner text inset together; desktop reading width also scales. The active card, preloaded story, folder preview, and reading-time label share the same insets. On a 390 px phone the default text area grows from about 304 px to 328 px, with a roughly 294–346 px slider range. Existing font, spacing, and theme choices carry over.
+
+Settings opens with focus on its heading, avoiding an automatic highlighted close button. Tab navigation still reaches the close button and keeps its keyboard focus indicator. Check the slider at both ends on iPhone, close Settings, compare the current and underneath card during a drag, and reload to verify the saved width.

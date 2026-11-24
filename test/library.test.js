@@ -29,7 +29,7 @@ test('text stays level and follows the thumb at every article height',()=>{
   }
 });
 test('reading preferences are bounded and sanitized',()=>{
-  assert.deepEqual(preferences({theme:'dark',font:'sans',size:'22',spacing:'compact'}),{palette:'green',theme:'dark',font:'sans',size:22,spacing:'compact'});
+  assert.deepEqual(preferences({theme:'dark',font:'sans',size:'22',spacing:'compact'}),{width:65,palette:'green',theme:'dark',font:'sans',size:22,spacing:'compact'});
   assert.deepEqual(preferences({theme:'invalid',font:'url(x)',size:900,spacing:'oops'}),preferences());
 });
 test('all NewsBlur reading scopes enforce oldest-first while honoring pagination',()=>{
@@ -44,4 +44,10 @@ test('next unread scope follows picker order, wraps, skips empty/muted entries, 
  const feeds={1:{feed_title:'Alpha',nt:2},2:{feed_title:'Beta',nt:0},3:{feed_title:'Gamma',nt:3},4:{feed_title:'Muted',nt:9,active:false}};
  const folders=[{Alpha:[1]},{Beta:[2]},{Gamma:[3]},{Muted:[4]}];
  assert.equal(nextUnreadScope(folders,feeds,'feed:2').value,'feed:3');assert.equal(nextUnreadScope(folders,feeds,'feed:3').value,'feed:1');assert.equal(nextUnreadScope(folders,feeds,'folder:'+JSON.stringify(['Beta'])).title,'Gamma');assert.equal(nextUnreadScope(folders,feeds,'all'),null);assert.equal(nextUnreadScope([{Beta:[2]}],{2:feeds[2],5:{feed_title:'Unfiled',nt:1}},'folder:'+JSON.stringify(['Beta'])).value,'feed:5');assert.equal(nextUnreadScope(folders,{...feeds,1:{nt:0},3:{nt:0}},'feed:2'),null);
+});
+
+test('article width defaults wider and accepts only bounded numeric slider values',()=>{
+  assert.equal(preferences().width,65);assert.equal(preferences({width:'75'}).width,75);
+  assert.equal(preferences({width:-10}).width,0);assert.equal(preferences({width:110}).width,100);
+  for(const width of [null,'',NaN,Infinity,'invalid'])assert.equal(preferences({width}).width,65);
 });
