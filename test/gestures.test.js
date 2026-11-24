@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {bindSwipe,atArticleEnd,atArticleTop} from '../public/gestures.js';
+import {bindSwipe,bindEdgeOpen,atArticleEnd,atArticleTop} from '../public/gestures.js';
 import {direction} from '../public/logic.js';
-function setup({atEnd=false,atTop=false,safeTop,allowLinkStart=false}={}){
+function setup({atEnd=false,atTop=false,safeTop,allowLinkStart=false,onTap=null}={}){
   const handlers={},moves=[],actions=[],pulls=[],downPulls=[],releases=[];let resets=0,captures=0,released=0,allowed=true,selection=null;const documentHandlers={};
   const card={ownerDocument:{getSelection:()=>selection,addEventListener:(name,fn)=>documentHandlers[name]=fn,getElementById:()=>safeTop===undefined?null:{getBoundingClientRect:()=>({top:safeTop,bottom:844})}},addEventListener:(name,fn,options)=>handlers[name]={fn,options},setPointerCapture:()=>{captures++;},releasePointerCapture:()=>{released++;}};
-  const controller=bindSwipe(card,{allowLinkStart,canStart:()=>allowed,onStart:()=>{},onMove:x=>moves.push(x),onCancel:()=>resets++,canPullDown:()=>atTop,onPullDown:d=>downPulls.push(d),canPullUp:()=>atEnd,onPull:d=>pulls.push(d),onRelease:(a,dx,motion)=>{actions.push(a);releases.push({a,dx,motion});}});
+  const controller=bindSwipe(card,{allowLinkStart,onTap,canStart:()=>allowed,onStart:()=>{},onMove:x=>moves.push(x),onCancel:()=>resets++,canPullDown:()=>atTop,onPullDown:d=>downPulls.push(d),canPullUp:()=>atEnd,onPull:d=>pulls.push(d),onRelease:(a,dx,motion)=>{actions.push(a);releases.push({a,dx,motion});}});
   const fire=(name,props={})=>{let prevented=false;handlers[name].fn({target:card,cancelable:true,preventDefault:()=>prevented=true,...props});return prevented;};
   const point=(x,y=0)=>({identifier:7,clientX:x,clientY:y});
   const start=(x=200,y=0)=>fire('touchstart',{touches:[point(x,y)],changedTouches:[point(x,y)]});
@@ -185,4 +185,15 @@ test('reset releases pointer capture, cancels an interrupted gesture and clears 
   s.controller.reset({notify:false});assert.equal(s.released,1);assert.equal(s.resets,0);s.fire('pointerup',{...props,clientX:340});assert.deepEqual(s.actions,[]);
   assert.equal(s.fire('click',{target,detail:1,stopImmediatePropagation:()=>{}}),false);
   s.fire('pointerdown',props);s.fire('pointermove',{...props,clientX:340});s.fire('pointerup',{...props,clientX:340});assert.equal(s.released,2);assert.deepEqual(s.actions,['read']);
+});
+
+test('short linked touches activate explicitly without waiting for click, while long presses remain native',t=>{
+  let now=1000;t.mock.method(Date,'now',()=>now);const taps=[],s=setup({allowLinkStart:true,onTap:link=>{taps.push(link);return true;}}),link={},target={closest:selector=>selector==='a'?link:null};
+  const start=()=>s.fire('touchstart',{target,touches:[s.point(200,300)],changedTouches:[s.point(200,300)]});start();s.move(202,303);assert.equal(s.fire('touchend',{touches:[],changedTouches:[s.point(202,303)]}),true);assert.equal(taps.length,1);assert.equal(s.handlers.touchend.options.passive,false);
+  start();now+=600;s.fire('touchend',{touches:[],changedTouches:[s.point(200,300)]});assert.equal(taps.length,1);assert.deepEqual(s.actions,[]);
+});
+test('edge open commits exactly once on threshold crossing, without waiting for release',()=>{
+  const handlers={},surface={addEventListener:(name,fn)=>handlers[name]=fn};let opened=0;bindEdgeOpen(surface,{canStart:()=>true,viewportWidth:()=>390,onStart:()=>{},onMove:()=>{},onCancel:()=>{},onOpen:()=>opened++});
+  const point=x=>({identifier:1,clientX:x,clientY:300}),fire=(name,x)=>handlers[name]({target:{},cancelable:true,preventDefault:()=>{},touches:name==='touchend'?[]:[point(x)],changedTouches:[point(x)]});
+  fire('touchstart',385);fire('touchmove',300);assert.equal(opened,0);fire('touchmove',270);assert.equal(opened,1);fire('touchmove',350);fire('touchmove',200);fire('touchend',200);assert.equal(opened,1);fire('touchstart',385);fire('touchmove',270);assert.equal(opened,2);
 });

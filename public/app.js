@@ -16,7 +16,7 @@ const auth=createAuth({storage:deviceStorage,baseUrl:new URL('./',location.href)
 configureAuth(auth);
 let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:0};
 let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null;
-let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null,edgeAwaitingTap=false,navigationSaved=false;
+let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null,edgeAwaitingTap=false,navigationSaved=false,navigationInProgress=false;
 let appUpdating=Boolean(window.fieldnotesUpdate?.active);const articleRequests=new Set(),warmedImages=new Set();
 let offlineDownloading=false,offlineDownloadAgain=false,offlineContinuation=null,initialReconcile=true,imageTimer=null;
 let completedScope=null,completionPull=0,completionTarget=null,scopePreview=null,scopePreviewToken=0,scopePreviewTop=0,pendingScopeEnter=null,scopeEntryAnimation=null,scopePreviewHideTimer=null;
@@ -440,7 +440,7 @@ function resetDrag(){
   if(!busy){flushPreparedBody();window.dispatchEvent(new Event('fieldnotes:idle'));}
 }
 const cardSwipe=bindSwipe(card,{
-  allowLinkStart:true,
+  allowLinkStart:true,onTap:link=>navigateReaderLink(link),
   canStart:({x})=>!isRightEdge(x,window.innerWidth)&&!busy&&!scopeEntryAnimation&&stories.length>0,
   canPullDown:()=>atArticleTop(card.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis!=='horizontal'?dy:0),
   canPullUp:()=>atArticleEnd($('articleEnd')?.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis==='up'?dy:0),
@@ -467,14 +467,24 @@ function openCurrentArticle(){
   status.textContent='Opening article. If nothing opens, tap the open icon.';
   // Following the URL in the current browsing context does not require popup
   // permission or synthetic click activation after a touch drag.
-  saveReaderNavigation();
-  try{location.assign(url);}catch{status.textContent='Tap the open icon or article title to open it.';}
+  followReaderUrl(url);
 }
 function cancelEdgeOpen(){
   gestureActive=false;const hint=$('edgeOpenHint');
   if(edgeAwaitingTap){hint.hidden=false;hint.style.opacity='1';hint.style.transform='translateY(-50%) scale(1)';}
   else dismissEdgeOpen();
   if(!busy){flushPreparedBody();window.dispatchEvent(new Event('fieldnotes:idle'));}
+}
+function followReaderUrl(url){
+  try{if(!['http:','https:'].includes(new URL(url).protocol))return false;}catch{return false;}
+  if(navigationInProgress)return true;
+  saveReaderNavigation();resetTransientInteractions({leaving:true});navigationInProgress=true;
+  try{location.assign(url);}catch{navigationInProgress=false;status.textContent='Unable to open this link. Try touching and holding its title.';}
+  return true;
+}
+function navigateReaderLink(link){
+  if(!link||link.target!=='_self'||!(content.contains?.(link)||link===$('edgeOpenHint')))return false;
+  return followReaderUrl(link.href);
 }
 function saveReaderNavigation(){
   const story=stories[0];if(!story)return;
@@ -492,19 +502,21 @@ function resetTransientInteractions({leaving=false}={}){
 // before a genuine long-away decorative effect is allowed to begin.
 window.addEventListener('pagehide',()=>resetTransientInteractions({leaving:true}));
 window.addEventListener('blur',()=>resetTransientInteractions({leaving:true}));
-function finishNavigationReturn(){if(navigationSaved){takeUpdateResume(updateStorage);navigationSaved=false;}}
+function finishNavigationReturn(){navigationInProgress=false;if(navigationSaved){takeUpdateResume(updateStorage);navigationSaved=false;}}
+window.addEventListener('focus',()=>{resetTransientInteractions();finishNavigationReturn();});
 window.addEventListener('pageshow',event=>{resetTransientInteractions();if(event.persisted)finishNavigationReturn();});
 document.addEventListener('visibilitychange',()=>{const leaving=document.visibilityState==='hidden';resetTransientInteractions({leaving});if(!leaving)finishNavigationReturn();});
 document.addEventListener('click',event=>{
   if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
   const link=event.target?.closest?.('a');
-  if(link&&link.target==='_self'&&content.contains?.(link)){saveReaderNavigation();resetTransientInteractions({leaving:true});}
+  if(link&&link.target==='_self'&&(content.contains?.(link)||link===$('edgeOpenHint'))){event.preventDefault();navigateReaderLink(link);}
 });
 for(const type of ['touchstart','pointerdown'])document.addEventListener(type,event=>{
   const hint=$('edgeOpenHint');if(edgeAwaitingTap&&event.target!==hint&&!hint.contains?.(event.target))dismissEdgeOpen();
 },{capture:true,passive:true});
 document.addEventListener('keydown',event=>{if(event.key==='Escape')dismissEdgeOpen();});
 const edgeSwipe=bindEdgeOpen(document,{
+  onTap:link=>navigateReaderLink(link),
   viewportWidth:()=>window.innerWidth,
   canStart:({y,target})=>{
     const hint=$('edgeOpenHint');if(edgeAwaitingTap&&(target===hint||hint.contains?.(target)))return false;
@@ -580,7 +592,7 @@ window.addEventListener('fieldnotes:update-state',()=>{
     sync();
   });
 });
-window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||undoToast?.active||unreadWrites.active||offline.writing||offline.saving||scopeEntryAnimation||$('login').open||$('settings').open;});
+window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=navigationInProgress||!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||undoToast?.active||unreadWrites.active||offline.writing||offline.saving||scopeEntryAnimation||$('login').open||$('settings').open;});
 window.addEventListener('fieldnotes:save-update',()=>saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:stories[0]?.story_hash||'',scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:auth.hasSession(),deckTurn,consumedDemo:demo?[...consumed]:[]}));
 for(const id of ['login','settings'])$(id).addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
 if(auth.hasSession()){

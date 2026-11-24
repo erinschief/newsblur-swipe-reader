@@ -25,7 +25,7 @@ function insideSelection(ranges,x,y){
 
 // Touch Events let Safari keep native vertical scrolling while we prevent its
 // default handling only after a horizontal intent is clear. Mouse/pen use capture.
-export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,canPullUp=()=>false,onPull=()=>{},canPullDown=()=>false,onPullDown=()=>{},allowLinkStart=false}){
+export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,canPullUp=()=>false,onPull=()=>{},canPullDown=()=>false,onPullDown=()=>{},allowLinkStart=false,onTap=null}){
   let active=null,blockedClick=null;const document=surface.ownerDocument||surface;
   const ignored=target=>target?.closest?.('button,input,select,textarea')||(!allowLinkStart&&target?.closest?.('a'));
   function begin(id,x,y,target,kind){
@@ -35,13 +35,13 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     if(safeArea&&safeArea.bottom>safeArea.top&&y>=safeArea.top&&y<=safeArea.bottom)return;
     if(!canStart({x,y,target})||ignored(target))return;
     const selection=selectedRanges(document);if(insideSelection(selection,x,y))return;
-    active={id,x,y,axis:null,kind,pullAllowed:false,downAllowed:false,verticalMode:null,selection,link:target?.closest?.('a')};onStart({x,y});active.pullAllowed=canPullUp();active.downAllowed=canPullDown();
+    active={id,x,y,axis:null,kind,pullAllowed:false,downAllowed:false,verticalMode:null,selection,startedAt:Date.now(),link:target?.closest?.('a')};onStart({x,y});active.pullAllowed=canPullUp();active.downAllowed=canPullDown();
   }
   function move(id,x,y,event){
     if(!active||active.id!==id)return;
     if(cancelForSelection())return;
     const dx=x-active.x,dy=y-active.y;
-    // Leave normal link taps (including small finger jitter) entirely native.
+    // Keep small finger jitter eligible for a tap instead of starting a drag.
     if(active.link&&!active.axis&&Math.hypot(dx,dy)<16)return;
     const eligibleDirection=(dy<0&&active.pullAllowed)||(dy>0&&active.downAllowed);
     if(!active.axis&&eligibleDirection&&Math.abs(dy)>Math.abs(dx)*1.25&&event.cancelable)event.preventDefault();
@@ -73,14 +73,19 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     if(selectedRanges(document).length){cancel();return;}
     if(active&&allowLinkStart&&event.target?.closest?.('a,img'))event.preventDefault();
   });
-  function finish(id,x,y){
+  function finish(id,x,y,event){
     if(!active||active.id!==id)return;
     if(cancelForSelection())return;
     const dx=x-active.x,dy=y-active.y;
     const pull=active.verticalMode==='up'&&active.pullAllowed&&canPullUp();
     const down=active.verticalMode==='down'&&active.downAllowed&&canPullDown();
     const action=pull?(dy<=-threshold?'read':null):down?(dy>=threshold?'defer':null):releaseAction(dx,active.axis);
+    const tap=onTap&&active.link&&!active.axis&&Math.hypot(dx,dy)<16&&Date.now()-active.startedAt<=400?active.link:null;
     clearActive();
+    if(tap&&onTap(tap)){
+      blockedClick={link:tap,until:Date.now()+1000};
+      event?.preventDefault?.();onCancel();return;
+    }
     // Run synchronously inside the release handler to retain Web Share activation.
     if(action)onRelease(action,pull||down?0:dx,pull||down?{axis:pull?'up':'down',dy}:undefined);else onCancel();
   }
@@ -105,8 +110,8 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
   surface.addEventListener('touchend',event=>{
     if(!active||active.kind!=='touch')return;
     const t=Array.from(event.changedTouches).find(t=>t.identifier===active.id);
-    if(t)finish(t.identifier,t.clientX,t.clientY);
-  },{passive:true});
+    if(t)finish(t.identifier,t.clientX,t.clientY,event);
+  },{passive:!onTap});
   surface.addEventListener('touchcancel',cancel,{passive:true});
   surface.addEventListener('pointerdown',event=>{
     if(event.pointerType==='touch'||!event.isPrimary||event.button!==0)return;
@@ -117,7 +122,7 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     if(active?.kind==='pointer')move(event.pointerId,event.clientX,event.clientY,event);
   });
   surface.addEventListener('pointerup',event=>{
-    if(active?.kind==='pointer')finish(event.pointerId,event.clientX,event.clientY);
+    if(active?.kind==='pointer')finish(event.pointerId,event.clientX,event.clientY,event);
   });
   surface.addEventListener('pointercancel',event=>{
     if(active?.kind==='pointer'&&active.id===event.pointerId)cancel();
@@ -132,11 +137,16 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
 
 export function isRightEdge(x,width){return Number.isFinite(width)&&width>0&&x>=width-24&&x<=width;}
 // Reserve edge-origin swipes for opening, keeping ordinary article swipes separate.
-export function bindEdgeOpen(surface,{canStart,viewportWidth,onStart,onMove,onCancel,onOpen}){
+export function bindEdgeOpen(surface,{canStart,viewportWidth,onStart,onMove,onCancel,onOpen,onTap=null}){
+  let opened=false;
   return bindSwipe(surface,{
-    canStart:point=>isRightEdge(point.x,viewportWidth())&&canStart(point),onStart,allowLinkStart:true,
-    onMove:dx=>onMove(Math.max(0,-dx)),onCancel,
-    onRelease:(action,dx)=>{try{if(action==='share'&&dx<=-threshold)onOpen();}finally{onCancel();}}
+    canStart:point=>isRightEdge(point.x,viewportWidth())&&canStart(point),
+    onStart:point=>{opened=false;onStart(point);},allowLinkStart:true,onTap,
+    onMove:dx=>{
+      const distance=Math.max(0,-dx);onMove(distance);
+      if(!opened&&distance>=threshold){opened=true;onOpen();}
+    },
+    onCancel,onRelease:()=>onCancel()
   });
 }
 

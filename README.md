@@ -411,3 +411,9 @@ Article titles, feed homepages, article-body links, and edge opening now use the
 Leaving, losing visibility, and browser `pageshow` reset gesture tracking, click suppression, pointer capture, pending selection dismissal, drag transforms, action glows, open feedback, and folder-entry previews. This reset preserves the article DOM, scroll position, unread queue, credentials, and in-flight read/undo writes. When Back restores a live cached page, the one-use navigation marker is consumed so it cannot affect a later reload. Long-away return tidying remains eligible after the gesture reset.
 
 Verify the exact round trip on iPhone: edge open → Back → title tap → Back, then scroll vertically and swipe the card. Repeat several times, including a cancelled drag before leaving, a selected word, and a feed homepage link. Every return should leave the same unread story in place with no held-card styles or stray open bubble.
+
+## v47: direct title/feed taps and fill-to-open
+
+A short tap on the article title or linked feed name now follows its URL directly from touch/pointer release, using the same navigation method as edge opening. It does not depend on Safari producing a later compatibility click after returning to the reader. Keyboard/click activation uses that path too, with duplicate navigation suppressed. Swipes, long presses, text selection, and Back-state cleanup remain distinct.
+
+The right-edge action now opens immediately when the circular indicator reaches its threshold; releasing is no longer required. Retreating after the fill does not undo an opening. A short drag that never fills the circle still cancels. One gesture opens at most once, even if it crosses the threshold repeatedly.
