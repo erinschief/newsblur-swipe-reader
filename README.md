@@ -421,3 +421,9 @@ The right-edge action now opens immediately when the circular indicator reaches 
 ## v48: filled edge indicator before opening
 
 Filling the right-edge circle commits the opening, then holds the filled icon at the swipe height for 500 ms before following the article URL. Lifting or retreating during that pause keeps the completed state visible. Ordinary title/feed taps remain immediate. Leaving the page or dismissing with Escape cancels any pending opening, so it cannot fire after returning.
+
+## v49: local reading-position memory
+
+Leaving the app saves the current article, folder and scroll position on this device. Returning resumes that article; positions in the first screenful reopen at the top. The bookmark also survives a reload or iOS discarding the app. A cached article can resume offline; online startup checks NewsBlur and drops the bookmark if that article was read elsewhere or is no longer eligible. Disconnecting clears the bookmark. No reading-position data is sent to a server. Deferred deck order still resets on reload.
+
+On iPhone, scroll beyond the first screenful of a long story, switch apps, and return. Repeat after force-closing/reopening the Home Screen app, and offline after caching the article. Repeat near the top: it should reopen at the beginning. Check that a late-loading image does not lose your saved place and that touching/scrolling stops any pending restoration. Mark the saved story read in another reader, then relaunch online and confirm it leaves the stack after sync.

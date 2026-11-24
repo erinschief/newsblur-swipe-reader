@@ -7,7 +7,7 @@ import {bindSwipe,bindEdgeOpen,bindSelectionDismissal,isRightEdge,atArticleEnd,a
 import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage} from './logic.js';
 import {appendUnread,libraryOptions,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel} from './visibility.js';
-import {saveUpdateResume,takeUpdateResume} from './resume.js';
+import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition} from './resume.js';
 import {initSettings} from './preferences.js';
 import {createUndoToast,restoreUndoQueue,createUnreadWrites} from './undo.js';
 const $=id=>document.getElementById(id),card=$('card'),content=$('cardContent'),paper=$('cardPaper'),stage=$('stage'),picker=$('picker'),status=$('status'),nextCard=$('nextCard'),nextContent=$('nextContent'),nextPaper=$('nextPaper');
@@ -24,7 +24,8 @@ let deckPose=deckLayout(0),previewStory=null,pendingBody=null;
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
 const prepared=new Map(),consumed=new Set(),deferred=new Set(),renderedBodies=new WeakMap(),readingBadges=new WeakMap();
 const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
-let resume=takeUpdateResume(updateStorage),resumeScroll=null,preparing=0;
+let resume=takeUpdateResume(updateStorage)||loadReadingPosition(deviceStorage),resumeScroll=null,preparing=0;
+let liveReadingPosition=null,pendingReadingScroll=null;
 const offline=createOfflineLibrary({onChange:()=>{
   updateOfflineStatus();updateConnection();window.dispatchEvent(new Event('fieldnotes:idle'));
   if(imageTimer!==null)clearTimeout(imageTimer);imageTimer=setTimeout(()=>{imageTimer=null;syncOfflineImages();},500);
@@ -236,7 +237,7 @@ function flushPreparedBody(){
   if(!pendingBody||busy||gestureActive)return;
   const {story,node}=pendingBody;pendingBody=null;
   if(stories[0]!==story||!Array.from(content.children).includes(node))return;
-  const y=window.scrollY;node.replaceChildren(clean(story.body,story.story_permalink||location.href));renderedBodies.set(node,story.body);updateReadingTime(node);window.scrollTo(0,y);
+  const y=window.scrollY;node.replaceChildren(clean(story.body,story.story_permalink||location.href));renderedBodies.set(node,story.body);updateReadingTime(node);window.scrollTo(0,y);applyReadingScroll();
 }
 function watchPreparedBody(s){
   const node=Array.from(content.children).find(child=>child.className==='body'),source=renderedBodies.get(node);
@@ -244,6 +245,19 @@ function watchPreparedBody(s){
     if(stories[0]===s&&node&&s.body!==undefined&&source!==s.body){pendingBody={story:s,node};flushPreparedBody();}
   });
 }
+function queueReadingScroll(y){
+  pendingReadingScroll={hash:stories[0]?.story_hash,y};requestAnimationFrame(applyReadingScroll);
+}
+function applyReadingScroll(){
+  const saved=pendingReadingScroll;if(!saved)return;
+  if(saved.hash!==card.dataset.storyHash){pendingReadingScroll=null;return;}
+  window.scrollTo(0,saved.y);
+  if(Math.abs(window.scrollY-saved.y)<2)pendingReadingScroll=null;
+}
+// Retry after delayed images/extracted text grow the article, until the reader interacts.
+content.addEventListener('load',()=>{if(pendingReadingScroll)requestAnimationFrame(applyReadingScroll);},true);
+if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{if(pendingReadingScroll)requestAnimationFrame(applyReadingScroll);}).observe(content);
+for(const type of ['touchstart','pointerdown','wheel','keydown'])window.addEventListener(type,()=>{pendingReadingScroll=null;},{capture:true,passive:true});
 function render(restored=null){
   stories=stories.filter(s=>eligibleStory(s,feeds));
   pendingBody=null;content.replaceChildren();card.dataset.storyHash=stories[0]?.story_hash||'';dx=0;dy=0;pullDistance=0;dragAxis='horizontal';paint();updateRefresh();
@@ -269,7 +283,7 @@ function render(restored=null){
   const end=document.createElement('div');end.id='articleEnd';end.className='article-end';
   end.innerHTML='<span class="pull-arrow" aria-hidden="true">↑</span><span id="pullHint">Pull up to mark as read and view next article</span>';
   content.append(end);applyDeck();finishScopeEntry();
-  if(resumeScroll!==null){const y=resumeScroll;resumeScroll=null;requestAnimationFrame(()=>window.scrollTo(0,y));}
+  if(resumeScroll!==null){const y=resumeScroll;resumeScroll=null;queueReadingScroll(y);}
   prepare(stories[1]);
 }
 function applyDeck(){
@@ -328,20 +342,20 @@ async function sync({refill=false,continuation=null}={}){
       }
       if(offline.enabled&&cacheComplete&&initialReconcile){stories=[];initialReconcile=false;}
       stories=appendUnread(stories,incoming.filter(s=>eligibleStory(s,feeds)),consumed,deferred,card.dataset.storyHash===stories[0]?.story_hash);if((gestureActive||busy)&&previewStory&&stories.some(s=>s===previewStory)&&stories[0]!==previewStory){stories=[stories[0],previewStory,...stories.slice(1).filter(s=>s!==previewStory)];}
-      if(card.dataset.storyHash&&card.dataset.storyHash!==stories[0]?.story_hash&&!busy&&!gestureActive){window.scrollTo(0,0);render();}
+      if(!resume&&card.dataset.storyHash&&card.dataset.storyHash!==stories[0]?.story_hash&&!busy&&!gestureActive){window.scrollTo(0,0);render();}
       lastSync=Date.now();issue='';scopeChecked=true;
       if(resume?.authenticated){
         let current=stories.find(s=>s.story_hash===resume.hash);
         if(!current&&resume.hash){try{const result=await fetchArticles('story?hash='+encodeURIComponent(resume.hash));current=result.stories?.find(s=>s.story_hash===resume.hash);}catch{/* If the saved story is unavailable, continue with current unread. */}}
         if(v!==version)return false;
-        if(current&&eligibleStory(current,feeds)&&Number(current.read_status)!==1&&ids.includes(String(current.story_feed_id))){stories=[current,...stories.filter(s=>s.story_hash!==current.story_hash)];resumeScroll=resume.scrollY;deckTurn=Number.isInteger(resume.deckTurn)?resume.deckTurn:0;}
+        if(current&&eligibleStory(current,feeds)&&Number(current.read_status)!==1&&ids.includes(String(current.story_feed_id))){stories=[current,...stories.filter(s=>s.story_hash!==current.story_hash)];resumeScroll=resume.positionRestored?null:resume.scrollY;deckTurn=Number.isInteger(resume.deckTurn)?resume.deckTurn:0;}
         resume=null;
       }
       updateCount();applyDeck();
       if(!card.dataset.storyHash&&stories.length)await prepare(stories[0]);
       if(v!==version)return false;
       // Background refresh must never replace the article DOM or its scroll state.
-      if(!card.dataset.storyHash&&!busy&&!dragging)render();
+      if((!card.dataset.storyHash||card.dataset.storyHash!==stories[0]?.story_hash||resumeScroll!==null)&&!busy&&!dragging){if(resumeScroll===null)window.scrollTo(0,0);render();}
       prepare(stories[1]);if(offline.enabled){if(selected!=='all')fillOffline().catch(error=>{if(error.name!=='AbortError')noteIssue(error);});else downloadOffline();}return true;
     }catch(error){if(v===version){scanningMore=false;noteIssue(error);status.textContent=issue;}return false;}
     finally{
@@ -505,12 +519,23 @@ function resetTransientInteractions({leaving=false}={}){
 }
 // Register before return-tidy's listeners so restored gesture state is clean
 // before a genuine long-away decorative effect is allowed to begin.
-window.addEventListener('pagehide',()=>resetTransientInteractions({leaving:true}));
+function rememberReadingPosition(){
+  const story=stories[0];if(!story||busy||card.dataset.storyHash!==story.story_hash)return;
+  if(document.visibilityState==='hidden'&&liveReadingPosition?.hash===story.story_hash&&liveReadingPosition.scope===selected)return;
+  const height=window.visualViewport?.height||window.innerHeight,y=pendingReadingScroll?.hash===story.story_hash?pendingReadingScroll.y:window.scrollY;
+  liveReadingPosition={hash:story.story_hash,scope:selected,scrollY:y>height?y:0};
+  saveReadingPosition(deviceStorage,{...liveReadingPosition,resetDeck:deferred.size>0,createdAt:Date.now(),authenticated:!demo,deckTurn,consumedDemo:demo?[...consumed]:[]},height);
+}
+function restoreLiveReadingPosition(){
+  const saved=liveReadingPosition;liveReadingPosition=null;
+  if(saved&&saved.hash===stories[0]?.story_hash&&saved.scope===selected)queueReadingScroll(saved.scrollY);
+}
+window.addEventListener('pagehide',()=>{rememberReadingPosition();resetTransientInteractions({leaving:true});});
 window.addEventListener('blur',()=>resetTransientInteractions({leaving:true}));
 function finishNavigationReturn(){navigationInProgress=false;if(navigationSaved){takeUpdateResume(updateStorage);navigationSaved=false;}}
 window.addEventListener('focus',()=>{resetTransientInteractions();finishNavigationReturn();});
-window.addEventListener('pageshow',event=>{resetTransientInteractions();if(event.persisted)finishNavigationReturn();});
-document.addEventListener('visibilitychange',()=>{const leaving=document.visibilityState==='hidden';resetTransientInteractions({leaving});if(!leaving)finishNavigationReturn();});
+window.addEventListener('pageshow',event=>{resetTransientInteractions();if(event.persisted){finishNavigationReturn();restoreLiveReadingPosition();}});
+document.addEventListener('visibilitychange',()=>{const leaving=document.visibilityState==='hidden';if(leaving)rememberReadingPosition();resetTransientInteractions({leaving});if(!leaving){finishNavigationReturn();restoreLiveReadingPosition();}});
 document.addEventListener('click',event=>{
   if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
   const link=event.target?.closest?.('a');
@@ -567,7 +592,7 @@ picker.onchange=()=>{scopeEntryAnimation?.cancel();scopeEntryAnimation=null;if(p
 $('account').onclick=async()=>{
   undoToast.clear(false);
   if(auth.hasSession()){
-    version++;let message='Disconnected. Local NewsBlur access was cleared.';
+    clearReadingPosition(deviceStorage);liveReadingPosition=null;resume=null;version++;let message='Disconnected. Local NewsBlur access was cleared.';
     try{await auth.disconnect();}catch(error){message=error.message;}
     startDemo();status.textContent=message;
   }else{$('settings').close();$('clientId').value=auth.getClientId();$('loginError').textContent='';$('login').showModal();}
@@ -605,7 +630,10 @@ if(auth.hasSession()){
   demo=false;render();updateConnection();
   if(offline.enabled)navigator.storage?.persist?.().catch(()=>{});
   if(!offline.enabled)sync();else offline.load().then(saved=>{
-    if(demo)return;if(saved){feeds=saved.feeds;rawFolders=saved.folders;options();const ids=selected==='all'?Object.keys(feeds):scopeFeeds;stories=offline.list().filter(story=>ids.includes(String(story.story_feed_id)));options();render();updateOfflineStatus();}
+    if(demo)return;if(saved){feeds=saved.feeds;rawFolders=saved.folders;options();const ids=selected==='all'?Object.keys(feeds):scopeFeeds;stories=offline.list().filter(story=>ids.includes(String(story.story_feed_id)));
+      const current=resume&&stories.find(story=>story.story_hash===resume.hash);
+      if(current){stories=[current,...stories.filter(story=>story!==current)];resumeScroll=resume.scrollY;resume.positionRestored=true;}
+      options();render();updateOfflineStatus();}
     sync();
   });
 }else{

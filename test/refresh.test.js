@@ -32,14 +32,14 @@ class Element{
 const metadata=count=>({feeds:{1:{feed_title:'Fixture feed',active:true,nt:count}},folders:[{Fixture:[1]}]});
 const story=hash=>({story_hash:hash,story_feed_id:'1',story_title:'Story '+hash,story_timestamp:100,read_status:0,story_content:'<p>'+'Test article. '.repeat(100)+'</p>'});
 const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
-async function reader({demo=false,share,updating=false,offlineBackend,online=true}={}){
+async function reader({demo=false,share,updating=false,offlineBackend,online=true,deviceStorage:providedStorage}={}){
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
   get('undoToast').hidden=true;get('stage').layers=Array.from({length:3},()=>new Element());
   const requests=[],timers=[],documentHandlers={};let retry,tidyOptions;
   const api=(path,body,options={})=>new Promise((resolve,reject)=>{requests.push({path,resolve,reject,signal:options.signal});options.signal?.addEventListener('abort',()=>reject(Object.assign(Error('Cancelled for update'),{name:'AbortError'})),{once:true});});
   const page=new EventTarget();Object.assign(page,{innerHeight:800,innerWidth:390,scrollY:0,scrollTo:(x,y)=>{page.scrollY=y;}});
   if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
-  const storage={getItem:()=>null,setItem:()=>{},removeItem:()=>{}},sessionValues=new Map();
+  const storage=providedStorage||{getItem:()=>null,setItem:()=>{},removeItem:()=>{}},sessionValues=new Map();
   const session={getItem:key=>sessionValues.get(key)||null,setItem:(key,value)=>sessionValues.set(key,value),removeItem:key=>sessionValues.delete(key)};
   const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,...offlineModule,bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
   const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
@@ -364,7 +364,7 @@ test('opening follows the URL directly without window.open or synthetic clicks a
 });
 
 test('edge open, Back, title open, Back clears transient state and preserves the current story',async()=>{
-  const r=await reader({demo:true});await flush();const original=r.title();r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});r.run('window.opened=[];window.scrollY=260');
+  const r=await reader({demo:true});await flush();const original=r.title();r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});r.run('window.opened=[];window.scrollY=1260');
   const pageEvent=name=>r.run(`(()=>{const event=new Event('${name}');event.persisted=true;window.dispatchEvent(event);})()`);
   const point=x=>({identifier:1,clientX:x,clientY:300});
   for(let round=0;round<2;round++){
@@ -373,7 +373,7 @@ test('edge open, Back, title open, Back clears transient state and preserves the
     fire('touchstart',385);fire('touchmove',245);fire('touchend',245);r.timers.at(-1)();assert.ok(r.run("sessionStorage.getItem('fieldnotes.updateResume')"));pageEvent('pagehide');pageEvent('pageshow');
     assert.equal(r.run("sessionStorage.getItem('fieldnotes.updateResume')"),null);assert.equal(r.run('gestureActive||dragging||edgeAwaitingTap'),false);assert.equal(r.get('edgeOpenHint').hidden,true);assert.equal(r.get('stage').classList.contains('engaged'),false);assert.equal(r.get('card').style.transform,'translate3d(0px,0px,0) rotate(0deg)');
     const click={target,button:0,detail:1,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopImmediatePropagation:()=>{}};r.documentHandlers.click(click);assert.equal(click.defaultPrevented,true);assert.equal(link.target,'_self');pageEvent('pagehide');pageEvent('pageshow');
-    assert.equal(r.title(),original);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('window.scrollY'),260);assert.equal(r.run("sessionStorage.getItem('fieldnotes.updateResume')"),null);
+    assert.equal(r.title(),original);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('window.scrollY'),1260);assert.equal(r.run("sessionStorage.getItem('fieldnotes.updateResume')"),null);
   }
   assert.equal(r.run('window.opened.length'),4);
   r.run('busy=true;resetTransientInteractions()');assert.equal(r.run('busy'),true,'cleanup must not reset an in-flight read/write transaction');
@@ -410,4 +410,35 @@ test('filled edge feedback stays latched through retreat and release, and pendin
   r.run('finishNavigationReturn()');fire('touchstart',385);fire('touchmove',245);const cancelled=r.timers.at(-1);
   r.run("window.dispatchEvent(new Event('pagehide'))");cancelled();assert.equal(r.run('window.opened.length'),1);assert.equal(r.get('edgeOpenHint').hidden,true);assert.equal(r.run('edgeOpenTimer'),null);
   fire('touchstart',385);fire('touchmove',245);const escaped=r.timers.at(-1);fire('touchend',245);r.documentHandlers.keydown({key:'Escape'});escaped();assert.equal(r.run('window.opened.length'),1);assert.equal(r.run('gestureActive'),false);assert.equal(r.get('edgeOpenHint').hidden,true);
+});
+
+
+function readingStorage(){const values=new Map();return {getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};}
+test('leaving and returning restores deep reading locally but resets a near-top article',async()=>{
+  const storage=readingStorage(),r=await reader({demo:true,deviceStorage:storage});await flush();
+  r.run("window.scrollY=1450;document.visibilityState='hidden'");r.documentHandlers.visibilitychange();
+  assert.equal(JSON.parse(storage.getItem('fieldnotes.readingPosition')).scrollY,1450);
+  r.run("window.scrollY=0;document.visibilityState='visible'");r.documentHandlers.visibilitychange();assert.equal(r.run('window.scrollY'),1450);assert.equal(r.run('consumed.size'),0);
+  r.run("window.scrollY=400;document.visibilityState='hidden'");r.documentHandlers.visibilitychange();r.run("document.visibilityState='visible'");r.documentHandlers.visibilitychange();assert.equal(r.run('window.scrollY'),0);
+  const cold=await reader({demo:true,deviceStorage:storage});await flush();assert.equal(cold.run('window.scrollY'),0);assert.equal(cold.title(),r.title());
+});
+test('a cold offline launch restores the saved current article and scroll instead of the first cached article',async()=>{
+  const storage=readingStorage();resume.saveReadingPosition(storage,{hash:'B',scope:'all',scrollY:1600,createdAt:Date.now(),authenticated:true},800);
+  const backend=offlineBackendFor([story('A'),story('B')].map(s=>({...s,body:s.story_content,offlineReady:true}))),r=await reader({offlineBackend:backend,online:false,deviceStorage:storage});await flush();assert.equal(r.title(),'Story B');assert.equal(r.run('window.scrollY'),1600);assert.equal(r.requests.length,0);
+});
+test('startup revalidates a saved reading article and will not resurrect one read elsewhere',async()=>{
+  const storage=readingStorage();resume.saveReadingPosition(storage,{hash:'A',scope:'all',scrollY:1600,createdAt:Date.now(),authenticated:true},800);
+  const backend=offlineBackendFor([story('A'),story('B')].map(s=>({...s,body:s.story_content,offlineReady:true}))),r=await reader({offlineBackend:backend,deviceStorage:storage});await flush();assert.equal(r.title(),'Story A');assert.equal(r.run('window.scrollY'),1600);
+  r.requests[0].resolve(metadata(1));await flush();r.requests[1].resolve({stories:[story('B')],has_more:false});await flush();assert.equal(r.requests[2].path,'story?hash=A');r.requests[2].resolve({stories:[{...story('A'),read_status:1}]});await flush();assert.equal(r.title(),'Story B');assert.equal(r.run('window.scrollY'),0);
+});
+test('late body growth retries a clamped reading position until user interaction cancels it',async()=>{
+  const r=await reader({demo:true});await flush();r.run('window.scrollTo=(x,y)=>{window.scrollY=Math.min(y,500);};queueReadingScroll(1500)');assert.equal(r.run('window.scrollY'),500);assert.notEqual(r.run('pendingReadingScroll'),null);
+  r.run('window.scrollTo=(x,y)=>{window.scrollY=y;}');r.get('cardContent').handlers.load();assert.equal(r.run('window.scrollY'),1500);assert.equal(r.run('pendingReadingScroll'),null);
+  r.run("window.scrollTo=(x,y)=>{window.scrollY=Math.min(y,500);};queueReadingScroll(1500);window.dispatchEvent(new Event('touchstart'))");assert.equal(r.run('pendingReadingScroll'),null);
+});
+
+test('authoritative sync keeps a resumed cached article and does not rewind reading progress made during the fetch',async()=>{
+  const storage=readingStorage();resume.saveReadingPosition(storage,{hash:'B',scope:'all',scrollY:1600,createdAt:Date.now(),authenticated:true},800);
+  const backend=offlineBackendFor([story('A'),story('B')].map(s=>({...s,body:s.story_content,offlineReady:true}))),r=await reader({offlineBackend:backend,deviceStorage:storage});await flush();assert.equal(r.title(),'Story B');assert.equal(r.run('window.scrollY'),1600);r.run('window.scrollY=1900');
+  r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});await flush();assert.equal(r.title(),'Story B');assert.equal(r.run('window.scrollY'),1900);
 });
