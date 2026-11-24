@@ -341,3 +341,7 @@ The title returns to its original top spacing. Reading time now appears in the d
 ## v35: steady footer swipe highlights
 
 Mark read and Share now use identical dedicated glow layers under their labels and icons, rather than negatively stacked blurred pseudo-elements. The ready state changes only when the drag crosses or retreats below its threshold, so holding a qualifying drag keeps the glow steady; cancelling clears it without taking an action. The swipe-down instruction is removed entirely. Pulling down at the top still sends the card to the bottom, with the same drag bubble and release behavior.
+
+## v36: compact publication dates
+
+Publication dates use abbreviated month names (for example, Nov 24, 2026). Only articles published today or yesterday include the time. Recency follows the device's local calendar, including month/year transitions and daylight-saving changes. Date labels are refreshed on return and during the existing two-minute foreground check, without replacing article content.

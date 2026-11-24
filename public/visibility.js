@@ -44,4 +44,12 @@ export function publicationDate(story){
   const normalized=/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d(?:\.\d+)?)?$/.test(raw)?raw.replace(' ','T')+'Z':raw;
   const date=new Date(normalized);return Number.isNaN(+date)?null:date;
 }
-export function publicationLabel(story,locale,timezone){const date=publicationDate(story);return date?date.toLocaleString(locale,{month:'long',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',...(timezone?{timeZone:timezone}:{})}):'';}
+export function publicationLabel(story,locale,timezone,now=new Date()){
+  const date=publicationDate(story);if(!date)return '';
+  const zone=timezone?{timeZone:timezone}:{};
+  // Compare calendar days in the display timezone, including 23/25-hour DST days.
+  const calendar=new Intl.DateTimeFormat('en-US-u-ca-gregory-nu-latn',{year:'numeric',month:'numeric',day:'numeric',...zone});
+  const day=value=>{const parts=Object.fromEntries(calendar.formatToParts(value).map(part=>[part.type,part.value]));return Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day))/86400000;};
+  const age=day(now)-day(date),recent=age===0||age===1;
+  return date.toLocaleString(locale,{month:'short',day:'numeric',year:'numeric',...(recent?{hour:'numeric',minute:'2-digit'}:{}),...zone});
+}

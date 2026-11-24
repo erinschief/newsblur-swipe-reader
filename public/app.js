@@ -542,13 +542,14 @@ returnTidy=bindReturnTidy({page:window,document,
   createEffect:({awayMs})=>scatterDeck(document.body,{stage,stories:stories.slice(0,8),width:window.visualViewport?.width||window.innerWidth,height:window.visualViewport?.height||window.innerHeight,turn:++returnTurn,awayMs,target:()=>card.getBoundingClientRect()}),
   onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle'))
 });
-function foreground(){if(document.visibilityState!=='hidden'&&auth.hasSession()&&!demo&&Date.now()-lastSync>15000)retryUnread();}
+function refreshPublicationLabels(){for(const time of document.querySelectorAll?.('.meta time[datetime]')||[])time.textContent=publicationLabel({story_date:time.dateTime});}
+function foreground(){if(document.visibilityState==='hidden')return;refreshPublicationLabels();if(auth.hasSession()&&!demo&&Date.now()-lastSync>15000)retryUnread();}
 document.addEventListener('visibilitychange',foreground);
 window.addEventListener('pageshow',event=>{if(event.persisted)foreground();});
 navigator.serviceWorker?.addEventListener('controllerchange',()=>syncOfflineImages());
 window.addEventListener('online',()=>{if(auth.hasSession()&&!demo)retryUnread();});
 window.addEventListener('offline',()=>{if(auth.hasSession()){issue='Offline · unread sync will retry when the connection returns.';updateConnection();}});
-setInterval(()=>{if(document.visibilityState!=='hidden'&&auth.hasSession()&&!demo)retryUnread();},120000);
+setInterval(()=>{if(document.visibilityState==='hidden')return;refreshPublicationLabels();if(auth.hasSession()&&!demo)retryUnread();},120000);
 
 if('ResizeObserver'in window)new ResizeObserver(()=>applyDeck()).observe(card);
 window.addEventListener('resize',applyDeck);

@@ -37,6 +37,22 @@ test('filtered pagination follows has_more until overlap, and reports continuati
 });
 test('publication details prefer the authoritative timestamp and include date/time in local format',()=>{
   const story={story_timestamp:Date.parse('2026-11-22T18:45:00Z')/1000,story_date:'2020-01-01'};
-  assert.equal(publicationDate(story).toISOString(),'2026-11-22T18:45:00.000Z');assert.match(publicationLabel(story,'en-US','UTC'),/November 22, 2026.*6:45 PM/);
+  assert.equal(publicationDate(story).toISOString(),'2026-11-22T18:45:00.000Z');assert.match(publicationLabel(story,'en-US','UTC',new Date('2026-11-23T12:00:00Z')),/Nov 22, 2026.*6:45 PM/);
   assert.equal(publicationDate({story_date:'2026-11-22 18:45:00'}).toISOString(),'2026-11-22T18:45:00.000Z');assert.equal(publicationLabel({story_date:'invalid'}),'');
+});
+
+test('publication time appears only for today and yesterday, with abbreviated months',()=>{
+  const now=new Date('2026-11-24T00:05:00Z'),label=date=>publicationLabel({story_date:date},'en-US','UTC',now);
+  assert.match(label('2026-11-24T00:00:00Z'),/Nov 24, 2026.*12:00 AM/);
+  assert.match(label('2026-11-23T00:01:00Z'),/Nov 23, 2026.*12:01 AM/);
+  assert.equal(label('2026-11-22T23:59:00Z'),'Nov 22, 2026');
+  assert.equal(label('2026-11-25T06:00:00Z'),'Nov 25, 2026');
+  const newYear=new Date('2027-01-01T12:00:00Z');
+  assert.match(publicationLabel({story_date:'2026-12-31T15:30:00Z'},'en-US','UTC',newYear),/Dec 31, 2026.*3:30 PM/);
+  assert.equal(publicationLabel({story_date:'2026-12-30T23:59:00Z'},'en-US','UTC',newYear),'Dec 30, 2026');
+});
+test('publication recency follows the local calendar across timezone and daylight-saving boundaries',()=>{
+  assert.match(publicationLabel({story_date:'2026-11-22T09:00:00Z'},'en-US','America/Los_Angeles',new Date('2026-11-24T01:00:00Z')),/Nov 22, 2026.*1:00 AM/);
+  assert.match(publicationLabel({story_date:'2026-11-01T04:30:00Z'},'en-US','America/New_York',new Date('2026-11-02T05:30:00Z')),/Nov 1, 2026.*12:30 AM/);
+  assert.equal(publicationLabel({story_date:'2026-03-08T04:30:00Z'},'en-US','America/New_York',new Date('2026-03-09T04:30:00Z')),'Mar 7, 2026');
 });
