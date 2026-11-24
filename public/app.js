@@ -240,7 +240,6 @@ function watchPreparedBody(s){
 function render(restored=null){
   stories=stories.filter(s=>eligibleStory(s,feeds));
   pendingBody=null;content.replaceChildren();card.dataset.storyHash=stories[0]?.story_hash||'';dx=0;dy=0;pullDistance=0;dragAxis='horizontal';paint();updateRefresh();
-  $('topHint').hidden=deckTurn>0||!stories.length;
   if(scopeRead()){applyDeck();return;}
   $('read').disabled=$('share').disabled=busy||!stories.length;picker.disabled=busy;$('account').disabled=busy;
   if(!stories.length){
@@ -346,7 +345,9 @@ async function sync({refill=false,continuation=null}={}){
   })();
   return syncTask;
 }
-function highlightAction(action,ready=false){for(const name of ['read','share'])$(name).classList.toggle('is-ready',name===action&&ready);}
+function highlightAction(action,ready=false){
+  for(const name of ['read','share']){const button=$(name),active=name===action&&ready;if(button.classList.contains('is-ready')!==active)button.classList.toggle('is-ready',active);}
+}
 function setPivot(clientY){
   const rect=card.getBoundingClientRect();paperHeight=card.offsetHeight;
   card.style.transformOrigin=`50% ${pivotAt(clientY,rect.top,rect.height)}px`;

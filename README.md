@@ -337,3 +337,7 @@ Settings opens with focus on its heading, avoiding an automatic highlighted clos
 ## v34: simpler article details
 
 The title returns to its original top spacing. Reading time now appears in the details beneath the publication date, without the approximation symbol. Known author and feed title share the first details line; missing, blank, or explicit unknown-author placeholders are omitted. Dates and reading time each occupy their own line when available. This applies to active articles and previews, with extracted-text reading estimates still updating in place. Decorative mini cards also omit unknown-author placeholders.
+
+## v35: steady footer swipe highlights
+
+Mark read and Share now use identical dedicated glow layers under their labels and icons, rather than negatively stacked blurred pseudo-elements. The ready state changes only when the drag crosses or retreats below its threshold, so holding a qualifying drag keeps the glow steady; cancelling clears it without taking an action. The swipe-down instruction is removed entirely. Pulling down at the top still sends the card to the bottom, with the same drag bubble and release behavior.

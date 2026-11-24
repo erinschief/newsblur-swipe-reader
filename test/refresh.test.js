@@ -293,3 +293,13 @@ test('article details omit missing authors and place reading time directly after
   r.run("fillStory(document.getElementById('detailsFixture'),{story_title:'Fixture',story_feed_id:'1',story_authors:' Writer ',story_content:'Body'})");
   const meta=r.get('detailsFixture').children.find(node=>node.className==='meta');assert.equal(meta.children[0].textContent,'Writer · The Everyday');assert.equal(meta.children[1].className,'reading-time','missing date leaves no blank row');
 });
+
+test('both footer glows stay ready during a held swipe and clear on retreat or cancellation',async()=>{
+  const r=await reader({demo:true});await flush();const title=r.title();
+  for(const [distance,active,other]of [[140,'read','share'],[-140,'share','read']]){
+    r.run(`gestureActive=dragging=true;dragAxis='horizontal';dx=${distance};paint()`);
+    for(let i=0;i<4;i++){await flush();r.run('updateRefresh();applyDeck();paint()');assert.equal(r.get(active).classList.contains('is-ready'),true);assert.equal(r.get(other).classList.contains('is-ready'),false);assert.equal(r.title(),title);assert.equal(r.run('consumed.size'),0);}
+    r.run(`dx=${distance/2};paint()`);assert.equal(r.get(active).classList.contains('is-ready'),false);
+    r.run(`dx=${distance};paint();resetDrag()`);assert.equal(r.get(active).classList.contains('is-ready'),false);
+  }
+});
