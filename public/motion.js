@@ -1,5 +1,5 @@
 import {paperTransform} from './deck.js';
-import {knownAuthor} from './logic.js';
+import {articleAuthor} from './logic.js';
 // Article content only translates. The resting paper outline stays unchanged.
 export function swipeTransform(dx){return `translate3d(${dx}px,${-Math.min(10,Math.abs(dx)*.04)}px,0) rotate(0deg)`;}
 export function cardFrame({axis='horizontal',dx=0,dy=0,pose,height}){
@@ -40,14 +40,14 @@ export function scatteredLayout(count,{width,height,turn=0,awayMs=0}){
 }
 
 // Temporary title/author snapshots only. The real article and scroll never move.
-export function scatterDeck(container,{stage,stories,width,height,turn=0,awayMs=0,target,reducedMotion=false,schedule=setTimeout,unschedule=clearTimeout}){
+export function scatterDeck(container,{stage,stories,feeds={},width,height,turn=0,awayMs=0,target,reducedMotion=false,schedule=setTimeout,unschedule=clearTimeout}){
   if(reducedMotion||!container.animate||!stories.length)return {play:()=>Promise.resolve(),cancel:()=>{}};
   const layout=scatteredLayout(stories.length,{width,height,turn,awayMs}),doc=container.ownerDocument;
   const overlay=doc.createElement('div');overlay.className='return-tidy';overlay.setAttribute('aria-hidden','true');
   const underlay=doc.createElement('div');underlay.className='return-tidy return-tidy-under';underlay.setAttribute('aria-hidden','true');
   const cards=layout.cards.map((pose,i)=>{
     const card=doc.createElement('div'),skin=doc.createElement('div'),title=doc.createElement('h2'),author=doc.createElement('p');
-    card.className='return-card';skin.className='return-card-paper';title.textContent=stories[i].story_title||'Untitled story';author.textContent=knownAuthor(stories[i].story_authors)||stories[i].publisher||'';author.hidden=!author.textContent;
+    card.className='return-card';skin.className='return-card-paper';title.textContent=stories[i].story_title||'Untitled story';author.textContent=articleAuthor(stories[i],feeds[stories[i].story_feed_id])||feeds[stories[i].story_feed_id]?.feed_title||stories[i].publisher||'';author.hidden=!author.textContent;
     card.style.width=layout.width+'px';card.style.height=layout.height+'px';card.style.transform=`translate3d(${pose.x}px,${pose.y}px,0) rotate(${pose.angle}deg)`;
     card.append(skin,title,author);overlay.append(card);return {card,skin,pose};
   });

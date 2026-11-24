@@ -53,3 +53,8 @@ test('credentials and unapproved image URLs are excluded from article records',(
 test('a new read supersedes a failed queued unread while preserving other offline changes',async()=>{
  const s=setup(),a=story(1),b=story(2);s.library.reconcile([a,b],{feeds,folders:[]});await s.library.restore(a,{queueWrite:true});await s.library.markRead(b,{queueWrite:true});await assert.rejects(s.library.flush(async()=>{throw Error('Too old');}),/Too old/);await s.library.beforeRead(a.story_hash);assert.equal(s.library.pending,1);assert.equal(s.stored.pending[0].hash,b.story_hash);
 });
+
+test('newsletter identity survives offline reload without retaining the feed email address',async()=>{
+ const s=setup();s.library.reconcile([story(1)],{feeds:{1:{feed_title:'Newsletter',active:true,nt:1,feed_address:'newsletter:123:sender@example.test'}},folders:[]});await s.library.commit();
+ const reopened=await s.make().load();assert.equal(reopened.feeds['1'].is_newsletter,true);assert.equal(reopened.feeds['1'].feed_address,undefined);
+});

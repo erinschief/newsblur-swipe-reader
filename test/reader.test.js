@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel} from '../public/logic.js';
+import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl} from '../public/logic.js';
 import {api,requestFor} from '../public/newsblur.js';
 import {createApp} from '../server.js';
 test('direction lock protects native scrolling and threshold requires release distance',()=>{assert.equal(direction(4,2),null);assert.equal(direction(20,80),'vertical');assert.equal(direction(80,20),'horizontal');assert.equal(releaseAction(107,'horizontal'),null);assert.equal(releaseAction(-108,'horizontal'),'share');assert.equal(releaseAction(108,'horizontal'),'read');assert.equal(releaseAction(180,'vertical'),null);});
@@ -26,4 +26,22 @@ test('reading estimates use 225 words per minute, round up and omit empty bodies
   assert.equal(readingTimeLabel('word '.repeat(225)), '1 min read');
   assert.equal(readingTimeLabel('word '.repeat(226)), '2 min read');
   assert.equal(readingTimeLabel('word\n'.repeat(1125)), '5 min read');
+});
+
+test('newsletter detection uses NewsBlur feed metadata and permalinks, and excludes sender bylines',()=>{
+  for(const feed of [{is_newsletter:true},{feed_address:'newsletter:123:sender@example.test'},{feed_address:'http://newsletter:123:sender@example.test'}]){assert.equal(isNewsletter({},feed),true);assert.equal(articleAuthor({story_authors:'Sender <sender@example.test>'},feed),'');}
+  const story={story_permalink:'https://www.newsblur.com/newsletters/story/123:abcdef/',story_authors:'Sender'};assert.equal(isNewsletter(story),true);assert.equal(articleAuthor(story),'');assert.equal(articleUrl(story),story.story_permalink);
+  assert.equal(articleUrl({story_hash:'123:abcdef',story_permalink:'https://publisher.example.test/landing'}, {is_newsletter:true}),'https://www.newsblur.com/newsletters/story/123%3Aabcdef/');
+  assert.equal(isNewsletter({story_permalink:'https://newsblur.com.evil.test/newsletters/story/123:x/'}),false);
+});
+test('bylines omit author names contained as full phrases in feed titles, ignoring case and punctuation',()=>{
+  for(const title of ["John Smith’s Blog",'Notes by JOHN SMITH','John Smith'])assert.equal(articleAuthor({story_authors:' John Smith '},{feed_title:title}),'');
+  assert.equal(articleAuthor({story_authors:'Ann'},{feed_title:'Annual Review'}),'Ann');
+  assert.equal(articleAuthor({story_authors:'Another Writer'},{feed_title:'John Smith'}),'Another Writer');
+  assert.equal(articleAuthor({story_authors:''},{feed_title:'John Smith'}),'');
+});
+test('feed article links accept only web URLs and never construct an auth URL',()=>{
+  assert.equal(articleUrl({story_permalink:'https://example.test/article'}),'https://example.test/article');
+  for(const story_permalink of ['javascript:alert(1)','data:text/html,test','file:///etc/passwd','invalid'])assert.equal(articleUrl({story_permalink}),'');
+  assert.equal(articleUrl({story_hash:'invalid',is_newsletter:true}),'');
 });

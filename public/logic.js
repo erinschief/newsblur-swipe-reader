@@ -18,3 +18,22 @@ export function readingTimeLabel(text){
 }
 
 export function knownAuthor(value){const author=typeof value==='string'?value.trim():'';return /^unknown(?: author)?$/i.test(author)?'':author;}
+
+export function isNewsletter(story={},feed={}){
+  if(story.is_newsletter===true||feed.is_newsletter===true||feed.is_newsletter===1||/^(?:https?:\/\/)?newsletter:/i.test(feed.feed_address||''))return true;
+  try{const url=new URL(story.story_permalink);return ['newsblur.com','www.newsblur.com'].includes(url.hostname)&&/^\/newsletters\/story\//.test(url.pathname);}catch{return false;}
+}
+export function articleAuthor(story,feed={}){
+  if(isNewsletter(story,feed))return '';
+  const author=knownAuthor(story.story_authors),title=feed.feed_title||story.publisher||'';
+  const normalize=value=>value.normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const name=normalize(author);
+  return name&&(' '+normalize(title)+' ').includes(' '+name+' ')?'':author;
+}
+export function articleUrl(story,feed={}){
+  if(isNewsletter(story,feed)){
+    try{const url=new URL(story.story_permalink);if(['newsblur.com','www.newsblur.com'].includes(url.hostname)&&url.protocol==='https:'&&/^\/newsletters\/story\//.test(url.pathname))return url.href;}catch{}
+    return /^\d+:[\w-]+$/.test(story.story_hash||'')?'https://www.newsblur.com/newsletters/story/'+encodeURIComponent(story.story_hash)+'/':'';
+  }
+  try{const url=new URL(story.story_permalink);return ['https:','http:'].includes(url.protocol)?url.href:'';}catch{return '';}
+}

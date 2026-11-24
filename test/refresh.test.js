@@ -34,15 +34,15 @@ const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
 async function reader({demo=false,share,updating=false,offlineBackend,online=true}={}){
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
   get('undoToast').hidden=true;get('stage').layers=Array.from({length:3},()=>new Element());
-  const requests=[],timers=[];let retry;
+  const requests=[],timers=[],documentHandlers={};let retry;
   const api=(path,body,options={})=>new Promise((resolve,reject)=>{requests.push({path,resolve,reject,signal:options.signal});options.signal?.addEventListener('abort',()=>reject(Object.assign(Error('Cancelled for update'),{name:'AbortError'})),{once:true});});
   const page=new EventTarget();Object.assign(page,{innerHeight:800,innerWidth:390,scrollY:0,scrollTo:(x,y)=>{page.scrollY=y;}});
   if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
   const storage={getItem:()=>null,setItem:()=>{},removeItem:()=>{}};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,...offlineModule,createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:()=>{}},navigator:{onLine:online,share},location:{href:'https://reader.example/'},localStorage:storage,sessionStorage:storage,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:fn=>timers.push(fn),clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,...offlineModule,createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{documentHandlers[name]=fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/'},localStorage:storage,sessionStorage:storage,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:fn=>timers.push(fn),clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
   const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
   vm.runInContext(source,context);
-  return {get,requests,timers,update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent||(!get('feedRead').hidden?get('feedReadTitle').textContent:undefined)};
+  return {get,requests,timers,documentHandlers,update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent||(!get('feedRead').hidden?get('feedReadTitle').textContent:undefined)};
 }
 
 test('empty-feed copy distinguishes refresh, failure, stale positive counts, and confirmed completion',()=>{
@@ -302,4 +302,20 @@ test('both footer glows stay ready during a held swipe and clear on retreat or c
     r.run(`dx=${distance/2};paint()`);assert.equal(r.get(active).classList.contains('is-ready'),false);
     r.run(`dx=${distance};paint();resetDrag()`);assert.equal(r.get(active).classList.contains('is-ready'),false);
   }
+});
+
+test('right-edge inward swipe opens the article only on release and preserves unread, scroll and queue',async()=>{
+  const r=await reader({demo:true});await flush();const title=r.title();
+  r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});
+  r.run('window.scrollY=240;window.opened=[];window.open=(...args)=>window.opened.push(args)');
+  const point=(x,y=300)=>({identifier:8,clientX:x,clientY:y});
+  const fire=(type,x,y=300)=>{let prevented=false;const event={target:r.get('card'),cancelable:true,preventDefault:()=>prevented=true,touches:type==='touchend'?[]:[point(x,y)],changedTouches:[point(x,y)]};r.get('card').handlers[type]?.(event);r.documentHandlers[type](event);return prevented;};
+  fire('touchstart',385);assert.equal(fire('touchmove',245),true);assert.equal(r.run('window.opened.length'),0);assert.equal(r.get('edgeOpenHint').classList.contains('ready'),true);
+  fire('touchend',245);assert.equal(r.run('window.opened.length'),1);assert.equal(r.run('window.opened[0][0]'),'https://example.com/?story=0');assert.equal(r.run('window.opened[0][2]'),'noopener,noreferrer');
+  assert.equal(r.title(),title);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('window.scrollY'),240);assert.equal(r.run('gestureActive'),false);assert.equal(r.requests.length,0);
+  fire('touchstart',385);fire('touchmove',340);fire('touchend',340);assert.equal(r.run('window.opened.length'),1,'short edge swipe cancels');
+  fire('touchstart',385);fire('touchmove',245);fire('touchmove',350);fire('touchend',350);assert.equal(r.run('window.opened.length'),1,'retreat cancels');
+  fire('touchstart',385);fire('touchmove',245);r.documentHandlers.touchcancel({});fire('touchend',245);assert.equal(r.run('window.opened.length'),1,'interruption cancels');
+  fire('touchstart',385);assert.equal(fire('touchmove',385,160),false);fire('touchend',385,160);assert.equal(r.run('window.opened.length'),1,'vertical edge scrolling stays native');
+  fire('touchstart',385,790);assert.equal(fire('touchmove',245,600),false);fire('touchend',245,600);assert.equal(r.run('window.opened.length'),1,'home-bar starts stay protected');
 });

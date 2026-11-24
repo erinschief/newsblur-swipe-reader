@@ -3,8 +3,8 @@ import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
 import {swipeAway,swipeTransform,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
-import {bindSwipe,atArticleEnd,atArticleTop} from './gestures.js';
-import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,knownAuthor} from './logic.js';
+import {bindSwipe,bindEdgeOpen,isRightEdge,atArticleEnd,atArticleTop} from './gestures.js';
+import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl} from './logic.js';
 import {appendUnread,libraryOptions,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume} from './resume.js';
@@ -197,7 +197,9 @@ function fillStory(target,s){
   const h=document.createElement('h1');h.className='article-title';h.textContent=s.story_title;target.append(h);
   const reading=document.createElement('span');reading.className='reading-time';
   const m=document.createElement('div');m.className='meta';
-  m.append(document.createTextNode([knownAuthor(s.story_authors),s.publisher||feeds[s.story_feed_id]?.feed_title||'NewsBlur'].filter(Boolean).join(' · ')));
+  m.append(document.createTextNode([articleAuthor(s,feeds[s.story_feed_id]),feeds[s.story_feed_id]?.feed_title||s.publisher||'NewsBlur'].filter(Boolean).join(' · ')));
+  const linkUrl=articleUrl(s,feeds[s.story_feed_id]);
+  if(linkUrl){const link=document.createElement('a');link.className='open-original';link.href=linkUrl;link.target='_blank';link.rel='noopener noreferrer';link.textContent='↗';link.setAttribute('aria-label','Open article in browser');link.title='Open article';m.append(link);}
   const published=publicationDate(s);
   if(published){const time=document.createElement('time');time.dateTime=published.toISOString();time.textContent=publicationLabel(s);m.append(time);}
   m.append(reading);target.append(m);
@@ -433,7 +435,7 @@ function resetDrag(){
   if(!busy){flushPreparedBody();window.dispatchEvent(new Event('fieldnotes:idle'));}
 }
 bindSwipe(card,{
-  canStart:()=>!busy&&!scopeEntryAnimation&&stories.length>0,
+  canStart:({x})=>!isRightEdge(x,window.innerWidth)&&!busy&&!scopeEntryAnimation&&stories.length>0,
   canPullDown:()=>atArticleTop(card.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis!=='horizontal'?dy:0),
   canPullUp:()=>atArticleEnd($('articleEnd')?.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis==='up'?dy:0),
   onStart:({y})=>{
@@ -447,6 +449,25 @@ bindSwipe(card,{
   onPull:distance=>{dragging=true;dragAxis='up';card.classList.add('dragging');pullDistance=distance;dy=-distance;if(!frame)frame=requestAnimationFrame(paint);},
   onPullDown:distance=>{dragging=true;dragAxis='down';card.classList.add('dragging');pullDistance=distance;dy=distance;pullAnchor=topAnchor;if(!frame)frame=requestAnimationFrame(paint);},
   onCancel:resetDrag,onRelease:act
+});
+function openCurrentArticle(){
+  const story=stories[0],url=story&&articleUrl(story,feeds[story.story_feed_id]);
+  if(!url){status.textContent='No article link is available.';return;}
+  try{window.open(url,'_blank','noopener,noreferrer');}catch{status.textContent='Use the open-article link beside the feed title.';}
+}
+function cancelEdgeOpen(){
+  gestureActive=false;$('edgeOpenHint').hidden=true;$('edgeOpenHint').classList.remove('ready');
+  if(!busy){flushPreparedBody();window.dispatchEvent(new Event('fieldnotes:idle'));}
+}
+bindEdgeOpen(document,{
+  viewportWidth:()=>window.innerWidth,
+  canStart:({y})=>{
+    if(busy||gestureActive||scopeEntryAnimation||!stories.length||stage.hidden||$('settings').open||$('login').open||$('aboutPopover').hidden===false)return false;
+    const rect=card.getBoundingClientRect();return card.dataset.storyHash===stories[0].story_hash&&y>=Math.max(0,rect.top)&&y<=Math.min(window.innerHeight,rect.bottom);
+  },
+  onStart:()=>{gestureActive=true;const hint=$('edgeOpenHint');hint.hidden=false;hint.style.opacity='0';hint.style.transform='translateY(-50%) translateX(30px)';highlightAction(null);},
+  onMove:distance=>{const progress=Math.min(distance/threshold,1),hint=$('edgeOpenHint');hint.style.opacity=String(progress);hint.style.transform=`translateY(-50%) translateX(${(1-progress)*30}px)`;hint.classList.toggle('ready',progress===1);},
+  onCancel:cancelEdgeOpen,onOpen:openCurrentArticle
 });
 function resetCompletion(notify=true){
   completionPull=0;completionTarget=null;gestureActive=false;
@@ -539,7 +560,7 @@ let returnTurn=0;
 returnTidy=bindReturnTidy({page:window,document,
   canPlay:()=>!scopeEntryAnimation&&stories.length>0&&card.dataset.storyHash===stories[0]?.story_hash&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&$('aboutPopover').hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&(window.visualViewport?.scale||1)===1,
   everyReturn:()=>settings.tidyEveryReturn(),
-  createEffect:({awayMs})=>scatterDeck(document.body,{stage,stories:stories.slice(0,8),width:window.visualViewport?.width||window.innerWidth,height:window.visualViewport?.height||window.innerHeight,turn:++returnTurn,awayMs,target:()=>card.getBoundingClientRect()}),
+  createEffect:({awayMs})=>scatterDeck(document.body,{stage,feeds,stories:stories.slice(0,8),width:window.visualViewport?.width||window.innerWidth,height:window.visualViewport?.height||window.innerHeight,turn:++returnTurn,awayMs,target:()=>card.getBoundingClientRect()}),
   onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle'))
 });
 function refreshPublicationLabels(){for(const time of document.querySelectorAll?.('.meta time[datetime]')||[])time.textContent=publicationLabel({story_date:time.dateTime});}

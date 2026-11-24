@@ -11,9 +11,9 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
   const ignored=target=>target?.closest?.('a,button,input,select,textarea');
   function begin(id,x,y,target,kind){
     // Read the fixed home-bar guard once at gesture start, never while tracking.
-    const safeArea=surface.ownerDocument?.getElementById?.('gestureSafeArea')?.getBoundingClientRect();
+    const safeArea=(surface.ownerDocument||surface).getElementById?.('gestureSafeArea')?.getBoundingClientRect();
     if(safeArea&&safeArea.bottom>safeArea.top&&y>=safeArea.top&&y<=safeArea.bottom)return;
-    if(!canStart()||ignored(target))return;
+    if(!canStart({x,y,target})||ignored(target))return;
     active={id,x,y,axis:null,kind,pullAllowed:false,downAllowed:false,verticalMode:null};onStart({x,y});active.pullAllowed=canPullUp();active.downAllowed=canPullDown();
   }
   function move(id,x,y,event){
@@ -82,5 +82,15 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     // Descendants' implicit capture can be lost and bubble through the article.
     // That is not a loss of this surface's active pointer.
     if(event.target===surface&&active?.kind==='pointer'&&active.id===event.pointerId)cancel();
+  });
+}
+
+export function isRightEdge(x,width){return Number.isFinite(width)&&width>0&&x>=width-24&&x<=width;}
+// Reserve edge-origin swipes for opening, keeping ordinary article swipes separate.
+export function bindEdgeOpen(surface,{canStart,viewportWidth,onStart,onMove,onCancel,onOpen}){
+  bindSwipe(surface,{
+    canStart:point=>isRightEdge(point.x,viewportWidth())&&canStart(point),onStart,
+    onMove:dx=>onMove(Math.max(0,-dx)),onCancel,
+    onRelease:(action,dx)=>{try{if(action==='share'&&dx<=-threshold)onOpen();}finally{onCancel();}}
   });
 }

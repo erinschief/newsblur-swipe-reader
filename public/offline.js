@@ -1,6 +1,7 @@
+import {isNewsletter} from './logic.js';
 import {eligibleStory,publicationDate,hasMoreStories,storyScore} from './visibility.js';
 export const OFFLINE_LIMIT=50;
-const fields=['story_hash','story_feed_id','story_title','story_authors','publisher','story_date','story_timestamp','story_permalink','story_content','body','image_urls','intelligence','score','read_status','textFailed','offlineReady','offlineImages'];
+const fields=['story_hash','is_newsletter','story_feed_id','story_title','story_authors','publisher','story_date','story_timestamp','story_permalink','story_content','body','image_urls','intelligence','score','read_status','textFailed','offlineReady','offlineImages'];
 export function savedStory(story){return Object.fromEntries(fields.filter(key=>story[key]!==undefined).map(key=>[key,story[key]]));}
 export function oldestUnread(stories,feeds,excluded=new Set()){
   const unique=new Map();for(const story of stories)if(story?.story_hash&&!excluded.has(story.story_hash)&&Number(story.read_status)!==1&&eligibleStory(story,feeds))unique.set(story.story_hash,story);
@@ -41,7 +42,7 @@ export function createOfflineLibrary({backend=indexedLibrary(),now=Date.now,sche
     reconcile(stories,{feeds,folders,excluded=new Set()}={}){
       if(!enabled)return;
       const old=new Map(state.stories.map(story=>[story.story_hash,story]));
-      state.feeds=Object.fromEntries(Object.entries(feeds).map(([id,feed])=>[id,Object.fromEntries(['feed_title','active','nt','ps','ng'].filter(key=>feed[key]!==undefined).map(key=>[key,feed[key]]))]));state.folders=folders;
+      state.feeds=Object.fromEntries(Object.entries(feeds).map(([id,feed])=>[id,{...Object.fromEntries(['feed_title','active','nt','ps','ng'].filter(key=>feed[key]!==undefined).map(key=>[key,feed[key]])),is_newsletter:isNewsletter({},feed)}]));state.folders=folders;
       const omitted=new Set([...excluded,...state.pending.filter(item=>item.action==='read').map(item=>item.hash)]);
       state.stories=oldestUnread(stories,state.feeds,omitted).map(story=>{const cached=old.get(story.story_hash);return savedStory(cached?.offlineReady&&cached.story_content===story.story_content?{...story,body:cached.body,offlineReady:true,textFailed:false}:story);});
       state.verifiedAt=now();later();return state.stories;
