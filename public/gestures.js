@@ -41,6 +41,8 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     if(!active||active.id!==id)return;
     if(cancelForSelection())return;
     const dx=x-active.x,dy=y-active.y;
+    // Leave normal link taps (including small finger jitter) entirely native.
+    if(active.link&&!active.axis&&Math.hypot(dx,dy)<16)return;
     const eligibleDirection=(dy<0&&active.pullAllowed)||(dy>0&&active.downAllowed);
     if(!active.axis&&eligibleDirection&&Math.abs(dy)>Math.abs(dx)*1.25&&event.cancelable)event.preventDefault();
     active.axis ||= direction(dx,dy);
@@ -48,6 +50,7 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
       if(!active.verticalMode&&eligibleDirection)active.verticalMode=dy<0?'up':'down';
       if(active.verticalMode){
         if(!event.cancelable){cancel();return;}
+        capturePointer();
         if(allowLinkStart&&active.link)blockedClick={link:active.link,until:Date.now()+1000};
         event.preventDefault();
         if(active.verticalMode==='up')onPull(Math.max(0,-dy));else onPullDown(Math.max(0,dy));
@@ -55,10 +58,12 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
       return;
     }
     if(active.axis!=='horizontal')return;
+    capturePointer();
     if(allowLinkStart&&active.link)blockedClick={link:active.link,until:Date.now()+1000};
     if(event.cancelable)event.preventDefault();
     onMove(dx);
   }
+  function capturePointer(){if(active?.kind!=='pointer'||active.captured)return;active.captured=true;try{surface.setPointerCapture(active.id);}catch{/* Document-level tracking does not require capture. */}}
   function cancel(){if(!active)return;active=null;onCancel();}
   function cancelForSelection(){if(active&&changedSelection(active.selection,selectedRanges(document))){cancel();return true;}return false;}
   document.addEventListener?.('selectionchange',cancelForSelection);
@@ -105,9 +110,7 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
   surface.addEventListener('pointerdown',event=>{
     if(event.pointerType==='touch'||!event.isPrimary||event.button!==0)return;
     begin(event.pointerId,event.clientX,event.clientY,event.target,'pointer');
-    if(active?.kind==='pointer'){
-      try{surface.setPointerCapture(event.pointerId);}catch{/* Capture may be unavailable for synthetic input. */}
-    }
+    if(active?.kind==='pointer'&&!active.link)capturePointer();
   });
   surface.addEventListener('pointermove',event=>{
     if(active?.kind==='pointer')move(event.pointerId,event.clientX,event.clientY,event);

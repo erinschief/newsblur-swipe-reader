@@ -457,6 +457,7 @@ bindSwipe(card,{
   onCancel:resetDrag,onRelease:act
 });
 function dismissEdgeOpen(){
+  if(edgeAwaitingTap&&status.textContent==='Opening article. If nothing opens, tap the open icon.')status.textContent='';
   edgeAwaitingTap=false;const hint=$('edgeOpenHint');hint.hidden=true;hint.tabIndex=-1;hint.setAttribute('aria-hidden','true');hint.classList.remove('ready','awaiting-tap');
 }
 function openCurrentArticle(){
@@ -464,9 +465,10 @@ function openCurrentArticle(){
   if(!url){status.textContent='No article link is available.';return;}
   const hint=$('edgeOpenHint');hint.href=url;hint.tabIndex=0;hint.removeAttribute('aria-hidden');hint.setAttribute('aria-label','Tap to open article');hint.title='Tap to open article';hint.classList.add('ready','awaiting-tap');edgeAwaitingTap=true;
   status.textContent='Opening article. If nothing opens, tap the open icon.';
-  // Use the same anchor activation as the working title tap, synchronously
-  // during release. A native link remains available if iOS blocks that handoff.
-  try{(content.querySelector('.article-title a')||hint).click();}catch{status.textContent='Tap the open icon or article title to open it.';}
+  // Following the URL in the current browsing context does not require popup
+  // permission or synthetic click activation after a touch drag.
+  saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:story.story_hash,scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:!demo,deckTurn,consumedDemo:demo?[...consumed]:[]});
+  try{location.assign(url);}catch{status.textContent='Tap the open icon or article title to open it.';}
 }
 function cancelEdgeOpen(){
   gestureActive=false;const hint=$('edgeOpenHint');

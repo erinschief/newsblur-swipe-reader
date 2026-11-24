@@ -397,3 +397,9 @@ Vertical movement away from the article boundaries remains native page scrolling
 The right-edge release now activates the current article's actual title anchor synchronously, rather than calling `window.open`. This uses the same URL, target, and opener/referrer protection as the working title tap. The normal cancellation paths still never open a link or mark anything read.
 
 Because iOS may reject automatic opening after a drag, the circular open icon is also a real link: if no browser opens, it remains tappable instead of disappearing silently. Browser handoff, leaving the page, or tapping elsewhere dismisses it. It remains keyboard accessible while awaiting a tap, and uses the same feed/newsletter destination. Verify an edge release on iPhone, compare with a title tap, and, if Safari requires direct activation, tap the retained circle. The story and reading position remain unchanged.
+
+## v45: restore native title taps and avoid popup-dependent opening
+
+Link touches now remain fully native until movement clearly becomes a drag. Small finger movement no longer calls `preventDefault` at an article boundary, and mouse/pen pointer capture is deferred for links so a normal click reaches the title anchor. Card swipes over linked text, vertical scrolling, and selection protection remain available.
+
+The edge action now follows the article URL directly with top-level navigation instead of `window.open` or a synthetic title click. This avoids popup activation requirements after a swipe. The reading position and current story are saved only in device-local session storage before leaving; a normal browser Back can return to the reader. iOS controls whether an out-of-scope destination appears in its browser view or navigates the current view. The circular animation is unchanged, and the icon is itself a native link if navigation is rejected. Test native title taps with slight finger movement, title drags, and edge release on the iPhone.

@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 import {bindSwipe,atArticleEnd,atArticleTop} from '../public/gestures.js';
 import {direction} from '../public/logic.js';
 function setup({atEnd=false,atTop=false,safeTop,allowLinkStart=false}={}){
-  const handlers={},moves=[],actions=[],pulls=[],downPulls=[],releases=[];let resets=0,allowed=true,selection=null;const documentHandlers={};
-  const card={ownerDocument:{getSelection:()=>selection,addEventListener:(name,fn)=>documentHandlers[name]=fn,getElementById:()=>safeTop===undefined?null:{getBoundingClientRect:()=>({top:safeTop,bottom:844})}},addEventListener:(name,fn,options)=>handlers[name]={fn,options},setPointerCapture:()=>{}};
+  const handlers={},moves=[],actions=[],pulls=[],downPulls=[],releases=[];let resets=0,captures=0,allowed=true,selection=null;const documentHandlers={};
+  const card={ownerDocument:{getSelection:()=>selection,addEventListener:(name,fn)=>documentHandlers[name]=fn,getElementById:()=>safeTop===undefined?null:{getBoundingClientRect:()=>({top:safeTop,bottom:844})}},addEventListener:(name,fn,options)=>handlers[name]={fn,options},setPointerCapture:()=>{captures++;}};
   bindSwipe(card,{allowLinkStart,canStart:()=>allowed,onStart:()=>{},onMove:x=>moves.push(x),onCancel:()=>resets++,canPullDown:()=>atTop,onPullDown:d=>downPulls.push(d),canPullUp:()=>atEnd,onPull:d=>pulls.push(d),onRelease:(a,dx,motion)=>{actions.push(a);releases.push({a,dx,motion});}});
   const fire=(name,props={})=>{let prevented=false;handlers[name].fn({target:card,cancelable:true,preventDefault:()=>prevented=true,...props});return prevented;};
   const point=(x,y=0)=>({identifier:7,clientX:x,clientY:y});
   const start=(x=200,y=0)=>fire('touchstart',{touches:[point(x,y)],changedTouches:[point(x,y)]});
   const move=(x,y=0)=>fire('touchmove',{touches:[point(x,y)]});
   const end=x=>fire('touchend',{touches:[],changedTouches:[point(x)]});
-  return {handlers,card,fire,start,move,end,point,moves,actions,pulls,downPulls,releases,setSelection:value=>selection=value,selectionChange:()=>documentHandlers.selectionchange(),setTop:value=>atTop=value,setEnd:value=>atEnd=value,get resets(){return resets;},disable:()=>allowed=false};
+  return {handlers,card,fire,start,move,end,point,moves,actions,pulls,downPulls,releases,setSelection:value=>selection=value,selectionChange:()=>documentHandlers.selectionchange(),setTop:value=>atTop=value,setEnd:value=>atEnd=value,get captures(){return captures;},get resets(){return resets;},disable:()=>allowed=false};
 }
 test('Safari touch swipe follows thumb and commits only at release',()=>{
   const s=setup();s.start();assert.equal(s.move(70),true);assert.deepEqual(s.moves,[-130]);assert.deepEqual(s.actions,[]);s.end(70);assert.deepEqual(s.actions,['share']);assert.equal(s.resets,0,'committed release must retain the drag offset for departure');assert.equal(s.handlers.touchmove.options.passive,false);
@@ -164,4 +164,17 @@ test('programmatic title activation does not consume the guard against the edge 
   assert.equal(s.fire('click',{target,detail:0,stopImmediatePropagation:()=>{}}),false);
   assert.equal(s.fire('click',{target:{closest:()=>({})},detail:1,stopImmediatePropagation:()=>{}}),false);
   assert.equal(s.fire('click',{target,detail:1,stopImmediatePropagation:()=>{}}),true);
+});
+
+test('linked title taps tolerate finger jitter at either article boundary without cancelling native navigation',()=>{
+  for(const [x,y]of [[202,303],[198,297],[206,301]]){
+    const s=setup({allowLinkStart:true,atTop:true,atEnd:true}),link={},target={closest:selector=>selector==='a'?link:null};
+    s.fire('touchstart',{target,touches:[s.point(200,300)],changedTouches:[s.point(200,300)]});assert.equal(s.move(x,y),false);assert.deepEqual(s.moves,[]);assert.deepEqual(s.pulls,[]);assert.deepEqual(s.downPulls,[]);
+    s.fire('touchend',{touches:[],changedTouches:[s.point(x,y)]});assert.equal(s.fire('click',{target,detail:1,stopImmediatePropagation:()=>{}}),false);assert.deepEqual(s.actions,[]);
+  }
+});
+test('linked mouse and pen taps do not capture the pointer until a real drag is recognized',()=>{
+  const s=setup({allowLinkStart:true}),link={},target={closest:selector=>selector==='a'?link:null},props={target,pointerType:'mouse',isPrimary:true,button:0,pointerId:1,clientX:200,clientY:300};
+  s.fire('pointerdown',props);assert.equal(s.captures,0);s.fire('pointermove',{...props,clientX:205});assert.equal(s.captures,0);s.fire('pointerup',{...props,clientX:205});assert.deepEqual(s.actions,[]);
+  s.fire('pointerdown',props);s.fire('pointermove',{...props,clientX:340});assert.equal(s.captures,1);s.fire('pointerup',{...props,clientX:340});assert.deepEqual(s.actions,['read']);
 });
