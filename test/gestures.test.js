@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 import {bindSwipe,atArticleEnd,atArticleTop} from '../public/gestures.js';
 import {direction} from '../public/logic.js';
 function setup({atEnd=false,atTop=false,safeTop}={}){
-  const handlers={},moves=[],actions=[],pulls=[],downPulls=[],releases=[];let resets=0,allowed=true;
-  const card={ownerDocument:{getElementById:()=>safeTop===undefined?null:{getBoundingClientRect:()=>({top:safeTop,bottom:844})}},addEventListener:(name,fn,options)=>handlers[name]={fn,options},setPointerCapture:()=>{}};
+  const handlers={},moves=[],actions=[],pulls=[],downPulls=[],releases=[];let resets=0,allowed=true,selection=null;const documentHandlers={};
+  const card={ownerDocument:{getSelection:()=>selection,addEventListener:(name,fn)=>documentHandlers[name]=fn,getElementById:()=>safeTop===undefined?null:{getBoundingClientRect:()=>({top:safeTop,bottom:844})}},addEventListener:(name,fn,options)=>handlers[name]={fn,options},setPointerCapture:()=>{}};
   bindSwipe(card,{canStart:()=>allowed,onStart:()=>{},onMove:x=>moves.push(x),onCancel:()=>resets++,canPullDown:()=>atTop,onPullDown:d=>downPulls.push(d),canPullUp:()=>atEnd,onPull:d=>pulls.push(d),onRelease:(a,dx,motion)=>{actions.push(a);releases.push({a,dx,motion});}});
   const fire=(name,props={})=>{let prevented=false;handlers[name].fn({target:card,cancelable:true,preventDefault:()=>prevented=true,...props});return prevented;};
   const point=(x,y=0)=>({identifier:7,clientX:x,clientY:y});
   const start=(x=200,y=0)=>fire('touchstart',{touches:[point(x,y)],changedTouches:[point(x,y)]});
   const move=(x,y=0)=>fire('touchmove',{touches:[point(x,y)]});
   const end=x=>fire('touchend',{touches:[],changedTouches:[point(x)]});
-  return {handlers,card,fire,start,move,end,point,moves,actions,pulls,downPulls,releases,setTop:value=>atTop=value,setEnd:value=>atEnd=value,get resets(){return resets;},disable:()=>allowed=false};
+  return {handlers,card,fire,start,move,end,point,moves,actions,pulls,downPulls,releases,setSelection:value=>selection=value,selectionChange:()=>documentHandlers.selectionchange(),setTop:value=>atTop=value,setEnd:value=>atEnd=value,get resets(){return resets;},disable:()=>allowed=false};
 }
 test('Safari touch swipe follows thumb and commits only at release',()=>{
   const s=setup();s.start();assert.equal(s.move(70),true);assert.deepEqual(s.moves,[-130]);assert.deepEqual(s.actions,[]);s.end(70);assert.deepEqual(s.actions,['share']);assert.equal(s.resets,0,'committed release must retain the drag offset for departure');assert.equal(s.handlers.touchmove.options.passive,false);
@@ -102,4 +102,40 @@ test('home-bar guard covers pointer starts and its boundary without limiting val
   s.fire('pointerdown',props);s.fire('pointermove',{...props,clientY:500});s.fire('pointerup',{...props,clientY:500});assert.deepEqual(s.actions,[]);
   s.start(200,797);assert.equal(s.move(200,600),true);s.fire('touchend',{touches:[],changedTouches:[s.point(200,600)]});assert.deepEqual(s.actions,['read']);
   s.start(200,600);s.move(350,600);s.move(350,820);s.fire('touchend',{touches:[],changedTouches:[s.point(350,820)]});assert.deepEqual(s.actions,['read','read'],'a valid gesture may cross into the safe area');
+});
+
+function highlighted(rects=[{left:100,right:250,top:80,bottom:105,width:150,height:25}]){
+  const node={},range={startContainer:node,startOffset:0,endContainer:node,endOffset:5,getClientRects:()=>rects};
+  return {isCollapsed:false,rangeCount:1,getRangeAt:()=>range,range};
+}
+test('creating a highlight cancels an active swipe, including a held drag beyond the action threshold',()=>{
+  for(const dragged of [false,true]){
+    const s=setup();s.start(200,100);if(dragged)s.move(350,100);
+    s.setSelection(highlighted());s.selectionChange();assert.equal(s.resets,1);assert.equal(s.move(400,100),false);
+    s.fire('touchend',{touches:[],changedTouches:[s.point(400,100)]});assert.deepEqual(s.actions,[]);
+  }
+});
+test('selection and handle starts stay native and cannot become swipes after deselection mid-touch',()=>{
+  for(const [x,y]of [[150,90],[95,90],[250,115]]){
+    const s=setup({atTop:true,atEnd:true});s.setSelection(highlighted());s.start(x,y);s.setSelection(null);
+    assert.equal(s.move(350,300),false);s.fire('touchend',{touches:[],changedTouches:[s.point(350,300)]});assert.deepEqual(s.actions,[]);assert.deepEqual(s.pulls,[]);assert.deepEqual(s.downPulls,[]);
+    s.start(150,90);s.move(300,90);s.fire('touchend',{touches:[],changedTouches:[s.point(300,90)]});assert.deepEqual(s.actions,['read'],'a new gesture after deselection may swipe');
+  }
+});
+test('swipes may start outside a highlight but any change to its boundaries cancels them',()=>{
+  const s=setup(),selection=highlighted();s.setSelection(selection);s.start(300,160);s.move(150,160);s.selectionChange();
+  s.fire('touchend',{touches:[],changedTouches:[s.point(150,160)]});assert.deepEqual(s.actions,['share']);
+  s.start(300,160);s.move(150,160);selection.range.endOffset++;s.selectionChange();s.fire('touchend',{touches:[],changedTouches:[s.point(150,160)]});assert.deepEqual(s.actions,['share']);assert.equal(s.resets,1);
+});
+test('a selection discovered on move or release cancels even before selectionchange fires',()=>{
+  for(const atRelease of [false,true]){
+    const s=setup();s.start(300,160);s.move(150,160);s.setSelection(highlighted());if(!atRelease)assert.equal(s.move(100,160),false);
+    s.fire('touchend',{touches:[],changedTouches:[s.point(100,160)]});assert.deepEqual(s.actions,[]);assert.equal(s.resets,1);
+  }
+});
+test('selection drags and native context menus cancel pointer actions without preventing native handling',()=>{
+  for(const type of ['dragstart','contextmenu']){
+    const s=setup(),props={pointerType:'mouse',isPrimary:true,button:0,pointerId:1,clientX:300,clientY:160};
+    s.setSelection(highlighted());s.fire('pointerdown',props);s.fire('pointermove',{...props,clientX:150});assert.equal(s.fire(type),false);s.fire('pointerup',{...props,clientX:150});assert.deepEqual(s.actions,[]);assert.equal(s.resets,1);
+  }
 });

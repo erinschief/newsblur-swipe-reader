@@ -37,3 +37,5 @@ export function articleUrl(story,feed={}){
   }
   try{const url=new URL(story.story_permalink);return ['https:','http:'].includes(url.protocol)?url.href:'';}catch{return '';}
 }
+
+export function feedHomepage(feed={}){try{const url=new URL(feed.feed_link);return ['https:','http:'].includes(url.protocol)?url.href:'';}catch{return '';}}

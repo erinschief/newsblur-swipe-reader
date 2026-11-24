@@ -4,20 +4,41 @@ export function atArticleEnd(rect,viewportHeight,translationY=0){return Boolean(
 
 export function atArticleTop(rect,viewportHeight,translationY=0){return Boolean(rect&&Number.isFinite(rect.top)&&rect.top-translationY>=-2&&rect.top-translationY<viewportHeight-80);}
 
+// Snapshot boundaries without reading layout; geometry is needed only at start.
+function selectedRanges(document){
+  try{
+    const selection=document.getSelection?.()||document.defaultView?.getSelection?.();
+    if(!selection||selection.isCollapsed||!selection.rangeCount)return [];
+    return Array.from({length:selection.rangeCount},(_,index)=>{
+      const range=selection.getRangeAt(index);
+      return {range,startContainer:range.startContainer,startOffset:range.startOffset,endContainer:range.endContainer,endOffset:range.endOffset};
+    });
+  }catch{return [];}
+}
+function changedSelection(before,after){
+  return after.length>0&&(before.length!==after.length||after.some((range,index)=>['startContainer','startOffset','endContainer','endOffset'].some(key=>range[key]!==before[index][key])));
+}
+function insideSelection(ranges,x,y){
+  // Include a small buffer for iOS selection handles at the text's edges.
+  return ranges.some(({range})=>Array.from(range.getClientRects()).some(rect=>rect.width>0&&rect.height>0&&x>=rect.left-12&&x<=rect.right+12&&y>=rect.top-12&&y<=rect.bottom+12));
+}
+
 // Touch Events let Safari keep native vertical scrolling while we prevent its
 // default handling only after a horizontal intent is clear. Mouse/pen use capture.
 export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,canPullUp=()=>false,onPull=()=>{},canPullDown=()=>false,onPullDown=()=>{}}){
-  let active=null;
+  let active=null;const document=surface.ownerDocument||surface;
   const ignored=target=>target?.closest?.('a,button,input,select,textarea');
   function begin(id,x,y,target,kind){
     // Read the fixed home-bar guard once at gesture start, never while tracking.
-    const safeArea=(surface.ownerDocument||surface).getElementById?.('gestureSafeArea')?.getBoundingClientRect();
+    const safeArea=document.getElementById?.('gestureSafeArea')?.getBoundingClientRect();
     if(safeArea&&safeArea.bottom>safeArea.top&&y>=safeArea.top&&y<=safeArea.bottom)return;
     if(!canStart({x,y,target})||ignored(target))return;
-    active={id,x,y,axis:null,kind,pullAllowed:false,downAllowed:false,verticalMode:null};onStart({x,y});active.pullAllowed=canPullUp();active.downAllowed=canPullDown();
+    const selection=selectedRanges(document);if(insideSelection(selection,x,y))return;
+    active={id,x,y,axis:null,kind,pullAllowed:false,downAllowed:false,verticalMode:null,selection};onStart({x,y});active.pullAllowed=canPullUp();active.downAllowed=canPullDown();
   }
   function move(id,x,y,event){
     if(!active||active.id!==id)return;
+    if(cancelForSelection())return;
     const dx=x-active.x,dy=y-active.y;
     const eligibleDirection=(dy<0&&active.pullAllowed)||(dy>0&&active.downAllowed);
     if(!active.axis&&eligibleDirection&&Math.abs(dy)>Math.abs(dx)*1.25&&event.cancelable)event.preventDefault();
@@ -36,8 +57,13 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     onMove(dx);
   }
   function cancel(){if(!active)return;active=null;onCancel();}
+  function cancelForSelection(){if(active&&changedSelection(active.selection,selectedRanges(document))){cancel();return true;}return false;}
+  document.addEventListener?.('selectionchange',cancelForSelection);
+  surface.addEventListener('contextmenu',cancel);
+  surface.addEventListener('dragstart',()=>{if(selectedRanges(document).length)cancel();});
   function finish(id,x,y){
     if(!active||active.id!==id)return;
+    if(cancelForSelection())return;
     const dx=x-active.x,dy=y-active.y;
     const pull=active.verticalMode==='up'&&active.pullAllowed&&canPullUp();
     const down=active.verticalMode==='down'&&active.downAllowed&&canPullDown();

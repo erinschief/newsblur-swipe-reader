@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl} from '../public/logic.js';
+import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl,feedHomepage} from '../public/logic.js';
 import {api,requestFor} from '../public/newsblur.js';
 import {createApp} from '../server.js';
 test('direction lock protects native scrolling and threshold requires release distance',()=>{assert.equal(direction(4,2),null);assert.equal(direction(20,80),'vertical');assert.equal(direction(80,20),'horizontal');assert.equal(releaseAction(107,'horizontal'),null);assert.equal(releaseAction(-108,'horizontal'),'share');assert.equal(releaseAction(108,'horizontal'),'read');assert.equal(releaseAction(180,'vertical'),null);});
@@ -44,4 +44,9 @@ test('feed article links accept only web URLs and never construct an auth URL',(
   assert.equal(articleUrl({story_permalink:'https://example.test/article'}),'https://example.test/article');
   for(const story_permalink of ['javascript:alert(1)','data:text/html,test','file:///etc/passwd','invalid'])assert.equal(articleUrl({story_permalink}),'');
   assert.equal(articleUrl({story_hash:'invalid',is_newsletter:true}),'');
+});
+
+test('feed homepages use only a supplied web homepage, without guessing from feed addresses',()=>{
+  assert.equal(feedHomepage({feed_link:'https://publisher.example.test/'}),'https://publisher.example.test/');
+  for(const feed of [{},{feed_address:'https://publisher.example.test/rss'},{feed_link:'javascript:alert(1)'},{feed_link:'mailto:person@example.test'}])assert.equal(feedHomepage(feed),'');
 });

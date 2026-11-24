@@ -4,7 +4,7 @@ import {createAuth} from './auth.js';
 import {swipeAway,swipeTransform,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindSwipe,bindEdgeOpen,isRightEdge,atArticleEnd,atArticleTop} from './gestures.js';
-import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl} from './logic.js';
+import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage} from './logic.js';
 import {appendUnread,libraryOptions,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume} from './resume.js';
@@ -194,12 +194,17 @@ function updateReadingTime(body){
   badge.setAttribute('aria-label','Estimated reading time: '+badge.textContent);
 }
 function fillStory(target,s){
-  const h=document.createElement('h1');h.className='article-title';h.textContent=s.story_title;target.append(h);
+  const feed=feeds[s.story_feed_id]||{},linkUrl=articleUrl(s,feed);
+  const h=document.createElement('h1');h.className='article-title';
+  if(linkUrl){const link=document.createElement('a');link.href=linkUrl;link.target='_blank';link.rel='noopener noreferrer';link.textContent=s.story_title;h.append(link);}else h.textContent=s.story_title;
+  target.append(h);
   const reading=document.createElement('span');reading.className='reading-time';
-  const m=document.createElement('div');m.className='meta';
-  m.append(document.createTextNode([articleAuthor(s,feeds[s.story_feed_id]),feeds[s.story_feed_id]?.feed_title||s.publisher||'NewsBlur'].filter(Boolean).join(' · ')));
-  const linkUrl=articleUrl(s,feeds[s.story_feed_id]);
-  if(linkUrl){const link=document.createElement('a');link.className='open-original';link.href=linkUrl;link.target='_blank';link.rel='noopener noreferrer';link.textContent='↗';link.setAttribute('aria-label','Open article in browser');link.title='Open article';m.append(link);}
+  const m=document.createElement('div'),author=articleAuthor(s,feed);m.className='meta';
+  const title=feed.feed_title||s.publisher||'NewsBlur',homepage=feedHomepage(feed);
+  if(homepage){
+    if(author)m.append(document.createTextNode(author+' · '));
+    const link=document.createElement('a');link.className='feed-homepage';link.href=homepage;link.target='_blank';link.rel='noopener noreferrer';link.textContent=title;m.append(link);
+  }else m.append(document.createTextNode([author,title].filter(Boolean).join(' · ')));
   const published=publicationDate(s);
   if(published){const time=document.createElement('time');time.dateTime=published.toISOString();time.textContent=publicationLabel(s);m.append(time);}
   m.append(reading);target.append(m);
@@ -453,7 +458,7 @@ bindSwipe(card,{
 function openCurrentArticle(){
   const story=stories[0],url=story&&articleUrl(story,feeds[story.story_feed_id]);
   if(!url){status.textContent='No article link is available.';return;}
-  try{window.open(url,'_blank','noopener,noreferrer');}catch{status.textContent='Use the open-article link beside the feed title.';}
+  try{window.open(url,'_blank','noopener,noreferrer');}catch{status.textContent='Tap the article title to open it.';}
 }
 function cancelEdgeOpen(){
   gestureActive=false;$('edgeOpenHint').hidden=true;$('edgeOpenHint').classList.remove('ready');
