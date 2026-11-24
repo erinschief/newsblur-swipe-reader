@@ -3,7 +3,7 @@ import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
 import {swipeAway,swipeTransform,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
-import {bindSwipe,bindEdgeOpen,isRightEdge,atArticleEnd,atArticleTop} from './gestures.js';
+import {bindSwipe,bindEdgeOpen,bindSelectionDismissal,isRightEdge,atArticleEnd,atArticleTop} from './gestures.js';
 import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage} from './logic.js';
 import {appendUnread,libraryOptions,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel} from './visibility.js';
@@ -579,3 +579,5 @@ setInterval(()=>{if(document.visibilityState==='hidden')return;refreshPublicatio
 
 if('ResizeObserver'in window)new ResizeObserver(()=>applyDeck()).observe(card);
 window.addEventListener('resize',applyDeck);
+
+bindSelectionDismissal(document);

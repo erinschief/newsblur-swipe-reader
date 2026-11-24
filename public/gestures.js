@@ -120,3 +120,47 @@ export function bindEdgeOpen(surface,{canStart,viewportWidth,onStart,onMove,onCa
     onRelease:(action,dx)=>{try{if(action==='share'&&dx<=-threshold)onOpen();}finally{onCancel();}}
   });
 }
+
+// Safari can retain a highlight after a plain outside tap. Dismiss it explicitly
+// on release, without intercepting scrolling, links, selection handles, or swipes.
+export function bindSelectionDismissal(document){
+  let pending=null;
+  function start(id,x,y,target,kind){
+    pending=null;
+    if(target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])'))return;
+    const selection=selectedRanges(document);
+    if(!selection.length||insideSelection(selection,x,y))return;
+    const safe=document.getElementById?.('gestureSafeArea')?.getBoundingClientRect();
+    if(safe&&safe.bottom>safe.top&&y>=safe.top&&y<=safe.bottom)return;
+    pending={id,x,y,kind,selection,moved:false};
+  }
+  function move(id,x,y){if(pending?.id===id&&Math.hypot(x-pending.x,y-pending.y)>=9)pending.moved=true;}
+  function finish(id,x,y){
+    if(!pending||pending.id!==id)return;
+    move(id,x,y);const tap=pending;pending=null;
+    if(tap.moved)return;
+    const current=selectedRanges(document);
+    if(!current.length||changedSelection(tap.selection,current))return;
+    try{(document.getSelection?.()||document.defaultView?.getSelection?.())?.removeAllRanges();}catch{/* A disappearing selection must not interrupt a tap. */}
+  }
+  const observe={capture:true,passive:true};
+  document.addEventListener('touchstart',event=>{
+    if(event.touches.length!==1){pending=null;return;}
+    const point=event.changedTouches[0];if(point)start(point.identifier,point.clientX,point.clientY,event.target,'touch');
+  },observe);
+  document.addEventListener('touchmove',event=>{
+    if(pending?.kind!=='touch')return;
+    if(event.touches.length!==1){pending=null;return;}
+    const point=Array.from(event.touches).find(point=>point.identifier===pending.id);if(point)move(point.identifier,point.clientX,point.clientY);
+  },observe);
+  document.addEventListener('touchend',event=>{
+    if(pending?.kind!=='touch')return;
+    const point=Array.from(event.changedTouches).find(point=>point.identifier===pending.id);if(point)finish(point.identifier,point.clientX,point.clientY);
+  },observe);
+  document.addEventListener('pointerdown',event=>{
+    if(event.pointerType!=='touch'&&event.isPrimary&&event.button===0)start(event.pointerId,event.clientX,event.clientY,event.target,'pointer');
+  },observe);
+  document.addEventListener('pointermove',event=>{if(pending?.kind==='pointer')move(event.pointerId,event.clientX,event.clientY);},observe);
+  document.addEventListener('pointerup',event=>{if(pending?.kind==='pointer')finish(event.pointerId,event.clientX,event.clientY);},observe);
+  for(const type of ['touchcancel','pointercancel','contextmenu','dragstart'])document.addEventListener(type,()=>{pending=null;},observe);
+}
