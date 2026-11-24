@@ -345,3 +345,7 @@ Mark read and Share now use identical dedicated glow layers under their labels a
 ## v36: compact publication dates
 
 Publication dates use abbreviated month names (for example, Nov 24, 2026). Only articles published today or yesterday include the time. Recency follows the device's local calendar, including month/year transitions and daylight-saving changes. Date labels are refreshed on return and during the existing two-minute foreground check, without replacing article content.
+
+## v37: relative publication dates
+
+Article details now begin the publication label with a relative date, followed by a bullet and the actual abbreviated date, for example `Two weeks ago • Nov 12, 2026`. Today and Yesterday retain their publication time. Longer intervals use approximate weeks, months, and years; relative labels follow the device locale, with small numbers spelled out in English. Existing foreground date-label updates keep these labels current without replacing the article.

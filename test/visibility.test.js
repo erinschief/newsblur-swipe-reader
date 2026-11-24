@@ -45,14 +45,21 @@ test('publication time appears only for today and yesterday, with abbreviated mo
   const now=new Date('2026-11-24T00:05:00Z'),label=date=>publicationLabel({story_date:date},'en-US','UTC',now);
   assert.match(label('2026-11-24T00:00:00Z'),/Nov 24, 2026.*12:00 AM/);
   assert.match(label('2026-11-23T00:01:00Z'),/Nov 23, 2026.*12:01 AM/);
-  assert.equal(label('2026-11-22T23:59:00Z'),'Nov 22, 2026');
-  assert.equal(label('2026-11-25T06:00:00Z'),'Nov 25, 2026');
+  assert.equal(label('2026-11-22T23:59:00Z'),'Two days ago • Nov 22, 2026');
+  assert.equal(label('2026-11-25T06:00:00Z'),'Tomorrow • Nov 25, 2026');
   const newYear=new Date('2027-01-01T12:00:00Z');
   assert.match(publicationLabel({story_date:'2026-12-31T15:30:00Z'},'en-US','UTC',newYear),/Dec 31, 2026.*3:30 PM/);
-  assert.equal(publicationLabel({story_date:'2026-12-30T23:59:00Z'},'en-US','UTC',newYear),'Dec 30, 2026');
+  assert.equal(publicationLabel({story_date:'2026-12-30T23:59:00Z'},'en-US','UTC',newYear),'Two days ago • Dec 30, 2026');
 });
 test('publication recency follows the local calendar across timezone and daylight-saving boundaries',()=>{
   assert.match(publicationLabel({story_date:'2026-11-22T09:00:00Z'},'en-US','America/Los_Angeles',new Date('2026-11-24T01:00:00Z')),/Nov 22, 2026.*1:00 AM/);
   assert.match(publicationLabel({story_date:'2026-11-01T04:30:00Z'},'en-US','America/New_York',new Date('2026-11-02T05:30:00Z')),/Nov 1, 2026.*12:30 AM/);
-  assert.equal(publicationLabel({story_date:'2026-03-08T04:30:00Z'},'en-US','America/New_York',new Date('2026-03-09T04:30:00Z')),'Mar 7, 2026');
+  assert.equal(publicationLabel({story_date:'2026-03-08T04:30:00Z'},'en-US','America/New_York',new Date('2026-03-09T04:30:00Z')),'Two days ago • Mar 7, 2026');
+});
+
+test('relative publication dates precede the actual date and recent publication time',()=>{
+  assert.equal(publicationLabel({story_date:'2026-11-12T18:45:00Z'},'en-US','UTC',new Date('2026-11-26T12:00:00Z')),'Two weeks ago • Nov 12, 2026');
+  assert.match(publicationLabel({story_date:'2026-11-24T06:45:00Z'},'en-US','UTC',new Date('2026-11-24T12:00:00Z')),/^Today • Nov 24, 2026.*6:45 AM$/);
+  assert.match(publicationLabel({story_date:'2026-11-23T06:45:00Z'},'en-US','UTC',new Date('2026-11-24T12:00:00Z')),/^Yesterday • Nov 23, 2026.*6:45 AM$/);
+  assert.equal(publicationLabel({story_date:'2026-09-24T06:45:00Z'},'en-US','UTC',new Date('2026-11-24T12:00:00Z')),'Two months ago • Sep 24, 2026');
 });

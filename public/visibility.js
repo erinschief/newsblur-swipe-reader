@@ -51,5 +51,15 @@ export function publicationLabel(story,locale,timezone,now=new Date()){
   const calendar=new Intl.DateTimeFormat('en-US-u-ca-gregory-nu-latn',{year:'numeric',month:'numeric',day:'numeric',...zone});
   const day=value=>{const parts=Object.fromEntries(calendar.formatToParts(value).map(part=>[part.type,part.value]));return Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day))/86400000;};
   const age=day(now)-day(date),recent=age===0||age===1;
-  return date.toLocaleString(locale,{month:'short',day:'numeric',year:'numeric',...(recent?{hour:'numeric',minute:'2-digit'}:{}),...zone});
+  const distance=Math.abs(age),unit=distance<7?'day':distance<28?'week':distance<365?'month':'year';
+  const divisor={day:1,week:7,month:30.4375,year:365.25}[unit];
+  const formatter=new Intl.RelativeTimeFormat(locale,{numeric:unit==='day'?'auto':'always'});
+  let relative=formatter.format(-Math.sign(age)*Math.round(distance/divisor),unit);
+  if(/^en(?:-|$)/i.test(formatter.resolvedOptions().locale)){
+    const words=['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve'];
+    relative=relative.replace(/\b([1-9]|1[0-2])\b/g,number=>words[Number(number)]);
+  }
+  relative=relative.charAt(0).toLocaleUpperCase(locale)+relative.slice(1);
+  const actual=date.toLocaleString(locale,{month:'short',day:'numeric',year:'numeric',...(recent?{hour:'numeric',minute:'2-digit'}:{}),...zone});
+  return relative+' • '+actual;
 }
