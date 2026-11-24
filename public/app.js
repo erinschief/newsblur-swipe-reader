@@ -470,8 +470,8 @@ bindEdgeOpen(document,{
     if(busy||gestureActive||scopeEntryAnimation||!stories.length||stage.hidden||$('settings').open||$('login').open||$('aboutPopover').hidden===false)return false;
     const rect=card.getBoundingClientRect();return card.dataset.storyHash===stories[0].story_hash&&y>=Math.max(0,rect.top)&&y<=Math.min(window.innerHeight,rect.bottom);
   },
-  onStart:()=>{gestureActive=true;const hint=$('edgeOpenHint');hint.hidden=false;hint.style.opacity='0';hint.style.transform='translateY(-50%) translateX(30px)';highlightAction(null);},
-  onMove:distance=>{const progress=Math.min(distance/threshold,1),hint=$('edgeOpenHint');hint.style.opacity=String(progress);hint.style.transform=`translateY(-50%) translateX(${(1-progress)*30}px)`;hint.classList.toggle('ready',progress===1);},
+  onStart:()=>{gestureActive=true;const hint=$('edgeOpenHint');hint.hidden=false;hint.style.opacity='0';hint.style.transform='translateY(-50%) translateX(8px) scale(.55)';highlightAction(null);},
+  onMove:distance=>{const progress=Math.min(distance/threshold,1),hint=$('edgeOpenHint');hint.style.opacity=String(progress);hint.style.transform=`translateY(-50%) translateX(${(1-progress)*8}px) scale(${.55+progress*.45})`;hint.classList.toggle('ready',progress===1);},
   onCancel:cancelEdgeOpen,onOpen:openCurrentArticle
 });
 function resetCompletion(notify=true){
