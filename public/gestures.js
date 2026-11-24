@@ -48,6 +48,7 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
       if(!active.verticalMode&&eligibleDirection)active.verticalMode=dy<0?'up':'down';
       if(active.verticalMode){
         if(!event.cancelable){cancel();return;}
+        if(allowLinkStart&&active.link)blockedClick={link:active.link,until:Date.now()+1000};
         event.preventDefault();
         if(active.verticalMode==='up')onPull(Math.max(0,-dy));else onPullDown(Math.max(0,dy));
       }
@@ -62,7 +63,10 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
   function cancelForSelection(){if(active&&changedSelection(active.selection,selectedRanges(document))){cancel();return true;}return false;}
   document.addEventListener?.('selectionchange',cancelForSelection);
   surface.addEventListener('contextmenu',cancel);
-  surface.addEventListener('dragstart',()=>{if(selectedRanges(document).length)cancel();});
+  surface.addEventListener('dragstart',event=>{
+    if(selectedRanges(document).length){cancel();return;}
+    if(active&&allowLinkStart&&event.target?.closest?.('a,img'))event.preventDefault();
+  });
   function finish(id,x,y){
     if(!active||active.id!==id)return;
     if(cancelForSelection())return;

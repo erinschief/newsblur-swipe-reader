@@ -385,3 +385,9 @@ On iPhone, highlight a word and tap blank article padding or unselected text out
 Return tidying excludes the currently displayed article and uses up to eight other articles from the current queue. A one-item folder does not play the effect, including with the Debug override. The real front card remains in place.
 
 Right-edge opening may now start over linked article content and in the reading area below a short card. Ordinary link taps, native vertical scrolling, text-selection protection, and the home-bar guard remain intact; a horizontal edge drag suppresses its synthetic link click to avoid opening both destinations. The circular indicator anchors at the starting thumb height using the same clamping as the other horizontal swipe indicators. Opening still happens only on release and leaves the story unread.
+
+## v43: swipe from linked card content
+
+Horizontal card swipes can start on the article title, feed name, and body links, as well as plain text and blank card space. Stationary taps still open the appropriate link. A recognized card drag suppresses the subsequent synthetic link click, including a drag released below the action threshold, so moving a card does not also navigate. Native link dragging is prevented only during a card gesture with no selected text.
+
+Vertical movement away from the article boundaries remains native page scrolling. Existing top/bottom pull actions, right-edge opening, selection-handle protection, and outside-tap deselection are preserved. Verify title taps versus left/right title drags, scrolling over title and body links, retreating below threshold, and long-press text selection on iPhone.

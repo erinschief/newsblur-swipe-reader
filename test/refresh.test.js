@@ -345,3 +345,12 @@ test('edge opening works over linked text and below short cards, with its bubble
   assert.equal(r.run('window.opened.length'),2);assert.equal(r.run('consumed.size'),0);
   fire('touchstart',385,240);fire('touchend',385,240);let prevented=false;r.documentHandlers.click({target,preventDefault:()=>prevented=true,stopImmediatePropagation:()=>{}});assert.equal(prevented,false,'a fresh stationary link tap remains native');assert.equal(r.run('window.opened.length'),2);
 });
+
+test('the current article title can initiate a card swipe without opening its link',async()=>{
+  for(const sign of [-1,1]){
+    let shares=0;const r=await reader({demo:true,share:async()=>{shares++;}});await flush();const original=r.title(),link=r.get('cardContent').children[0].children[0],target={closest:selector=>selector==='a'?link:null},point=x=>({identifier:1,clientX:x,clientY:300});
+    const fire=(type,x)=>r.get('card').handlers[type]({target,cancelable:true,preventDefault:()=>{},touches:type==='touchend'?[]:[point(x)],changedTouches:[point(x)]});
+    fire('touchstart',200);fire('touchmove',200+sign*140);r.run('paint()');assert.equal(r.run('dx'),sign*140);assert.equal(r.get('stage').classList.contains('engaged'),true);assert.equal(r.title(),original);assert.equal(r.run('consumed.size'),0);
+    fire('touchend',200+sign*140);await flush();assert.notEqual(r.title(),original);assert.equal(shares,sign<0?1:0);let blocked=false;r.get('card').handlers.click({target,detail:1,preventDefault:()=>blocked=true,stopImmediatePropagation:()=>{}});assert.equal(blocked,true);
+  }
+});

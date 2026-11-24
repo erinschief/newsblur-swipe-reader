@@ -2,10 +2,10 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {bindSwipe,atArticleEnd,atArticleTop} from '../public/gestures.js';
 import {direction} from '../public/logic.js';
-function setup({atEnd=false,atTop=false,safeTop}={}){
+function setup({atEnd=false,atTop=false,safeTop,allowLinkStart=false}={}){
   const handlers={},moves=[],actions=[],pulls=[],downPulls=[],releases=[];let resets=0,allowed=true,selection=null;const documentHandlers={};
   const card={ownerDocument:{getSelection:()=>selection,addEventListener:(name,fn)=>documentHandlers[name]=fn,getElementById:()=>safeTop===undefined?null:{getBoundingClientRect:()=>({top:safeTop,bottom:844})}},addEventListener:(name,fn,options)=>handlers[name]={fn,options},setPointerCapture:()=>{}};
-  bindSwipe(card,{canStart:()=>allowed,onStart:()=>{},onMove:x=>moves.push(x),onCancel:()=>resets++,canPullDown:()=>atTop,onPullDown:d=>downPulls.push(d),canPullUp:()=>atEnd,onPull:d=>pulls.push(d),onRelease:(a,dx,motion)=>{actions.push(a);releases.push({a,dx,motion});}});
+  bindSwipe(card,{allowLinkStart,canStart:()=>allowed,onStart:()=>{},onMove:x=>moves.push(x),onCancel:()=>resets++,canPullDown:()=>atTop,onPullDown:d=>downPulls.push(d),canPullUp:()=>atEnd,onPull:d=>pulls.push(d),onRelease:(a,dx,motion)=>{actions.push(a);releases.push({a,dx,motion});}});
   const fire=(name,props={})=>{let prevented=false;handlers[name].fn({target:card,cancelable:true,preventDefault:()=>prevented=true,...props});return prevented;};
   const point=(x,y=0)=>({identifier:7,clientX:x,clientY:y});
   const start=(x=200,y=0)=>fire('touchstart',{touches:[point(x,y)],changedTouches:[point(x,y)]});
@@ -138,4 +138,22 @@ test('selection drags and native context menus cancel pointer actions without pr
     const s=setup(),props={pointerType:'mouse',isPrimary:true,button:0,pointerId:1,clientX:300,clientY:160};
     s.setSelection(highlighted());s.fire('pointerdown',props);s.fire('pointermove',{...props,clientX:150});assert.equal(s.fire(type),false);s.fire('pointerup',{...props,clientX:150});assert.deepEqual(s.actions,[]);assert.equal(s.resets,1);
   }
+});
+
+test('linked card text keeps stationary taps native but supports both horizontal swipe actions',()=>{
+  for(const dx of [-140,140]){
+    const s=setup({allowLinkStart:true}),link={},target={closest:selector=>selector==='a'?link:null},start=()=>s.fire('touchstart',{target,touches:[s.point(200,300)],changedTouches:[s.point(200,300)]});
+    start();s.fire('touchend',{touches:[],changedTouches:[s.point(200,300)]});assert.equal(s.fire('click',{target,detail:1,stopImmediatePropagation:()=>{}}),false);assert.deepEqual(s.actions,[]);
+    start();assert.equal(s.move(200+dx,300),true);assert.deepEqual(s.moves,[dx]);assert.deepEqual(s.actions,[]);s.fire('touchend',{touches:[],changedTouches:[s.point(200+dx,300)]});assert.deepEqual(s.actions,[dx<0?'share':'read']);
+    let stopped=false;assert.equal(s.fire('click',{target,detail:1,stopImmediatePropagation:()=>stopped=true}),true);assert.equal(stopped,true);
+  }
+});
+test('vertical linked-text scrolling stays native away from article boundaries',()=>{
+  const s=setup({allowLinkStart:true}),link={},target={closest:selector=>selector==='a'?link:null};
+  s.fire('touchstart',{target,touches:[s.point(200,300)],changedTouches:[s.point(200,300)]});assert.equal(s.move(200,180),false);assert.deepEqual(s.moves,[]);assert.deepEqual(s.pulls,[]);assert.deepEqual(s.downPulls,[]);s.fire('touchend',{touches:[],changedTouches:[s.point(200,180)]});assert.deepEqual(s.actions,[]);
+});
+test('link swiping still defers to text selection and prevents native link dragging during a card gesture',()=>{
+  const s=setup({allowLinkStart:true}),link={},target={closest:selector=>selector==='a'?link:null};s.setSelection(highlighted());
+  s.fire('touchstart',{target,touches:[s.point(150,90)],changedTouches:[s.point(150,90)]});assert.equal(s.move(300,90),false);s.fire('touchend',{touches:[],changedTouches:[s.point(300,90)]});assert.deepEqual(s.actions,[]);
+  s.setSelection(null);s.fire('pointerdown',{target,pointerType:'mouse',isPrimary:true,button:0,pointerId:1,clientX:300,clientY:160});assert.equal(s.fire('dragstart',{target:{closest:()=>link}}),true);
 });
