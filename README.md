@@ -437,3 +437,7 @@ On iPhone, start a slow downward drag directly on title text at the top of a sto
 ## v51: unread stack total and sync indicator
 
 The toolbar shows the selected folder/feed's unread total at the same size as its title, with “in stack” below. It reflects NewsBlur's filtered unread count, independent of loaded stories or offline downloads. The closed picker shows only its name; its native menu retains counts and nested folder indentation. The settings cog stays yellow while NewsBlur sync is running, incomplete or has queued read changes, and clears after a successful sync. Offline download counts/errors alone do not drive that indicator; offline details remain in Settings.
+
+## v52: larger, simpler stack toolbar
+
+The list title and unread total use larger matching type (28px on phones). The chevron sits beside the title, the count moves slightly inward, and the daily ritual eyebrow is removed. Long list names still truncate to preserve room for the unread count; the menu stays native.
