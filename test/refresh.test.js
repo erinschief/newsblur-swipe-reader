@@ -58,7 +58,7 @@ test('empty-feed copy distinguishes refresh, failure, stale positive counts, and
 test('confirmed empty scopes show card-free completion while background checks continue',async()=>{
   const r=await reader();assert.equal(r.title(),'Refreshing feed…');assert.equal(r.get('stage').attributes['aria-busy'],'true');assert.equal(r.get('stage').dataset.depth,'4');assert.equal(r.get('stage').classList.contains('shuffling'),true);
   r.requests[0].resolve(metadata(0));await flush();assert.equal(r.title(),'Stack cleared');assert.equal(r.get('stage').classList.contains('refreshing'),false);assert.equal(r.get('stage').classList.contains('shuffling'),false);
-  const pending=r.retry();assert.equal(r.title(),'Stack cleared');assert.equal(r.get('stage').hidden,true);assert.equal(r.get('count').textContent,'0 stories ready');assert.equal(r.get('cardContent').children.some(child=>child.tagName==='button'),false);
+  const pending=r.retry();assert.equal(r.title(),'Stack cleared');assert.equal(r.get('stage').hidden,true);assert.equal(r.get('count').textContent,'0');assert.equal(r.get('cardContent').children.some(child=>child.tagName==='button'),false);
   r.requests[1].resolve(metadata(0));await pending;assert.equal(r.title(),'Stack cleared');assert.equal(r.get('stage').attributes['aria-busy'],'false');
 });
 
@@ -67,7 +67,7 @@ test('refresh stays visible through story fetching and background refresh preser
   r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();assert.equal(r.title(),'Story A');
   const article=r.get('cardContent').children[0],pending=r.retry();assert.equal(r.get('stage').classList.contains('refreshing'),true);assert.equal(r.get('stage').classList.contains('shuffling'),false);assert.equal(r.get('cardContent').children[0],article);
   r.requests[2].resolve(metadata(2));await flush();r.requests[3].resolve({stories:[story('A'),story('B')],has_more:false});await pending;
-  assert.equal(r.get('cardContent').children[0],article);assert.equal(r.get('stage').classList.contains('refreshing'),false);assert.equal(r.get('stage').classList.contains('shuffling'),false);assert.equal(r.get('count').textContent,'2 stories ready');
+  assert.equal(r.get('cardContent').children[0],article);assert.equal(r.get('stage').classList.contains('refreshing'),false);assert.equal(r.get('stage').classList.contains('shuffling'),false);assert.equal(r.get('count').textContent,'2');
 });
 
 test('failed and offline refreshes stop shuffling and never claim all caught up',async()=>{
@@ -441,4 +441,9 @@ test('authoritative sync keeps a resumed cached article and does not rewind read
   const storage=readingStorage();resume.saveReadingPosition(storage,{hash:'B',scope:'all',scrollY:1600,createdAt:Date.now(),authenticated:true},800);
   const backend=offlineBackendFor([story('A'),story('B')].map(s=>({...s,body:s.story_content,offlineReady:true}))),r=await reader({offlineBackend:backend,deviceStorage:storage});await flush();assert.equal(r.title(),'Story B');assert.equal(r.run('window.scrollY'),1600);r.run('window.scrollY=1900');
   r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});await flush();assert.equal(r.title(),'Story B');assert.equal(r.run('window.scrollY'),1900);
+});
+
+test('stack count shows the selected scope unread total independently of buffered articles and closed titles omit counts',async()=>{
+  const r=await reader();r.requests[0].resolve(metadata(80));await flush();r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();assert.equal(r.get('count').textContent,'80');assert.equal(r.run('stories.length'),1);assert.equal(r.get('scopeTitle').textContent,'All Unread');assert.match(r.get('picker').children[0].textContent,/All Unread \(80\)/);
+  r.run("selected='folder:'+JSON.stringify(['Fixture']);scopeFeeds=['1'];options()");assert.equal(r.get('count').textContent,'80');assert.equal(r.get('scopeTitle').textContent,'Fixture');
 });

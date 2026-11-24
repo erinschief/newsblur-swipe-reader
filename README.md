@@ -433,3 +433,7 @@ On iPhone, scroll beyond the first screenful of a long story, switch apps, and r
 Linked article titles now reserve eligible vertical boundary pulls on the first small touch move, before Safari can commit to scrolling the page. The title's tap tolerance no longer delays that decision. Downward title drags at the top send the card to the bottom on threshold release; upward drags at the article end mark it read. Vertical scrolling elsewhere remains native, and short title taps, text selection and long presses retain their existing handling.
 
 On iPhone, start a slow downward drag directly on title text at the top of a story. The card should follow your thumb without moving the page. Release short to snap back, and beyond the threshold to defer it. Verify a title tap still opens the article, a long press still selects text, and an upward drag at the beginning of a long article still scrolls normally.
+
+## v51: unread stack total and sync indicator
+
+The toolbar shows the selected folder/feed's unread total at the same size as its title, with “in stack” below. It reflects NewsBlur's filtered unread count, independent of loaded stories or offline downloads. The closed picker shows only its name; its native menu retains counts and nested folder indentation. The settings cog stays yellow while NewsBlur sync is running, incomplete or has queued read changes, and clears after a successful sync. Offline download counts/errors alone do not drive that indicator; offline details remain in Settings.

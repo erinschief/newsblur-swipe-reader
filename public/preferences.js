@@ -45,12 +45,13 @@ export function initSettings({storage,onRetry}){
   $('settingsButton').onclick=()=>{hideAbout();$('settings').showModal();$('settingsTitle').focus({preventScroll:true});};
   $('closeSettings').onclick=()=>$('settings').close();
   $('retrySync').onclick=onRetry;
-  return {tidyEveryReturn:()=>debug.tidyEveryReturn,connection({connected,issue,lastSync,syncing}){
-    const state=!connected?'disconnected':issue?'issue':'connected';
+  return {tidyEveryReturn:()=>debug.tidyEveryReturn,connection({connected,issue,lastSync,syncing,pending=false}){
+    const incomplete=syncing||pending||!lastSync;
+    const state=!connected?'disconnected':issue||incomplete?'issue':'connected';
     $('settingsButton').dataset.connection=state;
-    $('settingsButton').setAttribute('aria-label','Settings · '+(!connected?'NewsBlur not connected':issue?'NewsBlur connection issue':'NewsBlur connected'));
+    $('settingsButton').setAttribute('aria-label','Settings · '+(!connected?'NewsBlur not connected':issue?'NewsBlur connection issue':incomplete?'NewsBlur sync incomplete':'NewsBlur connected'));
     $('loginStatus').textContent=connected?'Connected to NewsBlur':'Not connected · sample stories';
-    $('syncStatus').textContent=issue|| (syncing?'Checking for unread stories…':lastSync?'Last synced '+new Date(lastSync).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):'');
+    $('syncStatus').textContent=issue|| (syncing?'Checking for unread stories…':pending?'Changes are waiting to finish syncing with NewsBlur.':lastSync?'Last synced '+new Date(lastSync).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):connected?'Waiting for first NewsBlur sync…':'');
     $('account').textContent=connected?'Disconnect NewsBlur':'Connect NewsBlur';
     $('retrySync').hidden=!connected;$('retrySync').disabled=syncing;
   }};

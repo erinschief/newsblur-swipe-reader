@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {debugPreferences} from '../public/preferences.js';
 
 async function settings(storage,{dark=false}={}){
-  const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,{value:'',checked:false,focus(){this.focused=true;},showModal(){this.open=true;},setAttribute:()=>{},classList:{toggle:()=>{}}});return nodes.get(id);};
+  const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,{value:'',checked:false,dataset:{},focus(){this.focused=true;},showModal(){this.open=true;},setAttribute:()=>{},classList:{toggle:()=>{}}});return nodes.get(id);};
   let onAppearanceChange=()=>{};const media={matches:dark,addEventListener:(name,fn)=>{onAppearanceChange=fn;}},chrome={setAttribute:(name,value)=>{chrome[name]=value;}};
   const properties={};const context={storage,document:{getElementById:get,documentElement:{dataset:{},style:{setProperty:(name,value)=>{properties[name]=value;}}},querySelector:()=>chrome,addEventListener:()=>{}},matchMedia:()=>media};
   const source=(await readFile(new URL('../public/preferences.js',import.meta.url),'utf8')).replace(/^export /gm,'');
@@ -57,4 +57,9 @@ test('article width updates live, persists locally and applies equally after rel
 test('opening Settings focuses its heading instead of highlighting the close button',async()=>{
   const s=await settings({getItem:()=>null,setItem:()=>{}});s.get('settingsButton').onclick();
   assert.equal(s.get('settings').open,true);assert.equal(s.get('settingsTitle').focused,true);assert.equal(s.get('closeSettings').focused,undefined);
+});
+
+test('settings dot marks unfinished NewsBlur sync and clears only when synced with no pending writes',async()=>{
+  const s=await settings({getItem:()=>null,setItem:()=>{}}),connection=state=>{s.api.connection(state);return s.get('settingsButton').dataset.connection;};
+  assert.equal(connection({connected:false}),'disconnected');assert.equal(connection({connected:true,lastSync:0}),'issue');assert.equal(connection({connected:true,lastSync:1,syncing:true}),'issue');assert.equal(connection({connected:true,lastSync:1,pending:true}),'issue');assert.equal(connection({connected:true,lastSync:1,issue:'Offline'}),'issue');assert.equal(connection({connected:true,lastSync:1,syncing:false,pending:false}),'connected');
 });
