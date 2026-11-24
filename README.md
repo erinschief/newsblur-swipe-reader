@@ -427,3 +427,9 @@ Filling the right-edge circle commits the opening, then holds the filled icon at
 Leaving the app saves the current article, folder and scroll position on this device. Returning resumes that article; positions in the first screenful reopen at the top. The bookmark also survives a reload or iOS discarding the app. A cached article can resume offline; online startup checks NewsBlur and drops the bookmark if that article was read elsewhere or is no longer eligible. Disconnecting clears the bookmark. No reading-position data is sent to a server. Deferred deck order still resets on reload.
 
 On iPhone, scroll beyond the first screenful of a long story, switch apps, and return. Repeat after force-closing/reopening the Home Screen app, and offline after caching the article. Repeat near the top: it should reopen at the beginning. Check that a late-loading image does not lose your saved place and that touching/scrolling stops any pending restoration. Mark the saved story read in another reader, then relaunch online and confirm it leaves the stack after sync.
+
+## v50: title boundary pulls
+
+Linked article titles now reserve eligible vertical boundary pulls on the first small touch move, before Safari can commit to scrolling the page. The title's tap tolerance no longer delays that decision. Downward title drags at the top send the card to the bottom on threshold release; upward drags at the article end mark it read. Vertical scrolling elsewhere remains native, and short title taps, text selection and long presses retain their existing handling.
+
+On iPhone, start a slow downward drag directly on title text at the top of a story. The card should follow your thumb without moving the page. Release short to snap back, and beyond the threshold to defer it. Verify a title tap still opens the article, a long press still selects text, and an upward drag at the beginning of a long article still scrolls normally.

@@ -41,10 +41,11 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     if(!active||active.id!==id)return;
     if(cancelForSelection())return;
     const dx=x-active.x,dy=y-active.y;
-    // Keep small finger jitter eligible for a tap instead of starting a drag.
-    if(active.link&&!active.axis&&Math.hypot(dx,dy)<16)return;
     const eligibleDirection=(dy<0&&active.pullAllowed)||(dy>0&&active.downAllowed);
+    // Claim boundary pulls on the first move, before Safari locks in page scrolling.
+    // Linked titles still keep their tap-sized dead zone; release activates the tap.
     if(!active.axis&&eligibleDirection&&Math.abs(dy)>Math.abs(dx)*1.25&&event.cancelable)event.preventDefault();
+    if(active.link&&!active.axis&&Math.hypot(dx,dy)<16)return;
     active.axis ||= direction(dx,dy);
     if(active.axis==='vertical'){
       if(!active.verticalMode&&eligibleDirection)active.verticalMode=dy<0?'up':'down';

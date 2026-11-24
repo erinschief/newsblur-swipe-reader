@@ -166,11 +166,11 @@ test('programmatic title activation does not consume the guard against the edge 
   assert.equal(s.fire('click',{target,detail:1,stopImmediatePropagation:()=>{}}),true);
 });
 
-test('linked title taps tolerate finger jitter at either article boundary without cancelling native navigation',()=>{
+test('linked title taps tolerate finger jitter at either article boundary while reserving vertical pulls',()=>{
   for(const [x,y]of [[202,303],[198,297],[206,301]]){
-    const s=setup({allowLinkStart:true,atTop:true,atEnd:true}),link={},target={closest:selector=>selector==='a'?link:null};
-    s.fire('touchstart',{target,touches:[s.point(200,300)],changedTouches:[s.point(200,300)]});assert.equal(s.move(x,y),false);assert.deepEqual(s.moves,[]);assert.deepEqual(s.pulls,[]);assert.deepEqual(s.downPulls,[]);
-    s.fire('touchend',{touches:[],changedTouches:[s.point(x,y)]});assert.equal(s.fire('click',{target,detail:1,stopImmediatePropagation:()=>{}}),false);assert.deepEqual(s.actions,[]);
+    let taps=0;const s=setup({allowLinkStart:true,atTop:true,atEnd:true,onTap:()=>{taps++;return true;}}),link={},target={closest:selector=>selector==='a'?link:null};
+    s.fire('touchstart',{target,touches:[s.point(200,300)],changedTouches:[s.point(200,300)]});assert.equal(s.move(x,y),Math.abs(y-300)>Math.abs(x-200)*1.25);assert.deepEqual(s.moves,[]);assert.deepEqual(s.pulls,[]);assert.deepEqual(s.downPulls,[]);
+    s.fire('touchend',{touches:[],changedTouches:[s.point(x,y)]});assert.equal(taps,1);assert.deepEqual(s.actions,[]);
   }
 });
 test('linked mouse and pen taps do not capture the pointer until a real drag is recognized',()=>{
@@ -196,4 +196,14 @@ test('edge open commits exactly once on threshold crossing, without waiting for 
   const handlers={},surface={addEventListener:(name,fn)=>handlers[name]=fn};let opened=0;bindEdgeOpen(surface,{canStart:()=>true,viewportWidth:()=>390,onStart:()=>{},onMove:()=>{},onCancel:()=>{},onOpen:()=>opened++});
   const point=x=>({identifier:1,clientX:x,clientY:300}),fire=(name,x)=>handlers[name]({target:{},cancelable:true,preventDefault:()=>{},touches:name==='touchend'?[]:[point(x)],changedTouches:[point(x)]});
   fire('touchstart',385);fire('touchmove',300);assert.equal(opened,0);fire('touchmove',270);assert.equal(opened,1);fire('touchmove',350);fire('touchmove',200);fire('touchend',200);assert.equal(opened,1);fire('touchstart',385);fire('touchmove',270);assert.equal(opened,2);
+});
+
+test('title boundary pulls prevent the first small move from becoming a Safari page scroll',()=>{
+  for(const sign of [-1,1]){
+    let taps=0;const s=setup({allowLinkStart:true,atTop:sign>0,atEnd:sign<0,onTap:()=>{taps++;return true;}}),link={},target={closest:selector=>selector==='a'?link:null};
+    s.fire('touchstart',{target,touches:[s.point(200,300)],changedTouches:[s.point(200,300)]});
+    const claimed=s.move(201,300+sign*4);assert.equal(claimed,true,'Safari must be stopped before the linked-text dead zone is crossed');
+    s.fire('touchmove',{target,touches:[s.point(202,300+sign*150)],cancelable:claimed});assert.deepEqual(sign>0?s.downPulls:s.pulls,[150]);assert.deepEqual(s.actions,[]);
+    s.fire('touchend',{target,touches:[],changedTouches:[s.point(202,300+sign*150)]});assert.deepEqual(s.actions,[sign>0?'defer':'read']);assert.equal(taps,0);assert.equal(s.fire('click',{target,detail:1,stopImmediatePropagation:()=>{}}),true);
+  }
 });

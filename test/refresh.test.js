@@ -391,7 +391,7 @@ test('title and feed homepage touches navigate directly after Back without needi
   for(const kind of ['title','feed','title','feed']){
     const link=kind==='title'?r.get('cardContent').children[0].children[0]:r.get('cardContent').children.find(node=>node.className==='meta').children.find(node=>node.className==='feed-homepage');
     const target={closest:selector=>selector==='a'?link:null},point=(x,y)=>({identifier:1,clientX:x,clientY:y});let prevented=false;
-    r.get('card').handlers.touchstart({target,touches:[point(200,300)],changedTouches:[point(200,300)]});r.get('card').handlers.touchmove({target,cancelable:true,preventDefault:()=>prevented=true,touches:[point(202,303)]});assert.equal(prevented,false);
+    r.get('card').handlers.touchstart({target,touches:[point(200,300)],changedTouches:[point(200,300)]});r.get('card').handlers.touchmove({target,cancelable:true,preventDefault:()=>prevented=true,touches:[point(202,303)]});assert.equal(prevented,true);
     const before=r.run('window.opened.length');r.get('card').handlers.touchend({target,cancelable:true,preventDefault:()=>prevented=true,touches:[],changedTouches:[point(202,303)]});assert.equal(prevented,true);assert.equal(r.run('window.opened.length'),before+1);assert.equal(r.run('window.opened.at(-1)[0]'),link.href);
     const click={target,button:0,detail:1,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopImmediatePropagation:()=>{}};r.get('card').handlers.click(click);r.documentHandlers.click(click);assert.equal(r.run('window.opened.length'),before+1,'a following compatibility click cannot open twice');restore();assert.equal(r.run('navigationInProgress'),false);
   }
