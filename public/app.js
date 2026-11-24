@@ -4,7 +4,7 @@ import {createAuth} from './auth.js';
 import {swipeAway,swipeTransform,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindSwipe,atArticleEnd,atArticleTop} from './gestures.js';
-import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel} from './logic.js';
+import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,knownAuthor} from './logic.js';
 import {appendUnread,libraryOptions,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume} from './resume.js';
@@ -195,12 +195,12 @@ function updateReadingTime(body){
 }
 function fillStory(target,s){
   const h=document.createElement('h1');h.className='article-title';h.textContent=s.story_title;target.append(h);
-  const reading=document.createElement('span');reading.className='reading-time';target.append(reading);
+  const reading=document.createElement('span');reading.className='reading-time';
   const m=document.createElement('div');m.className='meta';
-  m.append(document.createTextNode([s.story_authors||'Unknown author',s.publisher||feeds[s.story_feed_id]?.feed_title||'NewsBlur'].join(' · ')));
+  m.append(document.createTextNode([knownAuthor(s.story_authors),s.publisher||feeds[s.story_feed_id]?.feed_title||'NewsBlur'].filter(Boolean).join(' · ')));
   const published=publicationDate(s);
-  if(published){const time=document.createElement('time');time.dateTime=published.toISOString();time.textContent=publicationLabel(s);m.append(document.createTextNode(' · '),time);}
-  target.append(m);
+  if(published){const time=document.createElement('time');time.dateTime=published.toISOString();time.textContent=publicationLabel(s);m.append(time);}
+  m.append(reading);target.append(m);
   if(/^https?:/.test(s.image_urls?.[0])){const img=document.createElement('img');img.className='thumbnail';img.src=s.image_urls[0];img.alt='';target.append(img);}
   const body=document.createElement('div');body.className='body';body.append(clean(s.body??s.story_content,s.story_permalink||location.href));renderedBodies.set(body,s.body??s.story_content);target.append(body);readingBadges.set(body,reading);updateReadingTime(body);return body;
 }

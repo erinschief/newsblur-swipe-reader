@@ -14,5 +14,7 @@ export async function commitAction(action,{share,mark,advance,defer}){if(action=
 // Approximate prose reading pace; callers pass sanitized article text only.
 export function readingTimeLabel(text){
   const words=(text||'').match(/\S+/gu)?.length||0;
-  return words?'~'+Math.max(1,Math.ceil(words/225))+' min read':'';
+  return words?Math.max(1,Math.ceil(words/225))+' min read':'';
 }
+
+export function knownAuthor(value){const author=typeof value==='string'?value.trim():'';return /^unknown(?: author)?$/i.test(author)?'':author;}

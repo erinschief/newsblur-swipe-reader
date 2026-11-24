@@ -22,8 +22,8 @@ test('protected request routes exclude password login and never rely on cross-si
 
 test('reading estimates use 225 words per minute, round up and omit empty bodies',()=>{
   assert.equal(readingTimeLabel(''), '');assert.equal(readingTimeLabel(' \n\t '), '');
-  assert.equal(readingTimeLabel('A short article.'), '~1 min read');
-  assert.equal(readingTimeLabel('word '.repeat(225)), '~1 min read');
-  assert.equal(readingTimeLabel('word '.repeat(226)), '~2 min read');
-  assert.equal(readingTimeLabel('word\n'.repeat(1125)), '~5 min read');
+  assert.equal(readingTimeLabel('A short article.'), '1 min read');
+  assert.equal(readingTimeLabel('word '.repeat(225)), '1 min read');
+  assert.equal(readingTimeLabel('word '.repeat(226)), '2 min read');
+  assert.equal(readingTimeLabel('word\n'.repeat(1125)), '5 min read');
 });

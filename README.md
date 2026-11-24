@@ -333,3 +333,7 @@ Settings → Appearance now separates Theme (Green or lire) from Light / Dark / 
 The default card stack and text area are slightly wider. Settings → Reading layout → Article width offers a live Narrower / Wider slider, saved only on this device. It adjusts the stack's page gutters and inner text inset together; desktop reading width also scales. The active card, preloaded story, folder preview, and reading-time label share the same insets. On a 390 px phone the default text area grows from about 304 px to 328 px, with a roughly 294–346 px slider range. Existing font, spacing, and theme choices carry over.
 
 Settings opens with focus on its heading, avoiding an automatic highlighted close button. Tab navigation still reaches the close button and keeps its keyboard focus indicator. Check the slider at both ends on iPhone, close Settings, compare the current and underneath card during a drag, and reload to verify the saved width.
+
+## v34: simpler article details
+
+The title returns to its original top spacing. Reading time now appears in the details beneath the publication date, without the approximation symbol. Known author and feed title share the first details line; missing, blank, or explicit unknown-author placeholders are omitted. Dates and reading time each occupy their own line when available. This applies to active articles and previews, with extracted-text reading estimates still updating in place. Decorative mini cards also omit unknown-author placeholders.
