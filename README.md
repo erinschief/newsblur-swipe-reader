@@ -18,19 +18,19 @@ The app is a Home Screen web app. Its files and original sample stories download
 
 ### GitHub Pages setup (once)
 
-The root URL opens `./public/`, which is the stable installation path. Both the custom app workflow and GitHub’s default branch publishing serve this same path.
+The root URL opens `./public/`, which is the stable installation path. GitHub's built-in Pages workflow publishes the repository from the main branch.
 
 This is a **project site**, separate from your existing account site. It uses `https://erinschief.github.io/newsblur-swipe-reader/` and never changes your other repository, site, or custom-domain configuration.
 
-1. In this repository on GitHub, open **Settings → Pages → Build and deployment → Source → GitHub Actions**.
-2. Open **Actions → Publish iPhone web app → Run workflow → main**. Future pushes to main deploy automatically.
+1. In this repository on GitHub, open **Settings → Pages → Build and deployment → Source → Deploy from a branch**. Select **main** and **/ (root)**, then save.
+2. Future pushes to main publish through **Actions → pages build and deployment**. The separate **Validate iPhone web app** workflow checks the tests.
 3. Wait for a successful deployment, then open the Pages URL shown in the workflow on your iPhone in **Safari**.
 4. Wait for **Ready for offline use**, then choose **Share → Add to Home Screen → Open as Web App → Add**.
 5. Launch Fieldnotes from the Home Screen. Wait for **Saved on this device**, turn on Airplane Mode, fully close the app, then reopen it. Sample reading, scrolling, and marking samples read must still work.
 
-GitHub supports one account site plus a project site per repository. This repository remains private, but its Pages website and shipped HTML/JS/assets are normally public. Pages for a private personal repository needs GitHub Pro (organizations need an eligible plan); if Settings says your plan is ineligible, do not make the repo public just to proceed. GitHub's limits include a 1 GB published site and a soft 100 GB/month bandwidth limit—this app is far smaller. See https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits and https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages .
+GitHub supports one account site plus a project site per repository. This repository and its Pages website are public. NewsBlur credentials and tokens are not included in either; they remain in device-local website storage. GitHub's limits include a 1 GB published site and a soft 100 GB/month bandwidth limit—this app is far smaller. See https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits and https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages .
 
-The automation connection used to develop this app could push source but could not access Pages settings (GitHub returned 403). Enable Pages in GitHub's UI as above. Until its workflow succeeds, the URL is an intended address, not a verified live deployment.
+The site is live at https://erinschief.github.io/newsblur-swipe-reader/public/. If reconfiguring hosting, use the branch-publishing settings above; no separate custom Pages deployment is needed.
 
 ### Offline behavior and updates
 
