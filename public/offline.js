@@ -20,7 +20,9 @@ export function indexedLibrary(indexedDB=globalThis.indexedDB){
   if(!indexedDB)return null;let opened;
   function db(){return opened ||= new Promise((resolve,reject)=>{const request=indexedDB.open('fieldnotes-offline',1);request.onupgradeneeded=()=>request.result.createObjectStore('library');request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);request.onblocked=()=>reject(Error('Offline storage is busy in another window.'));});}
   async function transaction(mode,operation){const database=await db();return new Promise((resolve,reject)=>{const tx=database.transaction('library',mode),request=operation(tx.objectStore('library'));tx.oncomplete=()=>resolve(request.result);tx.onabort=tx.onerror=()=>reject(tx.error||request.error||Error('Could not save offline articles.'));});}
-  return {load:()=>transaction('readonly',store=>store.get('snapshot')),save:value=>transaction('readwrite',store=>store.put(value,'snapshot')),clear:()=>transaction('readwrite',store=>store.clear())};
+  return {load:()=>transaction('readonly',store=>store.get('snapshot')),save:value=>transaction('readwrite',store=>store.put(value,'snapshot')),clear:()=>transaction('readwrite',store=>store.clear()),
+    loadReadingStory:()=>transaction('readonly',store=>store.get('readingStory')),
+    saveReadingStory:value=>transaction('readwrite',store=>store.put(value,'readingStory'))};
 }
 const empty=()=>({stories:[],feeds:{},folders:[],holds:[],pending:[],verifiedAt:0,serial:0});
 export function createOfflineLibrary({backend=indexedLibrary(),now=Date.now,schedule=setTimeout,unschedule=clearTimeout,onChange=()=>{}}={}){
@@ -35,6 +37,9 @@ export function createOfflineLibrary({backend=indexedLibrary(),now=Date.now,sche
   function later(){if(!enabled)return;if(timer!==null)unschedule(timer);timer=schedule(()=>{timer=null;commit().catch(()=>{});},150);changed();}
   function queue(hash,action){state.pending=state.pending.filter(item=>item.hash!==hash);state.pending.push({hash,action,id:++state.serial});}
   const api={
+    async loadReadingStory(){try{return await backend?.loadReadingStory?.();}catch{return null;}},
+    async saveReadingStory(story){try{await backend?.saveReadingStory?.(savedStory(story));}catch{/* Fall back to the regular cache. */}},
+
     get enabled(){return enabled;},get writing(){return Boolean(flushing);},get saving(){return saves>0||timer!==null;},get pending(){return state.pending.length;},get error(){return error;},
     get ready(){return state.stories.filter(story=>story.offlineReady).length;},get count(){return state.stories.length;},
     list:()=>state.stories.slice(),data:()=>state,commit,

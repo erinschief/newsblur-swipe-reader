@@ -365,6 +365,7 @@ test('opening follows the URL directly without window.open or synthetic clicks a
 
 test('edge open, Back, title open, Back clears transient state and preserves the current story',async()=>{
   const r=await reader({demo:true});await flush();const original=r.title();r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});r.run('window.opened=[];window.scrollY=1260');
+  mockTitlePosition(r);
   const pageEvent=name=>r.run(`(()=>{const event=new Event('${name}');event.persisted=true;window.dispatchEvent(event);})()`);
   const point=x=>({identifier:1,clientX:x,clientY:300});
   for(let round=0;round<2;round++){
@@ -413,9 +414,14 @@ test('filled edge feedback stays latched through retreat and release, and pendin
 });
 
 
+function mockTitlePosition(reader,bottom=450){
+  reader.get('statusBarBackdrop').offsetHeight=0;
+  reader.get('cardContent').children[0].getBoundingClientRect=()=>({bottom:bottom-reader.run('window.scrollY')});
+}
 function readingStorage(){const values=new Map();return {getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};}
 test('leaving and returning restores deep reading locally but resets a near-top article',async()=>{
   const storage=readingStorage(),r=await reader({demo:true,deviceStorage:storage});await flush();
+  mockTitlePosition(r);
   r.run("window.scrollY=1450;document.visibilityState='hidden'");r.documentHandlers.visibilitychange();
   assert.equal(JSON.parse(storage.getItem('fieldnotes.readingPosition')).scrollY,1450);
   r.run("window.scrollY=0;document.visibilityState='visible'");r.documentHandlers.visibilitychange();assert.equal(r.run('window.scrollY'),1450);assert.equal(r.run('consumed.size'),0);
@@ -450,6 +456,7 @@ test('stack count shows the selected scope unread total independently of buffere
 
 test('resuming an article shows its exact card byline and dismisses the banner on the first action',async()=>{
   const r=await reader({demo:true});await flush();
+  mockTitlePosition(r);
   r.run("window.scrollY=1450;document.visibilityState='hidden'");r.documentHandlers.visibilitychange();
   r.run("document.visibilityState='visible'");r.documentHandlers.visibilitychange();
   assert.equal(r.get('resumeBannerTitle').textContent,r.title());
@@ -475,4 +482,36 @@ test('a native-style jump to top offers a return to the same article position wi
   assert.equal(r.get('returnPositionToast').hidden,true);
   r.run("scrollReaderTo(0);window.dispatchEvent(new Event('scroll'))");
   assert.equal(r.get('returnPositionToast').hidden,true);
+});
+
+test('a reading checkpoint outside the 50-story cache renders and restores before the network responds',async()=>{
+  const storage=readingStorage(),backend=offlineBackendFor([story('A')]);
+  let pinned;
+  backend.saveReadingStory=async value=>{pinned=structuredClone(value);};
+  backend.loadReadingStory=async()=>pinned;
+  const first=await reader({offlineBackend:backend,deviceStorage:storage});await flush();
+  first.requests[0].resolve(metadata(2));await flush();
+  first.requests[1].resolve({stories:[story('A'),story('Z')],has_more:false});await flush();
+  first.run("stories.reverse();render()");
+  mockTitlePosition(first,200);
+  // Checkpoint a short read once the title has gone, even before the app is hidden.
+  first.run("window.scrollY=300;window.dispatchEvent(new Event('scroll'))");
+  first.timers.find(fn=>fn.delay===250)();await flush();
+  assert.equal(pinned.story_hash,'Z');
+  const coldBackend=offlineBackendFor([story('A')]);
+  coldBackend.loadReadingStory=backend.loadReadingStory;
+  const cold=await reader({offlineBackend:coldBackend,deviceStorage:storage});await flush();
+  assert.equal(cold.requests[0].path,'feeds');
+  assert.equal(cold.title(),'Story Z');
+  assert.equal(cold.run('window.scrollY'),300);
+  assert.equal(cold.get('returnPositionToast').hidden,true);
+  assert.equal(cold.get('stage').classList.contains('resume-shuffle'),true);
+  const title=cold.get('cardContent').children[0];
+  cold.requests[0].resolve(metadata(2));await flush();
+  cold.requests[1].resolve({stories:[story('A')],has_more:false});await flush();
+  assert.equal(cold.run('stories[0].story_hash'),'Z','sync keeps the visible story actionable during the direct lookup');
+  cold.requests[2].resolve({stories:[story('Z')]});await flush();
+  assert.equal(cold.get('cardContent').children[0],title);
+  assert.equal(cold.run('window.scrollY'),300);
+  assert.equal(cold.get('stage').classList.contains('resume-shuffle'),false);
 });

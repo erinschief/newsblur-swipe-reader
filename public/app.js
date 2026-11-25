@@ -24,8 +24,12 @@ let deckPose=deckLayout(0),previewStory=null,pendingBody=null;
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
 const prepared=new Map(),consumed=new Set(),deferred=new Set(),renderedBodies=new WeakMap(),readingBadges=new WeakMap();
 const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
-let resume=takeUpdateResume(updateStorage)||loadReadingPosition(deviceStorage),resumeScroll=null,preparing=0;
+const savedReadingPosition=loadReadingPosition(deviceStorage);
+let resume=takeUpdateResume(updateStorage)||(savedReadingPosition&&{...savedReadingPosition,fromCheckpoint:true}),resumeScroll=null,preparing=0;
+if(resume?.fromCheckpoint&&!resume.scrollY)resume.hash='';
 let liveReadingPosition=null,pendingReadingScroll=null,resumeBannerHash=null,coldTidyPending=true;
+let resumedLaunchHash=null,readingCheckpointTimer=null,checkpointStory=null,checkpointBody;
+if(window.history&&'scrollRestoration' in window.history)window.history.scrollRestoration='manual';
 const offline=createOfflineLibrary({onChange:()=>{
   updateOfflineStatus();updateConnection();window.dispatchEvent(new Event('fieldnotes:idle'));
   if(imageTimer!==null)clearTimeout(imageTimer);imageTimer=setTimeout(()=>{imageTimer=null;syncOfflineImages();},500);
@@ -181,7 +185,9 @@ function updateCount(){const count=scopeUnread();$('count').textContent=String(c
 function updateRefresh(){
   updateAppNotice();updateCompletion();
   const refreshing=isRefreshing(),empty=!card.dataset.storyHash;
-  stage.classList.toggle('refreshing',refreshing);stage.classList.toggle('is-empty',empty);stage.classList.toggle('shuffling',refreshing&&empty);stage.setAttribute('aria-busy',String(refreshing));updateCount();
+  stage.classList.toggle('refreshing',refreshing);stage.classList.toggle('is-empty',empty);const resuming=Boolean(resumedLaunchHash&&card.dataset.storyHash===resumedLaunchHash);
+  stage.classList.toggle('resume-shuffle',refreshing&&resuming);
+  stage.classList.toggle('shuffling',refreshing&&(empty||resuming));stage.setAttribute('aria-busy',String(refreshing));updateCount();
 }
 async function fetchArticles(path){
   if(appUpdating)throw new DOMException('App update in progress.','AbortError');
@@ -264,6 +270,7 @@ function flushPreparedBody(){
   const {story,node}=pendingBody;pendingBody=null;
   if(stories[0]!==story||!Array.from(content.children).includes(node))return;
   const y=window.scrollY;node.replaceChildren(clean(story.body,story.story_permalink||location.href));renderedBodies.set(node,story.body);updateReadingTime(node);scrollReaderTo(y);applyReadingScroll();
+  if(checkpointStory?.story_hash===story.story_hash)checkpointReadingPosition();
 }
 function watchPreparedBody(s){
   const node=Array.from(content.children).find(child=>child.className==='body'),source=renderedBodies.get(node);
@@ -297,7 +304,7 @@ function playColdTidy(){
 function queueReadingScroll(y){
   pendingReadingScroll={hash:stories[0]?.story_hash,y};
   if(y>0)showResumeBanner();
-  requestAnimationFrame(applyReadingScroll);
+  applyReadingScroll();
 }
 function applyReadingScroll(){
   const saved=pendingReadingScroll;if(!saved)return;
@@ -365,7 +372,7 @@ async function sync({refill=false,continuation=null}={}){
   if(demo||!auth.hasSession())return false;
   if(!navigator.onLine){updateOfflineStatus();scanningMore=false;syncAgain=false;issue='Offline · unread sync will retry when the connection returns.';updateConnection();updateRefresh();if(!stories.length)render();return false;}
   if(syncing){syncAgain=true;return syncTask;}
-  const v=version,scope=selected;syncing=true;updateConnection();updateRefresh();
+  const v=version;syncing=true;updateConnection();updateRefresh();
   if(!card.dataset.storyHash&&!busy&&!dragging)render();
   syncTask=(async()=>{
     try{
@@ -376,7 +383,7 @@ async function sync({refill=false,continuation=null}={}){
       if(resume&&selected!=='all'&&![...menu.folders,...menu.feeds].some(item=>item.value===selected)){selected='all';scopeFeeds=[];options();}
       const previous=stories[0]?.story_hash;stories=stories.filter(s=>eligibleStory(s,feeds));
       if(previous&&previous!==stories[0]?.story_hash&&!busy&&!dragging){scrollReaderTo(0);render();}
-      const ids=selectedFeeds(),known=new Set([...stories.map(s=>s.story_hash),...consumed]);
+      const scope=selected,ids=selectedFeeds(),known=new Set([...stories.map(s=>s.story_hash),...consumed]);
       let incoming=[],cacheComplete=false;
       if(ids.length){
         const order='oldest';
@@ -401,26 +408,47 @@ async function sync({refill=false,continuation=null}={}){
       if(offline.enabled&&selected==='all'){
         if(cacheComplete){const cached=offline.reconcile(incoming,{feeds,folders:rawFolders,excluded:consumed});const byHash=new Map((cached||[]).map(story=>[story.story_hash,story]));incoming=incoming.map(story=>byHash.get(story.story_hash)||story);}
       }
+      const bookmark=resume;
+      const replacingCache=offline.enabled&&cacheComplete&&initialReconcile;
+      let current;
+      if(bookmark?.authenticated){
+        current=(replacingCache?incoming:[...stories,...incoming]).find(s=>s.story_hash===bookmark.hash);
+        if(!current&&bookmark.hash){
+          try{
+            const result=await fetchArticles('story?hash='+encodeURIComponent(bookmark.hash));
+            current=result.stories?.find(s=>s.story_hash===bookmark.hash);
+          }catch(error){
+            if(error.name==='AbortError')return false;
+            // A failed lookup cannot establish that the open article was read elsewhere.
+            if(stories[0]?.story_hash===bookmark.hash)current=stories[0];
+          }
+        }
+        if(v!==version)return false;
+      }
+      const visibleStory=stories[0];
+      if(replacingCache&&bookmark?.positionRestored&&resume!==bookmark)initialReconcile=false;
       if(offline.enabled&&cacheComplete&&initialReconcile){stories=[];initialReconcile=false;}
       stories=appendUnread(stories,incoming.filter(s=>eligibleStory(s,feeds)),consumed,deferred,card.dataset.storyHash===stories[0]?.story_hash);if((gestureActive||busy)&&previewStory&&stories.some(s=>s===previewStory)&&stories[0]!==previewStory){stories=[stories[0],previewStory,...stories.slice(1).filter(s=>s!==previewStory)];}
-      if(!resume&&card.dataset.storyHash&&card.dataset.storyHash!==stories[0]?.story_hash&&!busy&&!gestureActive){scrollReaderTo(0);render();}
       lastSync=Date.now();issue='';scopeChecked=true;
-      if(resume?.authenticated){
-        let current=stories.find(s=>s.story_hash===resume.hash);
-        if(!current&&resume.hash){try{const result=await fetchArticles('story?hash='+encodeURIComponent(resume.hash));current=result.stories?.find(s=>s.story_hash===resume.hash);}catch{/* If the saved story is unavailable, continue with current unread. */}}
-        if(v!==version)return false;
-        if(current&&eligibleStory(current,feeds)&&Number(current.read_status)!==1&&ids.includes(String(current.story_feed_id))){stories=[current,...stories.filter(s=>s.story_hash!==current.story_hash)];resumeScroll=resume.positionRestored?null:resume.scrollY;deckTurn=Number.isInteger(resume.deckTurn)?resume.deckTurn:0;}
+      if(bookmark?.authenticated&&resume===bookmark){
+        if(current&&!consumed.has(current.story_hash)&&eligibleStory(current,feeds)&&Number(current.read_status)!==1&&ids.includes(String(current.story_feed_id))){
+          // Preserve the rendered article and its prepared body while fresh results arrive.
+          if(visibleStory?.story_hash===current.story_hash)current=visibleStory;
+          stories=[current,...stories.filter(s=>s.story_hash!==current.story_hash)];
+          resumeScroll=bookmark.positionRestored?null:bookmark.scrollY;
+          deckTurn=Number.isInteger(bookmark.deckTurn)?bookmark.deckTurn:0;
+        }else if(bookmark.hash)clearReadingPosition(deviceStorage);
         resume=null;
       }
       updateCount();applyDeck();
       if(!card.dataset.storyHash&&stories.length)await prepare(stories[0]);
       if(v!==version)return false;
       // Background refresh must never replace the article DOM or its scroll state.
-      if((!card.dataset.storyHash||card.dataset.storyHash!==stories[0]?.story_hash||resumeScroll!==null)&&!busy&&!dragging){if(resumeScroll===null)scrollReaderTo(0);render();}
+      if((!card.dataset.storyHash||card.dataset.storyHash!==stories[0]?.story_hash||resumeScroll!==null)&&!busy&&!gestureActive){if(resumeScroll===null)scrollReaderTo(0);render();}
       prepare(stories[1]);if(offline.enabled){if(selected!=='all')fillOffline().catch(error=>{if(error.name!=='AbortError')noteIssue(error);});else downloadOffline();}return true;
     }catch(error){if(v===version){scanningMore=false;noteIssue(error);status.textContent=issue;}return false;}
     finally{
-      syncing=false;updateConnection();updateRefresh();window.dispatchEvent(new Event('fieldnotes:idle'));
+      syncing=false;if(!scanningMore&&!syncAgain)resumedLaunchHash=null;updateConnection();updateRefresh();window.dispatchEvent(new Event('fieldnotes:idle'));
       if(v===version&&!stories.length&&!busy&&!dragging)render();
       if(syncAgain)queueMicrotask(()=>{syncAgain=false;sync();});
     }
@@ -454,13 +482,16 @@ async function act(action,releaseDx=0,motion={}){
         // Load remaining ordinary unread before cycling deferred cards when the
         // account has more unread than the buffered deck.
         if(!demo&&!stories.some(item=>!deferred.has(item.story_hash))&&menu.total>stories.length)await sync({refill:true});
+        if(resume?.hash===s.story_hash)resume=null;
         stories=appendUnread([],stories,consumed,deferred,false);
         scrollReaderTo(0);status.textContent=stories.length===1?'Only one unread card remains in this scope. Kept unread.':'Sent to the bottom. Kept unread in NewsBlur.';
       },
       share:()=>{if(!navigator.share)throw new Error('Native sharing needs Safari on HTTPS. Your article is still unread.');return navigator.share({url:s.story_permalink});},
       mark:async()=>{if(!demo){if(!eligibleStory(s,feeds))throw new Error('This story is now hidden or its site is muted. It was kept unread.');marking=true;if(!navigator.onLine){await offline.markRead(s,{hold:fromDrag?5000:0,queueWrite:true});marking=false;return;}if(offline.enabled&&offline.pending)await offline.beforeRead(s.story_hash);if(unreadWrites.active)await unreadWrites.beforeRead(s.story_hash);await api('read',{hash:s.story_hash});unreadWrites.readSucceeded(s.story_hash);offline.markRead(s,{hold:fromDrag?5000:0}).catch(()=>{});marking=false;}},
       advance:async()=>{
-        await departure.finished;departure.cancel();deckTurn++;consumed.add(s.story_hash);deferred.delete(s.story_hash);stories=stories.filter(item=>item.story_hash!==s.story_hash);prepared.delete(s.story_hash);
+        await departure.finished;departure.cancel();deckTurn++;consumed.add(s.story_hash);
+        if(loadReadingPosition(deviceStorage)?.hash===s.story_hash)clearReadingPosition(deviceStorage);
+        if(resume?.hash===s.story_hash)resume=null;deferred.delete(s.story_hash);stories=stories.filter(item=>item.story_hash!==s.story_hash);prepared.delete(s.story_hash);
         const feed=feeds[s.story_feed_id],bucket=storyScore(s)>0?'ps':'nt';if(feed)feed[bucket]=Math.max(0,Number(feed[bucket]||0)-1);
         options();if(!stories.length&&scopeUnread()===0)completedScope=selected;scrollReaderTo(0);status.textContent=action==='share'?'Shared and marked read.':'Marked read.';
       }
@@ -582,12 +613,38 @@ function resetTransientInteractions({leaving=false}={}){
 }
 // Register before return-tidy's listeners so restored gesture state is clean
 // before a genuine long-away decorative effect is allowed to begin.
+function checkpointReadingPosition(){
+  const story=stories[0];
+  if(!story||busy||dragging||card.dataset.storyHash!==story.story_hash)return null;
+  const title=Array.from(content.children).find(node=>node.className==='article-title');
+  const titleBottom=title?.getBoundingClientRect().bottom;
+  const inset=$('statusBarBackdrop')?.offsetHeight||0;
+  const pending=pendingReadingScroll?.hash===story.story_hash;
+  const y=pending?pendingReadingScroll.y:Math.max(0,window.scrollY);
+  const scrollY=y>0&&(pending||titleBottom<=inset)?y:0;
+  const position={hash:story.story_hash,scope:selected,scrollY};
+  saveReadingPosition(deviceStorage,{
+    ...position,resetDeck:deferred.size>0,createdAt:Date.now(),authenticated:!demo,deckTurn,consumedDemo:demo?[...consumed]:[]
+  },0);
+  if(!demo&&scrollY&&(checkpointStory!==story||checkpointBody!==story.body)){
+    checkpointStory=story;
+    checkpointBody=story.body;
+    offline.saveReadingStory(story);
+  }
+  return position;
+}
+window.addEventListener('scroll',()=>{
+  if(readingCheckpointTimer!==null)return;
+  readingCheckpointTimer=setTimeout(()=>{
+    readingCheckpointTimer=null;
+    if(document.visibilityState!=='hidden')checkpointReadingPosition();
+  },250);
+},{passive:true});
 function rememberReadingPosition(){
-  const story=stories[0];if(!story||busy||card.dataset.storyHash!==story.story_hash)return;
-  if(document.visibilityState==='hidden'&&liveReadingPosition?.hash===story.story_hash&&liveReadingPosition.scope===selected)return;
-  const height=window.visualViewport?.height||window.innerHeight,y=pendingReadingScroll?.hash===story.story_hash?pendingReadingScroll.y:window.scrollY;
-  liveReadingPosition={hash:story.story_hash,scope:selected,scrollY:y>height?y:0};
-  saveReadingPosition(deviceStorage,{...liveReadingPosition,resetDeck:deferred.size>0,createdAt:Date.now(),authenticated:!demo,deckTurn,consumedDemo:demo?[...consumed]:[]},height);
+  if(document.visibilityState==='hidden'&&liveReadingPosition?.hash===card.dataset.storyHash&&liveReadingPosition.scope===selected)return;
+  if(readingCheckpointTimer!==null)clearTimeout(readingCheckpointTimer);
+  readingCheckpointTimer=null;
+  liveReadingPosition=checkpointReadingPosition();
 }
 function restoreLiveReadingPosition(){
   const saved=liveReadingPosition;liveReadingPosition=null;
@@ -651,7 +708,7 @@ const completionSwipe=bindSwipe($('feedRead'),{
 });
 $('nextFeedButton').onclick=()=>moveToNextFeed();
 $('read').onclick=()=>act('read');$('share').onclick=()=>act('share');
-picker.onchange=()=>{scopeEntryAnimation?.cancel();scopeEntryAnimation=null;if(pendingScopeEnter?.scope!==picker.value)pendingScopeEnter=null;scopePreviewToken++;scopePreview=null;completedScope=null;undoToast.clear(false);scanningMore=false;scopeChecked=false;issue='';selected=picker.value;const scope=[...menu.folders,...menu.feeds].find(f=>f.value===selected);scopeFeeds=scope?.feeds||[];version++;stories=[];prepared.clear();scrollReaderTo(0);if(demo)loadSamples();else{if(pendingScopeEnter?.stories.length)stories=pendingScopeEnter.stories;else if(offline.enabled){const ids=selected==='all'?Object.keys(feeds):scopeFeeds;stories=offline.list().filter(story=>ids.includes(String(story.story_feed_id))&&!consumed.has(story.story_hash));}render();sync();}};
+picker.onchange=()=>{resume=null;resumedLaunchHash=null;scopeEntryAnimation?.cancel();scopeEntryAnimation=null;if(pendingScopeEnter?.scope!==picker.value)pendingScopeEnter=null;scopePreviewToken++;scopePreview=null;completedScope=null;undoToast.clear(false);scanningMore=false;scopeChecked=false;issue='';selected=picker.value;const scope=[...menu.folders,...menu.feeds].find(f=>f.value===selected);scopeFeeds=scope?.feeds||[];version++;stories=[];prepared.clear();scrollReaderTo(0);if(demo)loadSamples();else{if(pendingScopeEnter?.stories.length)stories=pendingScopeEnter.stories;else if(offline.enabled){const ids=selected==='all'?Object.keys(feeds):scopeFeeds;stories=offline.list().filter(story=>ids.includes(String(story.story_feed_id))&&!consumed.has(story.story_hash));}render();sync();}};
 $('account').onclick=async()=>{
   undoToast.clear(false);
   if(auth.hasSession()){
@@ -692,10 +749,18 @@ if(auth.hasSession()){
   if(resume?.authenticated){selected=resume.scope;deckTurn=Number.isInteger(resume.deckTurn)?resume.deckTurn:0;}else resume=null;
   demo=false;render();updateConnection();
   if(offline.enabled)navigator.storage?.persist?.().catch(()=>{});
-  if(!offline.enabled)sync();else offline.load().then(saved=>{
-    if(demo)return;if(saved){feeds=saved.feeds;rawFolders=saved.folders;options();const ids=selected==='all'?Object.keys(feeds):scopeFeeds;stories=offline.list().filter(story=>ids.includes(String(story.story_feed_id)));
-      const current=resume&&stories.find(story=>story.story_hash===resume.hash);
-      if(current){stories=[current,...stories.filter(story=>story!==current)];resumeScroll=resume.scrollY;resume.positionRestored=true;}
+  const startupVersion=version;
+  if(!offline.enabled)sync();else Promise.all([offline.load(),resume?.scrollY>0?offline.loadReadingStory():null]).then(([saved,readingStory])=>{
+    if(demo||startupVersion!==version)return;if(saved){feeds=saved.feeds;rawFolders=saved.folders;options();const ids=selected==='all'?Object.keys(feeds):scopeFeeds;stories=offline.list().filter(story=>ids.includes(String(story.story_feed_id)));
+      const pinned=readingStory?.story_hash===resume?.hash&&readingStory&&eligibleStory(readingStory,feeds)&&ids.includes(String(readingStory.story_feed_id))&&
+        !saved.pending.some(item=>item.hash===readingStory.story_hash&&item.action==='read')?readingStory:null;
+      const current=resume?.hash&&(pinned||stories.find(story=>story.story_hash===resume.hash));
+      if(current){
+        stories=[current,...stories.filter(story=>story.story_hash!==current.story_hash)];
+        if(resume.scrollY>0){resumedLaunchHash=current.story_hash;coldTidyPending=false;}
+        resumeScroll=resume.scrollY;
+        resume.positionRestored=true;
+      }
       options();render();updateOfflineStatus();}
     sync();
   });

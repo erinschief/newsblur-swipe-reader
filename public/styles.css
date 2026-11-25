@@ -131,3 +131,17 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
   top: calc(env(safe-area-inset-top, 0px) + 4px);
   bottom: auto;
 }
+
+/* Reuse the pocket shuffle, with shorter travel so the live card stays in front. */
+.stage.resume-shuffle .back-paper:nth-child(n) { animation-name: resume-pocket-left; }
+.stage.resume-shuffle .back-paper:nth-child(2) { animation-name: resume-pocket-right; }
+@keyframes resume-pocket-left {
+  0%, 100% { translate: 0 0; }
+  18%, 27% { translate: -4% 0; }
+  60% { translate: 0 0; }
+}
+@keyframes resume-pocket-right {
+  0%, 100% { translate: 0 0; }
+  18%, 27% { translate: 4% 0; }
+  60% { translate: 0 0; }
+}
