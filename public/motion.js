@@ -87,17 +87,22 @@ export function bindReturnTidy({page,document,canPlay,createEffect,onIdle=()=>{}
     cancel(false);if(!canPlay())return;
     leftAt=now();away=true;
   }
-  async function enter(){
+  function enter(){
     if(document.visibilityState==='hidden'||!away)return;
-    away=false;if(!canPlay()||(!everyReturn()&&now()-leftAt<=15*60*1000)){cancel();return;}
+    away=false;
+    const awayMs=Math.max(0,now()-leftAt);
+    if(everyReturn()||awayMs>=60*60*1000)play(awayMs);
+  }
+  async function play(awayMs=0){
+    if(effect||document.visibilityState==='hidden'||!canPlay())return;
     let current;
-    try{current=createEffect({awayMs:Math.max(0,now()-leftAt)});effect=current;await current.play();}catch{/* A decorative effect must not interrupt reading. */}
+    try{current=createEffect({awayMs});effect=current;await current.play();}catch{/* A decorative effect must not interrupt reading. */}
     finally{if(effect===current){effect=null;current?.cancel();onIdle();}}
   }
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leave();else enter();});
   page.addEventListener('pagehide',leave);page.addEventListener('pageshow',event=>{if(event.persisted)enter();});
   for(const type of ['pointerdown','touchstart','wheel','keydown'])page.addEventListener(type,()=>cancel(),{capture:true,passive:true});
-  return {cancel:({notify=true}={})=>cancel(notify),get active(){return Boolean(effect);}};
+  return {play,cancel:({notify=true}={})=>cancel(notify),get active(){return Boolean(effect);}};
 }
 
 // The new folder continues upward from the preview's release position.

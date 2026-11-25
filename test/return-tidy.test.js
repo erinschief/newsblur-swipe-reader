@@ -58,10 +58,11 @@ test('Reduce Motion, unavailable animation, and empty decks create no snapshots'
   const s=scene();delete s.container.animate;await scatterDeck(s.container,s.options).play();assert.equal(s.nodes.length,0);
 });
 
-test('cold loads stay still; visibility/BFCache return plays once and clears active state',async()=>{
+test('a fresh deck can play once and a visibility/BFCache return does not duplicate playback',async()=>{
   const s=lifecycle();s.pageEvent('pageshow');s.pageEvent('pageshow',true);s.visibility('visible');assert.equal(s.created.length,0);
-  s.visibility('hidden');s.pageEvent('pagehide');assert.equal(s.created.length,0);assert.equal(s.controller.active,false);
-  s.visibility('visible');s.pageEvent('pageshow',true);assert.equal(s.created.length,1);assert.equal(s.created[0].plays,1);s.created[0].finish();await flush();assert.equal(s.controller.active,false);assert.equal(s.idles,1);
+  s.controller.play();s.controller.play();assert.equal(s.created.length,1);
+  s.visibility('hidden');s.pageEvent('pagehide');assert.equal(s.controller.active,false);
+  s.visibility('visible');s.pageEvent('pageshow',true);assert.equal(s.created.length,2);assert.equal(s.created[1].plays,1);s.created[1].finish();await flush();assert.equal(s.controller.active,false);assert.equal(s.idles,1);
 });
 
 test('busy/share/dialog/empty/reduced-motion gates prevent both snapshot creation and playback',async()=>{
@@ -79,13 +80,13 @@ test('leaving mid-animation cannot let its late completion cancel the next retur
 });
 
 
-test('normal returns require strictly more than fifteen minutes away, including suspended time',async()=>{
-  const s=lifecycle({debug:false});s.visibility('hidden');s.advance(15*60*1000);s.visibility('visible');await flush();assert.equal(s.created.length,0);
-  s.visibility('hidden');s.advance(15*60*1000+1);s.visibility('visible');assert.equal(s.created.length,1);s.created[0].finish();await flush();
+test('normal returns require at least an hour away, including suspended time',async()=>{
+  const s=lifecycle({debug:false});s.visibility('hidden');s.advance(60*60*1000-1);s.visibility('visible');await flush();assert.equal(s.created.length,0);
+  s.visibility('hidden');s.advance(60*60*1000);s.visibility('visible');assert.equal(s.created.length,1);s.created[0].finish();await flush();
 });
 
 test('duplicate hide signals keep the original away timestamp; debug bypasses only the duration gate',async()=>{
-  const s=lifecycle({debug:false});s.visibility('hidden');s.advance(10*60*1000);s.pageEvent('pagehide');s.advance(5*60*1000+1);s.visibility('visible');assert.equal(s.created.length,1);s.created[0].finish();await flush();
+  const s=lifecycle({debug:false});s.visibility('hidden');s.advance(40*60*1000);s.pageEvent('pagehide');s.advance(20*60*1000);s.visibility('visible');assert.equal(s.created.length,1);s.created[0].finish();await flush();
   s.setDebug(true);s.visibility('hidden');s.visibility('visible');assert.equal(s.created.length,2);s.created[1].finish();await flush();
   s.allow(false);s.visibility('hidden');s.visibility('visible');assert.equal(s.created.length,2,'debug never bypasses busy/share/reduced-motion safety gates');
 });

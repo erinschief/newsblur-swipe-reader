@@ -25,7 +25,7 @@ let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,p
 const prepared=new Map(),consumed=new Set(),deferred=new Set(),renderedBodies=new WeakMap(),readingBadges=new WeakMap();
 const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
 let resume=takeUpdateResume(updateStorage)||loadReadingPosition(deviceStorage),resumeScroll=null,preparing=0;
-let liveReadingPosition=null,pendingReadingScroll=null;
+let liveReadingPosition=null,pendingReadingScroll=null,resumeBannerHash=null,coldTidyPending=true;
 const offline=createOfflineLibrary({onChange:()=>{
   updateOfflineStatus();updateConnection();window.dispatchEvent(new Event('fieldnotes:idle'));
   if(imageTimer!==null)clearTimeout(imageTimer);imageTimer=setTimeout(()=>{imageTimer=null;syncOfflineImages();},500);
@@ -203,10 +203,11 @@ function fillStory(target,s){
   const reading=document.createElement('span');reading.className='reading-time';
   const m=document.createElement('div'),author=articleAuthor(s,feed);m.className='meta';
   const title=feed.feed_title||s.publisher||'NewsBlur',homepage=feedHomepage(feed);
+  m.dataset.byline=[author,title].filter(Boolean).join(' · ');
   if(homepage){
     if(author)m.append(document.createTextNode(author+' · '));
     const link=document.createElement('a');link.className='feed-homepage';link.href=homepage;link.target='_self';link.rel='noopener noreferrer';link.textContent=title;m.append(link);
-  }else m.append(document.createTextNode([author,title].filter(Boolean).join(' · ')));
+  }else m.append(document.createTextNode(m.dataset.byline));
   const published=publicationDate(s);
   if(published){const time=document.createElement('time');time.dateTime=published.toISOString();time.textContent=publicationLabel(s);m.append(time);}
   m.append(reading);target.append(m);
@@ -246,8 +247,33 @@ function watchPreparedBody(s){
     if(stories[0]===s&&node&&s.body!==undefined&&source!==s.body){pendingBody={story:s,node};flushPreparedBody();}
   });
 }
+function dismissResumeBanner(){
+  if(resumeBannerHash===null)return;
+  resumeBannerHash=null;
+  const banner=$('resumeBanner');
+  banner.classList.remove('visible');
+  banner.setAttribute('aria-hidden','true');
+}
+function showResumeBanner(){
+  const title=Array.from(content.children).find(node=>node.className==='article-title');
+  const meta=Array.from(content.children).find(node=>node.className==='meta');
+  if(!title||!meta)return;
+  $('resumeBannerTitle').textContent=title.textContent;
+  $('resumeBannerByline').textContent=meta.dataset.byline;
+  const banner=$('resumeBanner');
+  resumeBannerHash=card.dataset.storyHash;
+  banner.setAttribute('aria-hidden','false');
+  banner.classList.add('visible');
+}
+function playColdTidy(){
+  if(!coldTidyPending||!returnTidy||document.visibilityState==='hidden'||!card.dataset.storyHash)return;
+  coldTidyPending=false;
+  requestAnimationFrame(()=>returnTidy.play());
+}
 function queueReadingScroll(y){
-  pendingReadingScroll={hash:stories[0]?.story_hash,y};requestAnimationFrame(applyReadingScroll);
+  pendingReadingScroll={hash:stories[0]?.story_hash,y};
+  if(y>0)showResumeBanner();
+  requestAnimationFrame(applyReadingScroll);
 }
 function applyReadingScroll(){
   const saved=pendingReadingScroll;if(!saved)return;
@@ -258,9 +284,16 @@ function applyReadingScroll(){
 // Retry after delayed images/extracted text grow the article, until the reader interacts.
 content.addEventListener('load',()=>{if(pendingReadingScroll)requestAnimationFrame(applyReadingScroll);},true);
 if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{if(pendingReadingScroll)requestAnimationFrame(applyReadingScroll);}).observe(content);
-for(const type of ['touchstart','pointerdown','wheel','keydown'])window.addEventListener(type,()=>{pendingReadingScroll=null;},{capture:true,passive:true});
+for(const type of ['touchstart','pointerdown','wheel','keydown','click','change']){
+  window.addEventListener(type,()=>{
+    pendingReadingScroll=null;
+    dismissResumeBanner();
+    if(coldTidyPending)coldTidyPending=false;
+  },{capture:true,passive:true});
+}
 function render(restored=null){
   stories=stories.filter(s=>eligibleStory(s,feeds));
+  if(resumeBannerHash!==stories[0]?.story_hash)dismissResumeBanner();
   pendingBody=null;content.replaceChildren();card.dataset.storyHash=stories[0]?.story_hash||'';dx=0;dy=0;pullDistance=0;dragAxis='horizontal';paint();updateRefresh();
   if(scopeRead()){applyDeck();return;}
   $('read').disabled=$('share').disabled=busy||!stories.length;picker.disabled=busy;$('account').disabled=busy;
@@ -286,6 +319,7 @@ function render(restored=null){
   content.append(end);applyDeck();finishScopeEntry();
   if(resumeScroll!==null){const y=resumeScroll;resumeScroll=null;queueReadingScroll(y);}
   prepare(stories[1]);
+  playColdTidy();
 }
 function applyDeck(){
   deckPose=deckLayout(deckTurn);paperHeight=card.offsetHeight;
@@ -513,7 +547,7 @@ function saveReaderNavigation(){
 function resetTransientInteractions({leaving=false}={}){
   cardSwipe.reset({notify:false});edgeSwipe.reset({notify:false});completionSwipe.reset({notify:false});selectionDismissal.reset();
   if(frame){cancelAnimationFrame(frame);frame=0;}
-  if(leaving)returnTidy?.cancel({notify:false});
+  if(leaving&&document.visibilityState!=='hidden')returnTidy?.cancel({notify:false});
   scopeEntryAnimation?.cancel();scopeEntryAnimation=null;pendingScopeEnter=null;
   resetCompletion(false);dismissEdgeOpen();dragging=gestureActive=false;dx=dy=pullDistance=0;dragAxis='horizontal';
   card.classList.remove('dragging','held');card.style.transition='none';paint();
@@ -531,12 +565,12 @@ function restoreLiveReadingPosition(){
   const saved=liveReadingPosition;liveReadingPosition=null;
   if(saved&&saved.hash===stories[0]?.story_hash&&saved.scope===selected)queueReadingScroll(saved.scrollY);
 }
-window.addEventListener('pagehide',()=>{rememberReadingPosition();resetTransientInteractions({leaving:true});});
-window.addEventListener('blur',()=>resetTransientInteractions({leaving:true}));
+window.addEventListener('pagehide',()=>{dismissResumeBanner();rememberReadingPosition();resetTransientInteractions();});
+window.addEventListener('blur',()=>resetTransientInteractions());
 function finishNavigationReturn(){navigationInProgress=false;if(navigationSaved){takeUpdateResume(updateStorage);navigationSaved=false;}}
 window.addEventListener('focus',()=>{resetTransientInteractions();finishNavigationReturn();});
 window.addEventListener('pageshow',event=>{resetTransientInteractions();if(event.persisted){finishNavigationReturn();restoreLiveReadingPosition();}});
-document.addEventListener('visibilitychange',()=>{const leaving=document.visibilityState==='hidden';if(leaving)rememberReadingPosition();resetTransientInteractions({leaving});if(!leaving){finishNavigationReturn();restoreLiveReadingPosition();}});
+document.addEventListener('visibilitychange',()=>{const leaving=document.visibilityState==='hidden';if(leaving){dismissResumeBanner();rememberReadingPosition();}resetTransientInteractions({leaving});if(!leaving){finishNavigationReturn();restoreLiveReadingPosition();playColdTidy();}});
 document.addEventListener('click',event=>{
   if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
   const link=event.target?.closest?.('a');
@@ -655,6 +689,7 @@ returnTidy=bindReturnTidy({page:window,document,
   createEffect:({awayMs})=>scatterDeck(document.body,{stage,feeds,stories:stories.filter(story=>story.story_hash!==card.dataset.storyHash).slice(0,8),width:window.visualViewport?.width||window.innerWidth,height:window.visualViewport?.height||window.innerHeight,turn:++returnTurn,awayMs,target:()=>card.getBoundingClientRect()}),
   onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle'))
 });
+playColdTidy();
 function refreshPublicationLabels(){for(const time of document.querySelectorAll?.('.meta time[datetime]')||[])time.textContent=publicationLabel({story_date:time.dateTime});}
 function foreground(){if(document.visibilityState==='hidden')return;refreshPublicationLabels();if(auth.hasSession()&&!demo&&Date.now()-lastSync>15000)retryUnread();}
 document.addEventListener('visibilitychange',foreground);

@@ -73,3 +73,34 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
 
 /* Keep the native menu and its counts, with a count-free closed title. */
 .picker-row{--scope-title-size:30px;align-items:flex-start;gap:16px}.picker-row .scope-picker{display:flex;align-items:center;gap:8px;flex:0 1 auto;width:auto}.picker-row .picker-chevron{position:static;transform:none;flex:none}.scope-title{display:block;min-width:0;padding:3px 0;font:normal var(--scope-title-size)/1.2 Georgia,serif;color:var(--picker-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}.picker-row .scope-picker select,.picker-row .scope-picker select:disabled{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.scope-picker:focus-within{outline:1px solid var(--line);outline-offset:3px;border-radius:4px}.stack-count{flex:none;display:flex;flex-direction:column;align-items:center;padding-top:3px;margin-right:10px}.picker-row #count{font:normal var(--scope-title-size)/1.2 Georgia,serif;color:var(--picker-ink);font-variant-numeric:tabular-nums}.stack-count-label{font-size:12px;line-height:1.3;color:var(--muted);margin-top:2px;white-space:nowrap}@media(max-width:600px){.picker-row{--scope-title-size:28px}}
+
+.resume-banner {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 52;
+  padding: calc(env(safe-area-inset-top) + 14px) 18px 15px;
+  background: var(--card);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 6px 24px #0002;
+  pointer-events: none;
+  visibility: hidden;
+  transform: translateY(-110%);
+  transition: transform 260ms cubic-bezier(.3,.7,.4,1), visibility 0s linear 260ms;
+}
+.resume-banner.visible {
+  visibility: visible;
+  transform: translateY(0);
+  transition-delay: 0s;
+}
+.resume-banner-inner { max-width: var(--reader-max); margin: 0 auto; }
+#resumeBannerTitle {
+  margin: 0;
+  font: 22px/1.2 Georgia, serif;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+#resumeBannerByline { margin: 5px 0 0; font-size: 12px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .resume-banner { transition: none; } }

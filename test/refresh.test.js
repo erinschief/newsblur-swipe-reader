@@ -447,3 +447,18 @@ test('stack count shows the selected scope unread total independently of buffere
   const r=await reader();r.requests[0].resolve(metadata(80));await flush();r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();assert.equal(r.get('count').textContent,'80');assert.equal(r.run('stories.length'),1);assert.equal(r.get('scopeTitle').textContent,'All Unread');assert.match(r.get('picker').children[0].textContent,/All Unread \(80\)/);
   r.run("selected='folder:'+JSON.stringify(['Fixture']);scopeFeeds=['1'];options()");assert.equal(r.get('count').textContent,'80');assert.equal(r.get('scopeTitle').textContent,'Fixture');
 });
+
+test('resuming an article shows its exact card byline and dismisses the banner on the first action',async()=>{
+  const r=await reader({demo:true});await flush();
+  r.run("window.scrollY=1450;document.visibilityState='hidden'");r.documentHandlers.visibilitychange();
+  r.run("document.visibilityState='visible'");r.documentHandlers.visibilitychange();
+  assert.equal(r.get('resumeBannerTitle').textContent,r.title());
+  assert.equal(r.get('resumeBannerByline').textContent,'Maya Chen · The Everyday');
+  assert.equal(r.get('resumeBanner').classList.contains('visible'),true);
+  r.run("window.dispatchEvent(new Event('touchstart'))");
+  assert.equal(r.get('resumeBanner').classList.contains('visible'),false);
+  assert.equal(r.run('window.scrollY'),1450);
+  r.run("window.scrollY=200;document.visibilityState='hidden'");r.documentHandlers.visibilitychange();
+  r.run("document.visibilityState='visible'");r.documentHandlers.visibilitychange();
+  assert.equal(r.get('resumeBanner').classList.contains('visible'),false);
+});
