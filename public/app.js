@@ -306,15 +306,29 @@ function queueReadingScroll(y){
   if(y>0)showResumeBanner();
   applyReadingScroll();
 }
+function updateResumeProgress(){
+  if(resumeBannerHash===null||resumeBannerHash!==card.dataset.storyHash)return;
+  const body=Array.from(content.children).find(node=>node.className==='body');
+  if(!body)return;
+  const start=content.getBoundingClientRect().top;
+  const viewportHeight=window.visualViewport?.height||window.innerHeight;
+  const end=body.getBoundingClientRect().bottom-viewportHeight;
+  const progress=end<=0?1:Math.max(0,-start)/Math.max(1,end-start);
+  $('resumeBannerProgress').value=Math.min(100,Math.round(progress*100));
+}
 function applyReadingScroll(){
-  const saved=pendingReadingScroll;if(!saved)return;
-  if(saved.hash!==card.dataset.storyHash){pendingReadingScroll=null;return;}
-  scrollReaderTo(saved.y);
-  if(Math.abs(window.scrollY-saved.y)<2)pendingReadingScroll=null;
+  const saved=pendingReadingScroll;
+  if(saved){
+    if(saved.hash===card.dataset.storyHash){
+      scrollReaderTo(saved.y);
+      if(Math.abs(window.scrollY-saved.y)<2)pendingReadingScroll=null;
+    }else pendingReadingScroll=null;
+  }
+  updateResumeProgress();
 }
 // Retry after delayed images/extracted text grow the article, until the reader interacts.
-content.addEventListener('load',()=>{if(pendingReadingScroll)requestAnimationFrame(applyReadingScroll);},true);
-if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{if(pendingReadingScroll)requestAnimationFrame(applyReadingScroll);}).observe(content);
+content.addEventListener('load',()=>{if(pendingReadingScroll||resumeBannerHash!==null)requestAnimationFrame(applyReadingScroll);},true);
+if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{if(pendingReadingScroll||resumeBannerHash!==null)requestAnimationFrame(applyReadingScroll);}).observe(content);
 for(const type of ['touchstart','pointerdown','wheel','keydown','click','change']){
   window.addEventListener(type,()=>{
     pendingReadingScroll=null;
