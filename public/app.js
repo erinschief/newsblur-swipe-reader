@@ -7,7 +7,7 @@ import {bindSwipe,bindEdgeOpen,bindSelectionDismissal,isRightEdge,atArticleEnd,a
 import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage} from './logic.js';
 import {appendUnread,libraryOptions,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel} from './visibility.js';
-import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition} from './resume.js';
+import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
 import {initSettings} from './preferences.js';
 import {createUndoToast,restoreUndoQueue,createUnreadWrites} from './undo.js';
 const $=id=>document.getElementById(id),card=$('card'),content=$('cardContent'),paper=$('cardPaper'),stage=$('stage'),picker=$('picker'),status=$('status'),nextCard=$('nextCard'),nextContent=$('nextContent'),nextPaper=$('nextPaper');
@@ -72,6 +72,30 @@ undoToast=createUndoToast({button:$('undoToast'),title:$('undoTitle'),subtitle:$
   onError:error=>{if(!demo)noteIssue(error);status.textContent=error.message||'Could not undo. Tap the notification to retry.';},
   onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle')),reducedMotion:()=>matchMedia('(prefers-reduced-motion: reduce)').matches
 });
+const topScroll=createScrollToTopTracker();
+const returnPositionToast=createUndoToast({
+  button:$('returnPositionToast'),title:$('returnPositionTitle'),subtitle:$('returnPositionSubtitle'),
+  placement:'top',actionLabel:'tap to return',region:document,
+  reducedMotion:()=>matchMedia('(prefers-reduced-motion: reduce)').matches,
+  onUndo:({hash,y})=>{if(hash===card.dataset.storyHash&&hash===stories[0]?.story_hash&&!busy)scrollReaderTo(y);}
+});
+function scrollReaderTo(y){
+  window.scrollTo(0,y);
+  topScroll.reset(window.scrollY);
+}
+for(const type of ['touchstart','touchend','touchcancel','pointerdown','wheel','keydown']){
+  window.addEventListener(type,()=>topScroll.input(),{capture:true,passive:true});
+}
+window.addEventListener('scroll',()=>{
+  const y=window.scrollY;
+  const previous=topScroll.observe(y);
+  if(y>2&&returnPositionToast.active)returnPositionToast.clear(false);
+  const hash=card.dataset.storyHash;
+  if(previous===null||!hash||hash!==stories[0]?.story_hash||busy||gestureActive||pendingReadingScroll||
+      document.visibilityState==='hidden'||$('settings').open||$('login').open)return;
+  dismissResumeBanner();
+  returnPositionToast.show({title:'Return to position?',hash,y:previous});
+},{passive:true});
 function updateConnection(){settings.connection({connected:auth.hasSession(),issue:issue||(unreadWrites.failed?'Undo is still waiting to save to NewsBlur. Retry in Settings.':''),lastSync,syncing,pending:scanningMore||syncAgain||offline.pending>0||unreadWrites.active});}
 function noteIssue(error){issue=error.message||'NewsBlur is unavailable. Please retry.';updateConnection();}
 const sample=[['The quiet pleasure of taking the long way home','Maya Chen','The Everyday','Life'],['What a city can learn from its trees','Oliver Reed','Common Ground','Design'],['A small observatory, a very big sky','Nora Ellis','The Everyday','Life']].map(([title,author,publisher,folder],i)=>({story_hash:'sample:'+i,story_feed_id:String(i%2+1),story_title:title,story_authors:author,publisher,folder,story_date:'2026-11-20T09:00:00Z',story_permalink:'https://example.com/?story='+i,story_content:`<p>There is a different kind of attention that comes with slowing down. On an ordinary morning, the familiar can become something worth looking at again.</p><h2>Room to notice</h2>${Array.from({length:7},(_,j)=>`<p>${['A walk without a destination makes space for small discoveries: light moving across a wall, the rhythm of a neighborhood, a garden just beyond the pavement.','The best ideas often begin with a simple question. What would change if we made a little more room for curiosity in the everyday?','These quiet observations add up. Over time, they become a way of understanding the places we share and the people who make them feel like home.'][j%3]}</p>`).join('')}`}));
@@ -239,7 +263,7 @@ function flushPreparedBody(){
   if(!pendingBody||busy||gestureActive)return;
   const {story,node}=pendingBody;pendingBody=null;
   if(stories[0]!==story||!Array.from(content.children).includes(node))return;
-  const y=window.scrollY;node.replaceChildren(clean(story.body,story.story_permalink||location.href));renderedBodies.set(node,story.body);updateReadingTime(node);window.scrollTo(0,y);applyReadingScroll();
+  const y=window.scrollY;node.replaceChildren(clean(story.body,story.story_permalink||location.href));renderedBodies.set(node,story.body);updateReadingTime(node);scrollReaderTo(y);applyReadingScroll();
 }
 function watchPreparedBody(s){
   const node=Array.from(content.children).find(child=>child.className==='body'),source=renderedBodies.get(node);
@@ -278,7 +302,7 @@ function queueReadingScroll(y){
 function applyReadingScroll(){
   const saved=pendingReadingScroll;if(!saved)return;
   if(saved.hash!==card.dataset.storyHash){pendingReadingScroll=null;return;}
-  window.scrollTo(0,saved.y);
+  scrollReaderTo(saved.y);
   if(Math.abs(window.scrollY-saved.y)<2)pendingReadingScroll=null;
 }
 // Retry after delayed images/extracted text grow the article, until the reader interacts.
@@ -292,6 +316,8 @@ for(const type of ['touchstart','pointerdown','wheel','keydown','click','change'
   },{capture:true,passive:true});
 }
 function render(restored=null){
+  returnPositionToast.clear(false);
+  topScroll.reset(window.scrollY);
   stories=stories.filter(s=>eligibleStory(s,feeds));
   if(resumeBannerHash!==stories[0]?.story_hash)dismissResumeBanner();
   pendingBody=null;content.replaceChildren();card.dataset.storyHash=stories[0]?.story_hash||'';dx=0;dy=0;pullDistance=0;dragAxis='horizontal';paint();updateRefresh();
@@ -306,14 +332,14 @@ function render(restored=null){
     applyDeck();finishScopeEntry();return;
   }
   if(restored?.story===stories[0]&&restored.nodes.length){
-    content.append(...restored.nodes);watchPreparedBody(restored.story);applyDeck();requestAnimationFrame(()=>window.scrollTo(0,restored.scrollY));prepare(stories[1]);return;
+    content.append(...restored.nodes);watchPreparedBody(restored.story);applyDeck();requestAnimationFrame(()=>scrollReaderTo(restored.scrollY));prepare(stories[1]);return;
   }
   const s=stories[0];
   if(previewStory===s&&nextContent.children.length){content.append(...Array.from(nextContent.childNodes||nextContent.children));previewStory=null;}
   else if(pendingScopeEnter?.hash===s.story_hash&&pendingScopeEnter.nodes.length){content.append(...pendingScopeEnter.nodes);pendingScopeEnter.nodes=[];}
   else fillStory(content,s);
   watchPreparedBody(s);
-  if(s.textFailed){const button=document.createElement('button');button.textContent='Retry full text';button.onclick=async()=>{const scroll=window.scrollY;prepared.delete(s.story_hash);s.textFailed=false;await prepare(s);if(stories[0]===s&&!busy&&!dragging){render();window.scrollTo(0,scroll);}};content.append(button);}
+  if(s.textFailed){const button=document.createElement('button');button.textContent='Retry full text';button.onclick=async()=>{const scroll=window.scrollY;prepared.delete(s.story_hash);s.textFailed=false;await prepare(s);if(stories[0]===s&&!busy&&!dragging){render();scrollReaderTo(scroll);}};content.append(button);}
   const end=document.createElement('div');end.id='articleEnd';end.className='article-end';
   end.innerHTML='<span class="pull-arrow" aria-hidden="true">↑</span><span id="pullHint">Pull up to mark as read and view next article</span>';
   content.append(end);applyDeck();finishScopeEntry();
@@ -349,7 +375,7 @@ async function sync({refill=false,continuation=null}={}){
       if(stage.hidden&&!scopeRead()&&!card.dataset.storyHash&&!busy&&!gestureActive)render();else updateRefresh();
       if(resume&&selected!=='all'&&![...menu.folders,...menu.feeds].some(item=>item.value===selected)){selected='all';scopeFeeds=[];options();}
       const previous=stories[0]?.story_hash;stories=stories.filter(s=>eligibleStory(s,feeds));
-      if(previous&&previous!==stories[0]?.story_hash&&!busy&&!dragging){window.scrollTo(0,0);render();}
+      if(previous&&previous!==stories[0]?.story_hash&&!busy&&!dragging){scrollReaderTo(0);render();}
       const ids=selectedFeeds(),known=new Set([...stories.map(s=>s.story_hash),...consumed]);
       let incoming=[],cacheComplete=false;
       if(ids.length){
@@ -377,7 +403,7 @@ async function sync({refill=false,continuation=null}={}){
       }
       if(offline.enabled&&cacheComplete&&initialReconcile){stories=[];initialReconcile=false;}
       stories=appendUnread(stories,incoming.filter(s=>eligibleStory(s,feeds)),consumed,deferred,card.dataset.storyHash===stories[0]?.story_hash);if((gestureActive||busy)&&previewStory&&stories.some(s=>s===previewStory)&&stories[0]!==previewStory){stories=[stories[0],previewStory,...stories.slice(1).filter(s=>s!==previewStory)];}
-      if(!resume&&card.dataset.storyHash&&card.dataset.storyHash!==stories[0]?.story_hash&&!busy&&!gestureActive){window.scrollTo(0,0);render();}
+      if(!resume&&card.dataset.storyHash&&card.dataset.storyHash!==stories[0]?.story_hash&&!busy&&!gestureActive){scrollReaderTo(0);render();}
       lastSync=Date.now();issue='';scopeChecked=true;
       if(resume?.authenticated){
         let current=stories.find(s=>s.story_hash===resume.hash);
@@ -390,7 +416,7 @@ async function sync({refill=false,continuation=null}={}){
       if(!card.dataset.storyHash&&stories.length)await prepare(stories[0]);
       if(v!==version)return false;
       // Background refresh must never replace the article DOM or its scroll state.
-      if((!card.dataset.storyHash||card.dataset.storyHash!==stories[0]?.story_hash||resumeScroll!==null)&&!busy&&!dragging){if(resumeScroll===null)window.scrollTo(0,0);render();}
+      if((!card.dataset.storyHash||card.dataset.storyHash!==stories[0]?.story_hash||resumeScroll!==null)&&!busy&&!dragging){if(resumeScroll===null)scrollReaderTo(0);render();}
       prepare(stories[1]);if(offline.enabled){if(selected!=='all')fillOffline().catch(error=>{if(error.name!=='AbortError')noteIssue(error);});else downloadOffline();}return true;
     }catch(error){if(v===version){scanningMore=false;noteIssue(error);status.textContent=issue;}return false;}
     finally{
@@ -429,14 +455,14 @@ async function act(action,releaseDx=0,motion={}){
         // account has more unread than the buffered deck.
         if(!demo&&!stories.some(item=>!deferred.has(item.story_hash))&&menu.total>stories.length)await sync({refill:true});
         stories=appendUnread([],stories,consumed,deferred,false);
-        window.scrollTo(0,0);status.textContent=stories.length===1?'Only one unread card remains in this scope. Kept unread.':'Sent to the bottom. Kept unread in NewsBlur.';
+        scrollReaderTo(0);status.textContent=stories.length===1?'Only one unread card remains in this scope. Kept unread.':'Sent to the bottom. Kept unread in NewsBlur.';
       },
       share:()=>{if(!navigator.share)throw new Error('Native sharing needs Safari on HTTPS. Your article is still unread.');return navigator.share({url:s.story_permalink});},
       mark:async()=>{if(!demo){if(!eligibleStory(s,feeds))throw new Error('This story is now hidden or its site is muted. It was kept unread.');marking=true;if(!navigator.onLine){await offline.markRead(s,{hold:fromDrag?5000:0,queueWrite:true});marking=false;return;}if(offline.enabled&&offline.pending)await offline.beforeRead(s.story_hash);if(unreadWrites.active)await unreadWrites.beforeRead(s.story_hash);await api('read',{hash:s.story_hash});unreadWrites.readSucceeded(s.story_hash);offline.markRead(s,{hold:fromDrag?5000:0}).catch(()=>{});marking=false;}},
       advance:async()=>{
         await departure.finished;departure.cancel();deckTurn++;consumed.add(s.story_hash);deferred.delete(s.story_hash);stories=stories.filter(item=>item.story_hash!==s.story_hash);prepared.delete(s.story_hash);
         const feed=feeds[s.story_feed_id],bucket=storyScore(s)>0?'ps':'nt';if(feed)feed[bucket]=Math.max(0,Number(feed[bucket]||0)-1);
-        options();if(!stories.length&&scopeUnread()===0)completedScope=selected;window.scrollTo(0,0);status.textContent=action==='share'?'Shared and marked read.':'Marked read.';
+        options();if(!stories.length&&scopeUnread()===0)completedScope=selected;scrollReaderTo(0);status.textContent=action==='share'?'Shared and marked read.':'Marked read.';
       }
     });
     render();departure.cancel();
@@ -485,7 +511,7 @@ function paint(){
 function resetDrag(){
   if(frame){cancelAnimationFrame(frame);frame=0;}
   gestureActive=false;dragging=false;dx=dy=pullDistance=0;dragAxis='horizontal';card.classList.remove('dragging','held');card.style.transition='transform 180ms ease-out';paint();
-  if(card.dataset.storyHash&&card.dataset.storyHash!==(stories[0]?.story_hash||'')){window.scrollTo(0,0);render();}
+  if(card.dataset.storyHash&&card.dataset.storyHash!==(stories[0]?.story_hash||'')){scrollReaderTo(0);render();}
   if(!busy){flushPreparedBody();window.dispatchEvent(new Event('fieldnotes:idle'));}
 }
 const cardSwipe=bindSwipe(card,{
@@ -545,6 +571,8 @@ function saveReaderNavigation(){
   navigationSaved=saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:story.story_hash,scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:!demo,deckTurn,consumedDemo:demo?[...consumed]:[]});
 }
 function resetTransientInteractions({leaving=false}={}){
+  returnPositionToast.clear(false);
+  topScroll.reset(window.scrollY);
   cardSwipe.reset({notify:false});edgeSwipe.reset({notify:false});completionSwipe.reset({notify:false});selectionDismissal.reset();
   if(frame){cancelAnimationFrame(frame);frame=0;}
   if(leaving&&document.visibilityState!=='hidden')returnTidy?.cancel({notify:false});
@@ -623,7 +651,7 @@ const completionSwipe=bindSwipe($('feedRead'),{
 });
 $('nextFeedButton').onclick=()=>moveToNextFeed();
 $('read').onclick=()=>act('read');$('share').onclick=()=>act('share');
-picker.onchange=()=>{scopeEntryAnimation?.cancel();scopeEntryAnimation=null;if(pendingScopeEnter?.scope!==picker.value)pendingScopeEnter=null;scopePreviewToken++;scopePreview=null;completedScope=null;undoToast.clear(false);scanningMore=false;scopeChecked=false;issue='';selected=picker.value;const scope=[...menu.folders,...menu.feeds].find(f=>f.value===selected);scopeFeeds=scope?.feeds||[];version++;stories=[];prepared.clear();window.scrollTo(0,0);if(demo)loadSamples();else{if(pendingScopeEnter?.stories.length)stories=pendingScopeEnter.stories;else if(offline.enabled){const ids=selected==='all'?Object.keys(feeds):scopeFeeds;stories=offline.list().filter(story=>ids.includes(String(story.story_feed_id))&&!consumed.has(story.story_hash));}render();sync();}};
+picker.onchange=()=>{scopeEntryAnimation?.cancel();scopeEntryAnimation=null;if(pendingScopeEnter?.scope!==picker.value)pendingScopeEnter=null;scopePreviewToken++;scopePreview=null;completedScope=null;undoToast.clear(false);scanningMore=false;scopeChecked=false;issue='';selected=picker.value;const scope=[...menu.folders,...menu.feeds].find(f=>f.value===selected);scopeFeeds=scope?.feeds||[];version++;stories=[];prepared.clear();scrollReaderTo(0);if(demo)loadSamples();else{if(pendingScopeEnter?.stories.length)stories=pendingScopeEnter.stories;else if(offline.enabled){const ids=selected==='all'?Object.keys(feeds):scopeFeeds;stories=offline.list().filter(story=>ids.includes(String(story.story_feed_id))&&!consumed.has(story.story_hash));}render();sync();}};
 $('account').onclick=async()=>{
   undoToast.clear(false);
   if(auth.hasSession()){

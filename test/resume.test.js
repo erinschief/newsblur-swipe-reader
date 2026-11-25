@@ -23,3 +23,22 @@ test('reading memory tolerates unavailable or invalid storage and forgets deferr
   const blocked={getItem:()=>{throw Error('blocked');},setItem:()=>{throw Error('blocked');},removeItem:()=>{throw Error('blocked');}};assert.equal(saveReadingPosition(blocked,{scrollY:1400},800),false);assert.equal(loadReadingPosition(blocked),null);assert.doesNotThrow(()=>clearReadingPosition(blocked));
   const s=storage();s.setItem('fieldnotes.readingPosition','invalid');assert.equal(loadReadingPosition(s),null);saveReadingPosition(s,{hash:'1:abc',scope:'all',scrollY:1400,createdAt:1000,resetDeck:true},800);const value=loadReadingPosition(s,1001);assert.equal(value.hash,'');assert.equal(value.scrollY,0);
 });
+
+test('scroll-to-top detection saves the start of a native animated jump and ignores touch momentum',async()=>{
+  const {createScrollToTopTracker}=await import('../public/resume.js');
+  let clock=0;
+  const tracker=createScrollToTopTracker({now:()=>clock});
+  tracker.reset(1800);
+  for(const [time,y] of [[10,1650],[100,900],[185,220],[260,40]]){
+    clock=time;
+    assert.equal(tracker.observe(y),null);
+  }
+  clock=315;
+  assert.equal(tracker.observe(0),1800);
+  tracker.reset(1800);
+  tracker.input();
+  for(const [time,y] of [[375,1700],[600,1200],[850,400],[1100,0]]){
+    clock=time;
+    assert.equal(tracker.observe(y),null);
+  }
+});

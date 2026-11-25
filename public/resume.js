@@ -18,3 +18,36 @@ export function loadReadingPosition(storage,now=Date.now()){
   return takeUpdateResume({getItem:()=>storage.getItem(readingKey),removeItem:()=>{}},now,Infinity);
 }
 export function clearReadingPosition(storage){try{storage.removeItem(readingKey);}catch{/* Reading remains usable when storage is blocked. */}}
+
+// iOS scrolls to the top by itself. It does not dispatch a page tap for the status bar.
+export function createScrollToTopTracker({now=Date.now}={}){
+  let previous=0,lastScroll=-Infinity,lastInput=-Infinity,burst=null;
+  return {
+    reset(y){
+      previous=Math.max(0,y);
+      lastScroll=-Infinity;
+      lastInput=-Infinity;
+      burst=null;
+    },
+    input(){lastInput=now();burst=null;},
+    observe(y){
+      const time=now(),position=Math.max(0,y),before=previous;
+      previous=position;
+      if(position===before)return null;
+      if(time-lastInput<350){
+        // Keep suppressing the momentum tail of a page scroll.
+        lastInput=time;
+        burst=null;
+      }else if(position>before){
+        burst=null;
+      }else if(!burst||time-lastScroll>180){
+        burst={start:before,time};
+      }
+      lastScroll=time;
+      if(position>2||!burst)return null;
+      const {start,time:started}=burst;
+      burst=null;
+      return start>=96&&time-started<=1000?start:null;
+    }
+  };
+}

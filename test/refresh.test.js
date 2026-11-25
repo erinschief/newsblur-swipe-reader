@@ -462,3 +462,17 @@ test('resuming an article shows its exact card byline and dismisses the banner o
   r.run("document.visibilityState='visible'");r.documentHandlers.visibilitychange();
   assert.equal(r.get('resumeBanner').classList.contains('visible'),false);
 });
+
+test('a native-style jump to top offers a return to the same article position without changing unread state',async()=>{
+  const r=await reader({demo:true});await flush();
+  r.run("window.scrollY=1400;window.dispatchEvent(new Event('scroll'))");
+  r.run("window.scrollY=0;window.dispatchEvent(new Event('scroll'))");
+  assert.equal(r.get('returnPositionTitle').textContent,'Return to position?');
+  assert.equal(r.get('returnPositionToast').hidden,false);
+  await r.get('returnPositionToast').onclick();
+  assert.equal(r.run('window.scrollY'),1400);
+  assert.equal(r.run('consumed.size'),0);
+  assert.equal(r.get('returnPositionToast').hidden,true);
+  r.run("scrollReaderTo(0);window.dispatchEvent(new Event('scroll'))");
+  assert.equal(r.get('returnPositionToast').hidden,true);
+});

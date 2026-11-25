@@ -126,3 +126,8 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
     }
   }
 }
+
+.return-position-toast {
+  top: calc(env(safe-area-inset-top, 0px) + 4px);
+  bottom: auto;
+}
