@@ -10,7 +10,8 @@ export function requestFor(path,body){
   if(operation==='feeds')remote='/reader/feeds';
   else if(operation==='probe')remote='/reader/feeds?flat=true&update_counts=false';
   else if(operation==='stories'){
-    const feeds=local.searchParams.getAll('feed'),q=new URLSearchParams({read_filter:'unread',order:'oldest',include_hidden:'false',page:String(Math.max(1,Math.min(400,Number(local.searchParams.get('page'))||1))),limit:'100'});
+    const feeds=local.searchParams.getAll('feed'),page=Number(local.searchParams.get('page'));
+    const q=new URLSearchParams({read_filter:'unread',order:'oldest',include_hidden:'false',page:String(Number.isSafeInteger(page)&&page>0?page:1),limit:'100'});
     if(feeds.length===1)remote='/reader/feed/'+encodeURIComponent(feeds[0])+'?'+q;
     else{feeds.forEach(f=>q.append('feeds',f));remote='/reader/river_stories?'+q;}
   }else if(operation==='text')remote='/rss_feeds/original_text?'+new URLSearchParams({story_hash:local.searchParams.get('hash')||''});

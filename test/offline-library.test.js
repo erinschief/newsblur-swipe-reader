@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createOfflineLibrary,oldestUnread,collectOfflineWindow,savedStory} from '../public/offline.js';
+import {createOfflineLibrary,oldestUnread,collectOfflineWindow,savedStory,offlineLimit,cachedImageSizes} from '../public/offline.js';
 const feeds={1:{feed_title:'One',active:true,nt:100},2:{feed_title:'Muted',active:false,nt:5}};
 const story=(i,extra={})=>({story_hash:'1:'+i,story_feed_id:'1',story_timestamp:1000+i,story_title:'Title '+i,story_content:'Feed body '+i,read_status:0,...extra});
 function setup(seed){
@@ -12,6 +12,46 @@ function setup(seed){
 test('only the oldest 50 unique, active, trained-visible unread stories are retained',()=>{
  const input=Array.from({length:80},(_,i)=>story(80-i));input.push(story(0,{score:-1}),story(-1,{story_feed_id:'2'}),story(-2,{read_status:1}),story(1));
  const result=oldestUnread(input,feeds);assert.equal(result.length,50);assert.equal(result[0].story_hash,'1:1');assert.equal(result.at(-1).story_hash,'1:50');assert.equal(new Set(result.map(s=>s.story_hash)).size,50);
+});
+test('offline settings keep 100 or all and zero clears bodies while retaining queued reads',async()=>{
+ const s=setup(),pool=Array.from({length:125},(_,i)=>story(i));
+ let checkpoint;
+ s.backend.saveReadingStory=async value=>{checkpoint=value;};
+ const library=s.library;
+ assert.deepEqual(['0','50','100','all',null].map(offlineLimit),[0,50,100,Infinity,50]);
+ await library.setLimit(100);
+ library.reconcile(pool,{feeds,folders:[]});
+ assert.equal(library.count,100);
+ assert.equal(library.list().at(-1).story_hash,'1:99');
+ await library.setLimit('all');
+ library.reconcile(pool,{feeds,folders:[]});
+ assert.equal(library.count,125);
+ await library.saveReadingStory(pool[0]);
+ await library.markRead(pool[0],{queueWrite:true});
+ assert.equal(s.stored.holds.length,1);
+ assert.equal(checkpoint.story_hash,'1:0');
+ await library.setLimit(0);
+ assert.equal(checkpoint,null);
+ assert.equal(s.stored.stories.length,0);
+ assert.equal(s.stored.holds.length,0);
+ assert.equal(library.pending,1);
+ assert.equal(library.storageUsage().total.bytes,0);
+ await library.restore(pool[0],{queueWrite:true});
+ assert.equal(library.count,0);
+ assert.equal(library.pending,0);
+});
+test('download storage estimates use UTF-8 and include shared measurable images once per total',async()=>{
+ const s=setup(),shared='https://images.example/shared',opaque='https://images.example/opaque';
+ await s.library.setLimit('all');
+ const pool=Array.from({length:120},(_,i)=>story(i,{body:'Résumé 📰',image_urls:[shared,...(i>=50?[opaque]:[])]}));
+ s.library.reconcile(pool,{feeds,folders:[]});
+ const sizes=await cachedImageSizes(new Map(),{open:async()=>({
+   keys:async()=>[{url:shared},{url:opaque},{url:'https://app.example/__article_images__'}],
+   match:async request=>request.url===shared?new Response('12345'):{type:'opaque'}
+ })});
+ const estimates=s.library.storageUsage(sizes);
+ const sum=count=>s.library.list().slice(0,count).reduce((bytes,item)=>bytes+Buffer.byteLength(JSON.stringify(item)),5);
+ assert.deepEqual(estimates,{total:{bytes:sum(120),unknownImages:1},oldest50:{bytes:sum(50),unknownImages:0},oldest100:{bytes:sum(100),unknownImages:1}});
 });
 test('a complete authoritative window removes stories read elsewhere and retains prepared bodies',async()=>{
  const s=setup(),a=story(1,{body:'Extracted body',offlineReady:true});s.library.reconcile([a,story(2)],{feeds,folders:[{Folder:[1]}]});await s.library.commit();
@@ -29,6 +69,16 @@ test('hidden-heavy pagination carries partial scans and never labels a budget-li
  const result=await collectOfflineWindow(async page=>({stories:[story(page)],has_more:true}),{feeds,maxPages:2});assert.equal(result.complete,false);assert.equal(result.nextPage,3);
  const completed=await collectOfflineWindow(async page=>({stories:[story(page)],has_more:false}),{feeds,previous:result.stories,startPage:result.nextPage});assert.equal(completed.complete,true);assert.equal(completed.exhausted,true);assert.deepEqual(completed.stories.map(s=>s.story_hash),['1:1','1:2','1:3']);
  const full=await collectOfflineWindow(async()=>({stories:Array.from({length:100},(_,i)=>story(i)),has_more:true}),{feeds});assert.equal(full.complete,true);assert.equal(full.exhausted,false);assert.equal(full.stories.length,50);
+});
+test('all downloads continue past the first 100 and stop when NewsBlur reports its final page',async()=>{
+ const pages=[];
+ const result=await collectOfflineWindow(async page=>{
+   pages.push(page);
+   return {stories:Array.from({length:70},(_,i)=>story((page-401)*70+i)),has_more:page===401};
+ },{feeds,startPage:401,limit:Infinity});
+ assert.deepEqual(pages,[401,402]);
+ assert.equal(result.stories.length,140);
+ assert.equal(result.exhausted,true);
 });
 test('prepared bodies and image references survive a new library instance',async()=>{
  const s=setup();s.library.reconcile([story(1)],{feeds,folders:[]});s.library.updateStory(story(1,{body:'Full text',offlineReady:true,offlineImages:['https://image.example/1.jpg']}));await s.library.commit();const reopened=s.make();await reopened.load();assert.equal(reopened.ready,1);assert.equal(reopened.list()[0].body,'Full text');assert.deepEqual(reopened.images(),['https://image.example/1.jpg']);

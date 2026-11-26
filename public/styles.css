@@ -36,6 +36,11 @@ footer{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:st
 .return-tidy{position:fixed;inset:0;z-index:40;overflow:hidden;pointer-events:none;contain:layout paint}.return-card{position:absolute;top:0;left:0;isolation:isolate;padding:16px;pointer-events:none;will-change:transform}.return-card-paper{position:absolute;inset:0;z-index:-1;background:var(--card);border:1px solid var(--line);border-radius:17px;box-shadow:0 8px 24px #0003}.return-card h2{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden;margin:0;color:var(--ink);font:normal 17px/1.2 Georgia,serif;letter-spacing:-.25px}.return-card p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:12px 0 0;color:var(--muted);font:11px/1.4 Arial,sans-serif}.return-tidy-under{z-index:30}.stage.return-collecting{z-index:31}
 
 .settings-section input[type=checkbox]{width:22px;height:22px;padding:0;margin:0;flex:none;accent-color:var(--focus)}
+.offline-storage-breakdown { margin: 0 0 12px; color: var(--muted); }
+.offline-storage-breakdown div { display: flex; justify-content: space-between; gap: 12px; padding-block: 4px; }
+.offline-storage-breakdown dd { margin: 0; font-variant-numeric: tabular-nums; }
+#offlinePreferenceStatus:empty { display: none; }
+#offlineLimit { margin-bottom: 12px; }
 
 /* The whole landscape playing card is the undo target. */
 .undo-toast{position:fixed;left:50%;bottom:var(--bottom-action-offset);z-index:60;transform:translateX(-50%);transform-origin:50% 50%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;width:128px;max-width:calc(100vw - 40px);aspect-ratio:7/5;padding:9px;border:1px solid var(--line);border-radius:11px;background:var(--card);color:var(--ink);box-shadow:0 4px 14px #0002;opacity:.85;text-align:center;touch-action:manipulation;-webkit-tap-highlight-color:transparent}.undo-title{font:normal 16px/1.14 Georgia,serif;letter-spacing:-.3px}.undo-subtitle{font:10px/1.4 Arial,sans-serif;color:var(--muted)}.undo-toast:disabled{opacity:.85}

@@ -305,6 +305,53 @@ test('refill stores exactly fifty oldest unread articles and preloads their bodi
   const backend=offlineBackendFor([]),r=await reader({offlineBackend:backend});await flush();r.requests[0].resolve(metadata(80));await flush();const incoming=Array.from({length:80},(_,i)=>({...story(String(i).padStart(2,'0')),story_timestamp:100+i}));r.requests[1].resolve({stories:incoming,has_more:false});await flush();await r.run('offline.commit()');assert.equal(r.run('offline.count'),50);assert.equal(backend.saved.stories.length,50);assert.equal(backend.saved.stories.at(-1).story_hash,'49');for(let i=0;i<5;i++)await flush();assert.equal(r.run('offline.ready'),50,'all fifty saved bodies should be prepared, not just the next card');
 });
 
+test('All unread downloads beyond the initial stack and shows both storage comparisons in Settings',async()=>{
+  const storage=readingStorage(),backend=offlineBackendFor([]);
+  storage.setItem('fieldnotes.offline-limit','all');
+  const r=await reader({offlineBackend:backend,deviceStorage:storage});await flush();
+  assert.equal(r.get('offlineLimit').value,'all');
+  r.requests[0].resolve(metadata(125));await flush();
+  const range=(start,end)=>Array.from({length:end-start},(_,i)=>({...story(String(start+i)),story_timestamp:100+start+i}));
+  r.requests[1].resolve({stories:range(0,80),has_more:true});await flush();
+  assert.equal(r.title(),'Story 0');
+  assert.match(r.requests[2].path,/^stories\?page=2&/);
+  assert.equal(r.run('offline.count'),80);
+  r.requests[2].resolve({stories:range(80,125),has_more:false});
+  for(let i=0;i<30;i++)await flush();
+  assert.equal(r.run('offline.count'),125);
+  assert.equal(r.run('offline.ready'),125);
+  await r.run('offline.commit()');
+  assert.equal(backend.saved.stories.length,125);
+  r.run("document.getElementById('settings').open=true;updateOfflineStorage()");
+  assert.match(r.get('offlineStorage').textContent,/Estimated article storage: .* KB/);
+  assert.equal(r.get('offlineStorageBreakdown').hidden,false);
+  assert.notEqual(r.get('offlineStorage50').textContent,r.get('offlineStorage100').textContent);
+  r.get('offlineLimit').value='0';r.get('offlineLimit').onchange();
+  await flush();
+  assert.equal(storage.getItem('fieldnotes.offline-limit'),'0');
+  assert.equal(r.get('offlineStorageBreakdown').hidden,true);
+  assert.match(r.get('offlineStorage').textContent,/0 B/);
+  assert.equal(r.title(),'Story 0');
+  assert.equal(backend.saved.stories.length,0);
+});
+
+test('turning downloads off aborts an in-flight All unread scan without clearing the reading deck',async()=>{
+  const storage=readingStorage(),backend=offlineBackendFor([]);
+  storage.setItem('fieldnotes.offline-limit','all');
+  const r=await reader({offlineBackend:backend,deviceStorage:storage});await flush();
+  r.requests[0].resolve(metadata(120));await flush();
+  const first=Array.from({length:100},(_,i)=>({...story(String(i)),story_timestamp:100+i}));
+  r.requests[1].resolve({stories:first,has_more:true});await flush();
+  const pending=r.requests[2];
+  assert.match(pending.path,/^stories\?page=2&/);
+  r.get('offlineLimit').value='0';r.get('offlineLimit').onchange();await flush();
+  assert.equal(pending.signal.aborted,true);
+  pending.resolve({stories:[story('Late')],has_more:false});await flush();
+  assert.equal(r.title(),'Story 0');
+  assert.equal(r.run('offline.count'),0);
+  assert.equal(backend.saved.stories.length,0);
+});
+
 test('reading triggers cache refill even when the in-memory deck has more than fifty stories',async()=>{
  const backend=offlineBackendFor([]),r=await reader({offlineBackend:backend});await flush();r.requests[0].resolve(metadata(80));await flush();r.requests[1].resolve({stories:Array.from({length:80},(_,i)=>({...story(String(i).padStart(2,'0')),story_timestamp:100+i})),has_more:false});await flush();assert.equal(r.run('stories.length'),80);r.run('gestureActive=dragging=true;');const action=r.run("act('read',150)");assert.equal(r.requests[2].path,'read');r.requests[2].resolve({code:1});await action;assert.equal(r.run('offline.count'),49);assert.equal(r.requests[3].path,'feeds','refill must start based on persistent cache capacity rather than RAM deck length');
 });
