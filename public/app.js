@@ -250,9 +250,9 @@ function updateCompletion(){
   $('feedReadTitle').textContent='Stack cleared';
   const allTarget=complete?allUnreadTarget():null;
   $('feedReadNote').textContent=target||allTarget?'':'No unread feeds remain.';
-  $('allUnreadNote').textContent=allTarget?'↑ (All Unread)':'';
+  $('allUnreadNote').textContent=allTarget?'↓ All Unread':'';
   $('allUnreadButton').hidden=!allTarget;
-  $('nextFeedName').textContent=target?`↓ (${target.title})`:'';$('nextFeedButton').hidden=!target;
+  $('nextFeedName').textContent=target?`↑ ${target.title}`:'';$('nextFeedButton').hidden=!target;
   const warmTarget=target||(!appUpdating&&stories.length===1&&scopeUnread()===1?nextUnreadScope(rawFolders,feeds,selected):null);
   if(!gestureActive&&(warmTarget||allTarget))warmNextScope(warmTarget||allTarget);
   if(!complete||!(target||allTarget)){$('scopePreview').hidden=true;}else paintScopePreview();
