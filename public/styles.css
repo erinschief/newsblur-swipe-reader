@@ -72,7 +72,7 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
 .edge-open-hint.awaiting-tap{pointer-events:auto;touch-action:manipulation;cursor:pointer;text-decoration:none}
 
 /* Keep the native menu and its counts, with a count-free closed title. */
-.picker-row{--scope-title-size:30px;align-items:flex-start;gap:16px}.picker-row .scope-picker{display:flex;align-items:center;gap:8px;flex:0 1 auto;width:auto}.picker-row .picker-chevron{position:static;transform:none;flex:none}.scope-title{display:block;min-width:0;padding:3px 0;font:normal var(--scope-title-size)/1.2 Georgia,serif;color:var(--picker-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}.picker-row .scope-picker select,.picker-row .scope-picker select:disabled{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.scope-picker:focus-within{outline:1px solid var(--line);outline-offset:3px;border-radius:4px}.stack-count{flex:none;display:flex;flex-direction:column;align-items:center;padding-top:3px;margin-right:10px}.picker-row #count{font:normal var(--scope-title-size)/1.2 Georgia,serif;color:var(--picker-ink);font-variant-numeric:tabular-nums}.stack-count-label{font-size:12px;line-height:1.3;color:var(--muted);margin-top:2px;white-space:nowrap}@media(max-width:600px){.picker-row{--scope-title-size:28px}}
+.picker-row{--scope-title-size:30px;align-items:flex-start;gap:16px}.picker-row .scope-picker{display:flex;align-items:center;gap:8px;flex:1 1 0;width:auto}.picker-row .picker-chevron{position:static;transform:none;flex:none}.scope-title{display:block;min-width:0;padding:3px 0;font:normal var(--scope-title-size)/1.2 Georgia,serif;color:var(--picker-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}.picker-row .scope-picker select,.picker-row .scope-picker select:disabled{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.scope-picker:focus-within{outline:1px solid var(--line);outline-offset:3px;border-radius:4px}.stack-count{flex:none;display:flex;flex-direction:column;align-items:center;padding-top:3px;margin-right:10px}.picker-row #count{font:normal var(--scope-title-size)/1.2 Georgia,serif;color:var(--picker-ink);font-variant-numeric:tabular-nums}.stack-count-label{font-size:12px;line-height:1.3;color:var(--muted);margin-top:2px;white-space:nowrap}@media(max-width:600px){.picker-row{--scope-title-size:28px}}
 
 .resume-banner {
   position: fixed;
@@ -259,11 +259,16 @@ body:has(.feed-read:not([hidden])) main {
 .direction-options input:focus-visible + label { outline: 2px solid var(--focus); outline-offset: 1px; }
 .settings-section .arrow-direction p { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
 
-.scope-dial-window { position: relative; min-width: 0; pointer-events: none; }
+.scope-dial-window { min-width: 0; pointer-events: none; }
+.picker-chevron { transition: opacity 120ms ease; }
+.scope-dial-window.turning ~ .picker-chevron { opacity: 0; }
+
+/* Anchor the dial to the entire picker column. Reserve the same gap and
+   chevron width as the resting title, regardless of the current name. */
 .scope-dial-track {
   display: none;
   position: absolute;
-  inset: 0;
+  inset: 0 24px 0 0;
   overflow: hidden;
   -webkit-mask-image: linear-gradient(transparent, #000 20%, #000 80%, transparent);
   mask-image: linear-gradient(transparent, #000 20%, #000 80%, transparent);
