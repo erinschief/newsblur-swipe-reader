@@ -607,3 +607,14 @@ test('cleared folder starts the picker at the top and pull-down opens All Unread
   assert.equal(r.run('consumed.size'),1);
   assert.equal(r.get('stage').hidden,false);
 });
+
+test('opening All Unread from a cleared folder updates its title before any NewsBlur refresh',async()=>{
+  const backend=offlineBackendFor([story('A')]);
+  const r=await reader({offlineBackend:backend,online:false});await flush();
+  r.run("selected='folder:'+JSON.stringify(['Finished']);scopeFeeds=['2'];stories=[];scopeChecked=true;document.getElementById('scopeTitle').textContent='Finished';options();render()");
+  assert.equal(r.title(),'Stack cleared');
+  r.get('allUnreadButton').onclick();
+  assert.equal(r.title(),'Story A');
+  assert.equal(r.get('scopeTitle').textContent,'All Unread');
+  assert.equal(r.requests.length,0);
+});
