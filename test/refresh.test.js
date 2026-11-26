@@ -515,3 +515,50 @@ test('a reading checkpoint outside the 50-story cache renders and restores befor
   assert.equal(cold.run('window.scrollY'),300);
   assert.equal(cold.get('stage').classList.contains('resume-shuffle'),false);
 });
+
+test('a linked superscript opens its sanitized inline note without navigating or scrolling the article',async()=>{
+  const r=await reader({demo:true});await flush();
+  const popup=r.get('footnotePopup');
+  popup.style.setProperty=(key,value)=>{popup.style[key]=value;};
+  popup.matches=()=>Boolean(popup.open);
+  popup.showPopover=()=>{popup.open=true;};
+  popup.hidePopover=()=>{popup.open=false;};
+  popup.focus=()=>{};
+
+  const text=textContent=>({nodeType:3,textContent});
+  const node=(tagName,childNodes=[],attrs={})=>({
+    nodeType:1,tagName,childNodes,
+    getAttribute:key=>attrs[key]??null,
+    textContent:childNodes.map(child=>child.textContent).join('')
+  });
+  const citation=node('A',[text('1')],{href:'#fn-1'});
+  citation.closest=()=>true;
+  const backlink=node('A',[text('↩')],{href:'#fnref-1'});
+  const note=node('LI',[node('P',[text('A citation.'),backlink]),node('SCRIPT',[text('drop this')])]);
+  note.closest=()=>note;
+  note.contains=()=>false;
+  const source={body:{childNodes:[node('SUP',[citation])]},getElementById:id=>id==='fn-1'?note:null};
+  r.run("window.opened=[];window.scrollY=460");
+  const fragment=r.run('document.createDocumentFragment()');
+  const copy=r.run('copyArticleNode');
+  copy(source.body.childNodes[0],fragment,'https://publisher.example/story',source);
+  const link=fragment.children[0].children[0];
+  link.closest=()=>({getBoundingClientRect:()=>({left:24,right:365})});
+  link.focus=()=>{};
+  r.get('cardContent').append(fragment);
+  assert.equal(link.className,'footnote-reference');
+  const navigate=r.run('navigateReaderLink');
+  assert.equal(navigate(link),true);
+  assert.equal(popup.open,true);
+  assert.equal(r.get('footnoteContent').textContent,'A citation.');
+  assert.equal(r.run('window.opened.length'),0);
+  assert.equal(r.run('window.scrollY'),460);
+  r.get('footnoteClose').onclick();
+  assert.equal(popup.open,false);
+  assert.equal(link.attributes['aria-expanded'],'false');
+  const missing=node('A',[text('2')],{href:'#fn-2'});
+  missing.closest=()=>true;
+  copy(missing,fragment,'https://publisher.example/story',{getElementById:()=>null,getElementsByName:()=>[]});
+  assert.equal(fragment.children.at(-1).href,'https://publisher.example/story#fn-2');
+  assert.equal(fragment.children.at(-1).className,undefined);
+});

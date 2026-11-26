@@ -159,3 +159,58 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
   18%, 27% { translate: 4% 0; }
   60% { translate: 0 0; }
 }
+
+.footnote-reference {
+  padding: .05em .35em;
+  border-radius: .5em;
+  background: var(--field);
+  color: var(--ink);
+  text-decoration: none !important;
+}
+.footnote-reference[aria-expanded=true] { background: var(--action-fill); color: var(--action-ink); }
+.footnote-popup {
+  display: none;
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 5px 20px #0003;
+  overflow: visible;
+}
+.footnote-popup:popover-open { display: block; }
+.footnote-popup::before {
+  content: "";
+  position: absolute;
+  left: var(--footnote-pointer);
+  top: -5px;
+  width: 8px;
+  height: 8px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-width: 1px 0 0 1px;
+  transform: translateX(-50%) rotate(45deg);
+}
+.footnote-popup.opens-above::before { top: auto; bottom: -5px; transform: translateX(-50%) rotate(225deg); }
+.footnote-content {
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: .6em max(var(--article-padding), 2.25em) .6em var(--article-padding);
+}
+.footnote-content > :last-child { margin-bottom: 0; }
+#footnoteClose {
+  position: absolute;
+  right: 4px;
+  top: 2px;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  border: 0;
+  padding: 0;
+  font-size: 20px;
+  color: var(--muted);
+}

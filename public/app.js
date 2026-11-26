@@ -104,7 +104,114 @@ function updateConnection(){settings.connection({connected:auth.hasSession(),iss
 function noteIssue(error){issue=error.message||'NewsBlur is unavailable. Please retry.';updateConnection();}
 const sample=[['The quiet pleasure of taking the long way home','Maya Chen','The Everyday','Life'],['What a city can learn from its trees','Oliver Reed','Common Ground','Design'],['A small observatory, a very big sky','Nora Ellis','The Everyday','Life']].map(([title,author,publisher,folder],i)=>({story_hash:'sample:'+i,story_feed_id:String(i%2+1),story_title:title,story_authors:author,publisher,folder,story_date:'2026-11-20T09:00:00Z',story_permalink:'https://example.com/?story='+i,story_content:`<p>There is a different kind of attention that comes with slowing down. On an ordinary morning, the familiar can become something worth looking at again.</p><h2>Room to notice</h2>${Array.from({length:7},(_,j)=>`<p>${['A walk without a destination makes space for small discoveries: light moving across a wall, the rhythm of a neighborhood, a garden just beyond the pavement.','The best ideas often begin with a simple question. What would change if we made a little more room for curiosity in the everyday?','These quiet observations add up. Over time, they become a way of understanding the places we share and the people who make them feel like home.'][j%3]}</p>`).join('')}`}));
 // Rebuild remote HTML using a small allowlist; never attach remote nodes or attributes.
-function clean(html,base=stories[0]?.story_permalink||location.href){const doc=new DOMParser().parseFromString(html||'','text/html');const out=document.createDocumentFragment();const allowed=new Set(['P','BR','H2','H3','H4','BLOCKQUOTE','UL','OL','LI','STRONG','B','EM','I','SUP','A','IMG','FIGURE','FIGCAPTION','PRE','CODE','HR']);function copy(n,parent){if(n.nodeType===3){parent.append(document.createTextNode(n.textContent));return;}if(n.nodeType!==1||['SCRIPT','STYLE','IFRAME','OBJECT','FORM','SVG','MATH'].includes(n.tagName))return;let el=parent;if(allowed.has(n.tagName)){el=document.createElement(n.tagName);if(n.tagName==='A'||n.tagName==='IMG'){try{const u=new URL(n.getAttribute(n.tagName==='A'?'href':'src'),base);if(u.protocol==='https:'||u.protocol==='http:'){if(n.tagName==='A'){el.href=u.href;el.target='_self';el.rel='noopener noreferrer';}else{el.src=u.href;el.loading='lazy';el.alt=n.getAttribute('alt')||'';}}}catch{}}parent.append(el);}for(const child of n.childNodes)copy(child,el);}for(const node of doc.body.childNodes)copy(node,out);return out;}
+const footnotes=new WeakMap();
+const articleTags=new Set(['P','BR','H2','H3','H4','BLOCKQUOTE','UL','OL','LI','STRONG','B','EM','I','SUP','A','IMG','FIGURE','FIGCAPTION','PRE','CODE','HR']);
+const droppedTags=new Set(['SCRIPT','STYLE','IFRAME','OBJECT','FORM','SVG','MATH']);
+
+function findFootnote(link,url,base,source){
+  if(!url.hash||!source)return null;
+  const article=new URL(base);
+  if(url.origin!==article.origin||url.pathname!==article.pathname||url.search!==article.search)return null;
+  const id=decodeURIComponent(url.hash.slice(1));
+  if(link.getAttribute('role')!=='doc-noteref'&&!link.closest('sup')&&
+     !/^(?:fn|footnote|endnote|cite_note)(?:[-_:]|\d)/i.test(id))return null;
+  const target=source.getElementById(id)||source.getElementsByName(id)[0];
+  if(!target||target===link||target.contains(link))return null;
+  const note=target.closest('li, p, [role="doc-footnote"]')||target;
+  if(note.contains(link)||!note.textContent.trim())return null;
+  return note;
+}
+function copyArticleNode(node,parent,base,source){
+  if(node.nodeType===3){parent.append(document.createTextNode(node.textContent));return;}
+  if(node.nodeType!==1||droppedTags.has(node.tagName))return;
+  if(!source&&node.tagName==='A'&&(node.getAttribute('role')==='doc-backlink'||
+    /^#(?:fnref|footnote-ref|cite_ref)/i.test(node.getAttribute('href')||'')))return;
+  let el=parent;
+  if(articleTags.has(node.tagName)){
+    el=document.createElement(node.tagName);
+    if(node.tagName==='A'||node.tagName==='IMG'){
+      const attribute=node.tagName==='A'?'href':'src';
+      const raw=node.getAttribute(attribute);
+      if(raw)try{
+        const url=new URL(raw,base);
+        if(url.protocol==='https:'||url.protocol==='http:'){
+          if(node.tagName==='A'){
+            el.href=url.href;el.target='_self';el.rel='noopener noreferrer';
+            const note=findFootnote(node,url,base,source);
+            if(note&&$('footnotePopup').showPopover){
+              footnotes.set(el,{note,base});
+              el.className='footnote-reference';
+              el.setAttribute('aria-haspopup','dialog');
+              el.setAttribute('aria-controls','footnotePopup');
+              el.setAttribute('aria-expanded','false');
+            }
+          }else{
+            el.src=url.href;el.loading='lazy';el.alt=node.getAttribute('alt')||'';
+          }
+        }
+      }catch{/* Leave malformed URLs inactive. */}
+    }
+    parent.append(el);
+  }
+  for(const child of node.childNodes)copyArticleNode(child,el,base,source);
+}
+function clean(html,base=stories[0]?.story_permalink||location.href){
+  const source=new DOMParser().parseFromString(html||'','text/html');
+  const out=document.createDocumentFragment();
+  for(const node of source.body.childNodes)copyArticleNode(node,out,base,source);
+  return out;
+}
+
+let openFootnoteLink=null;
+function closeFootnote(restoreFocus=false){
+  const link=openFootnoteLink;
+  if(!link)return;
+  openFootnoteLink=null;
+  const popup=$('footnotePopup');
+  if(popup.matches(':popover-open'))popup.hidePopover();
+  link.setAttribute('aria-expanded','false');
+  $('footnoteContent').replaceChildren();
+  if(restoreFocus)link.focus({preventScroll:true});
+}
+function showFootnote(link,{note,base}){
+  const popup=$('footnotePopup'),body=link.closest('.body');
+  if(openFootnoteLink===link&&popup.matches(':popover-open')){
+    closeFootnote(true);
+    return;
+  }
+  closeFootnote();
+  const fragment=document.createDocumentFragment();
+  // Use the article sanitizer again, and leave the source note untouched.
+  for(const child of note.childNodes)copyArticleNode(child,fragment,base,null);
+  $('footnoteContent').replaceChildren(fragment);
+
+  const rect=link.getBoundingClientRect(),column=body.getBoundingClientRect();
+  const viewport=window.visualViewport;
+  const screenTop=(viewport?.offsetTop||0)+Math.max(8,$('statusBarBackdrop').offsetHeight||0);
+  const screenBottom=(viewport?.offsetTop||0)+(viewport?.height||window.innerHeight)-12;
+  const screenLeft=(viewport?.offsetLeft||0)+8;
+  const screenRight=(viewport?.offsetLeft||0)+(viewport?.width||window.innerWidth)-8;
+  const left=Math.max(screenLeft,column.left),width=Math.max(1,Math.min(screenRight,column.right)-left);
+  const gap=9,above=rect.top-screenTop-gap,below=screenBottom-rect.bottom-gap;
+  popup.style.left=left+'px';
+  popup.style.width=width+'px';
+  popup.style.setProperty('--footnote-pointer',Math.max(12,Math.min(width-12,rect.left+rect.width/2-left))+'px');
+  $('footnoteContent').style.maxHeight=Math.max(48,Math.max(above,below)-2)+'px';
+  popup.showPopover();
+  const height=popup.getBoundingClientRect().height;
+  const opensAbove=height>below&&above>below;
+  popup.classList.toggle('opens-above',opensAbove);
+  popup.style.top=Math.max(screenTop,opensAbove?rect.top-gap-height:rect.bottom+gap)+'px';
+  openFootnoteLink=link;
+  link.setAttribute('aria-expanded','true');
+  popup.focus({preventScroll:true});
+}
+$('footnoteClose').onclick=()=>closeFootnote(true);
+$('footnotePopup').addEventListener('toggle',event=>{
+  if(event.newState==='closed'&&!$('footnotePopup').matches(':popover-open'))closeFootnote();
+});
+window.addEventListener('scroll',()=>closeFootnote(),{passive:true});
+window.addEventListener('resize',()=>closeFootnote());
 function options(){
   const buckets=unreadBuckets(feeds);$('filterSummary').textContent=`Training filters: ${buckets.visible} visible (${buckets.focused} focused + ${buckets.neutral} neutral); ${buckets.hidden} training-hidden and ${buckets.muted} unread from ${buckets.mutedFeeds} muted sites excluded.`;
   menu=libraryOptions(rawFolders,feeds);
@@ -269,7 +376,7 @@ function flushPreparedBody(){
   if(!pendingBody||busy||gestureActive)return;
   const {story,node}=pendingBody;pendingBody=null;
   if(stories[0]!==story||!Array.from(content.children).includes(node))return;
-  const y=window.scrollY;node.replaceChildren(clean(story.body,story.story_permalink||location.href));renderedBodies.set(node,story.body);updateReadingTime(node);scrollReaderTo(y);applyReadingScroll();
+  const y=window.scrollY;closeFootnote();node.replaceChildren(clean(story.body,story.story_permalink||location.href));renderedBodies.set(node,story.body);updateReadingTime(node);scrollReaderTo(y);applyReadingScroll();
   if(checkpointStory?.story_hash===story.story_hash)checkpointReadingPosition();
 }
 function watchPreparedBody(s){
@@ -337,6 +444,7 @@ for(const type of ['touchstart','pointerdown','wheel','keydown','click','change'
   },{capture:true,passive:true});
 }
 function render(restored=null){
+  closeFootnote();
   returnPositionToast.clear(false);
   topScroll.reset(window.scrollY);
   stories=stories.filter(s=>eligibleStory(s,feeds));
@@ -607,8 +715,16 @@ function followReaderUrl(url){
   try{location.assign(url);}catch{navigationInProgress=false;status.textContent='Unable to open this link. Try touching and holding its title.';}
   return true;
 }
+function isReaderLink(link){
+  return link?.target==='_self'&&(content.contains(link)||$('footnotePopup').contains(link)||link===$('edgeOpenHint'));
+}
 function navigateReaderLink(link){
-  if(!link||link.target!=='_self'||!(content.contains?.(link)||link===$('edgeOpenHint')))return false;
+  if(!isReaderLink(link))return false;
+  const footnote=footnotes.get(link);
+  if(footnote&&content.contains(link)){
+    showFootnote(link,footnote);
+    return true;
+  }
   return followReaderUrl(link.href);
 }
 function saveReaderNavigation(){
@@ -616,6 +732,7 @@ function saveReaderNavigation(){
   navigationSaved=saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:story.story_hash,scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:!demo,deckTurn,consumedDemo:demo?[...consumed]:[]});
 }
 function resetTransientInteractions({leaving=false}={}){
+  closeFootnote();
   returnPositionToast.clear(false);
   topScroll.reset(window.scrollY);
   cardSwipe.reset({notify:false});edgeSwipe.reset({notify:false});completionSwipe.reset({notify:false});selectionDismissal.reset();
@@ -673,7 +790,7 @@ document.addEventListener('visibilitychange',()=>{const leaving=document.visibil
 document.addEventListener('click',event=>{
   if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
   const link=event.target?.closest?.('a');
-  if(link&&link.target==='_self'&&(content.contains?.(link)||link===$('edgeOpenHint'))){event.preventDefault();navigateReaderLink(link);}
+  if(isReaderLink(link)){event.preventDefault();navigateReaderLink(link);}
 });
 for(const type of ['touchstart','pointerdown'])document.addEventListener(type,event=>{
   const hint=$('edgeOpenHint');if(edgeOpenTimer===null&&edgeAwaitingTap&&event.target!==hint&&!hint.contains?.(event.target))dismissEdgeOpen();
