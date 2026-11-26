@@ -27,6 +27,7 @@ export function bindTraining({document,request,canSave,onSaved,reducedMotion}){
   function changes(){return trainingChanges(panel.baseline,panel.draft);}
   function renderStatus(){
     const dirty=changes().length>0;
+    dialog.dataset.pending=panel.discarding?'discard':dirty?'save':'';
     $('trainingDirty').textContent=dirty?'Unsaved changes':'';
     $('saveTraining').disabled=!dirty||!panel.ready||panel.saving||panel.discarding||!canSave();
     $('trainingFields').disabled=!panel.ready||panel.saving||panel.discarding;
@@ -71,11 +72,10 @@ export function bindTraining({document,request,canSave,onSaved,reducedMotion}){
   }
   function refreshComposer(){
     panel.tokens.forEach((token,index)=>token.button.setAttribute('aria-pressed',String(panel.selected.has(index))));
-    const value=input.value.trim(),preview=$('trainingNewRule');
-    preview.hidden=!value;
-    const label=$('trainingPhrasePreview');label.textContent=value;label.title=value;
+    const value=input.value.trim();
+    $('trainingPhraseActions').hidden=!value;
     // Update the button names in place so typing and token selection keep focus.
-    for(const [sentiment,button] of panel.previewButtons){
+    for(const [sentiment,button] of panel.phraseButtons){
       button.setAttribute('aria-label',trainingSentiments[sentiment]+': '+value);
     }
   }
@@ -239,9 +239,9 @@ export function bindTraining({document,request,canSave,onSaved,reducedMotion}){
       };
       token.button=button;tokenList.append(button);
     });
-    const preview=sentimentControls('',null,stageTitle);
-    panel.previewButtons=preview.buttons;
-    $('trainingPhraseActions').replaceChildren(preview.group);
+    const phraseControls=sentimentControls('',null,stageTitle);
+    panel.phraseButtons=phraseControls.buttons;
+    $('trainingPhraseActions').replaceChildren(phraseControls.group);
     clearComposer();
     populate(new Map());
     dialog.showModal();

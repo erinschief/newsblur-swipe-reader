@@ -357,6 +357,18 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 .training-sheet[open] { display: flex; flex-direction: column; }
 .training-sheet[open]:not(.training-interacting) { animation: training-enter 300ms cubic-bezier(.2,.72,.3,1); }
 @keyframes training-enter { from { transform: translateY(100%); } }
+.training-sheet::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease-out;
+}
+.training-sheet[data-pending=save]::after { opacity: .08; }
+.training-sheet[data-pending=discard]::after { opacity: .32; }
 .training-handle { flex: none; display: grid; place-items: center; min-height: 22px; touch-action: none; }
 .training-handle::before {
   content: "";
@@ -370,7 +382,7 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 .training-header { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
 .training-header h2 { margin: 0; }
 .training-header p { margin: 0 0 3px; color: var(--muted); }
-.training-header button { flex: none; }
+.training-header button { flex: none; -webkit-tap-highlight-color: transparent; }
 .training-precedence {
   display: flex;
   align-items: center;
@@ -389,14 +401,29 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 .training-content fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .training-content section { margin: 0 0 12px; }
 .training-content h3 { margin: 0 0 5px; color: var(--muted); font-size: .82rem; }
+.training-surface,.training-phrase,.training-rule { border: 1px solid var(--line); border-radius: var(--article-radius); }
 .training-surface {
   padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--article-radius);
   background: var(--paper);
 }
 .training-surface p { color: var(--muted); margin: 2px 2px 6px; }
-#trainingPhrase { border-radius: var(--article-radius); }
+.training-phrase {
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+  padding-inline-end: 3px;
+  background: var(--field);
+}
+#trainingPhrase {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+}
+.training-phrase:has(#trainingPhrase:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+#trainingPhrase:focus-visible { outline: none; }
 .training-tokens { display: flex; flex-wrap: wrap; gap: 4px; }
 .training-tokens button {
   margin: 0;
@@ -415,8 +442,6 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
   min-width: 0;
   margin-top: 4px;
   padding-inline: 7px 3px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
   background: var(--field);
   color: var(--ink);
 }
@@ -447,7 +472,10 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
   background: var(--card);
 }
 .training-bottom {
+  position: relative;
+  z-index: 2;
   flex: none;
+  background: var(--card);
   border-top: 1px solid var(--line);
   padding-bottom: calc(6px + env(safe-area-inset-bottom));
 }
@@ -455,6 +483,12 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 #trainingStatus:empty { display: none; }
 #trainingStatus.error { color: var(--training-dislike); }
 .training-footer,.training-discard > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.training-footer span { color: var(--muted); font-size: .85rem; }
+.training-sheet[data-pending=discard] .training-footer { display: none; }
+.training-discard > p,#trainingDirty { font-size: 1.1rem; font-weight: 700; line-height: 1.35; }
+.training-discard > p { margin: 12px 0 5px; }
+.training-discard > div { flex-wrap: wrap; }
 #saveTraining { background: var(--action-fill); color: var(--action-ink); }
-@media (prefers-reduced-motion: reduce) { .training-sheet[open]:not(.training-interacting) { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .training-sheet[open]:not(.training-interacting) { animation: none; }
+  .training-sheet::after { transition: none; }
+}

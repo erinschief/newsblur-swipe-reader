@@ -1,5 +1,5 @@
 export const trainingTypes={title:'titles',author:'authors',tag:'tags'};
-export const trainingSentiments={like:'Like',dislike:'Dislike',hide:'Hide'};
+export const trainingSentiments={dislike:'Dislike',like:'Like',hide:'Hide'};
 const scores={1:'like','-1':'dislike','-2':'hide'};
 const actions={like:'like',dislike:'dislike',hide:'super_dislike'};
 const owns=(object,key)=>Object.hasOwn(object,key);

@@ -786,14 +786,30 @@ test('title tap opens feed training, stages real story tags, and verifies saves 
   assert.deepEqual(tags.children.map(row=>row.children[1].textContent),['crypto','markets']);
   assert.equal(tags.children[0].dataset.sentiment,'dislike');
   assert.equal(r.get('trainingDirty').textContent,'');
+  const order=['dislike','like','hide'];
+  for(const list of [tags,r.get('trainingAuthorRules')]){
+    assert.deepEqual(list.children[0].children[2].children.map(button=>button.dataset.sentiment),order);
+  }
+  const composer=r.get('trainingPhraseActions');
+  assert.equal(composer.hidden,true);
+  r.get('trainingTokens').children[0].onclick();
+  assert.equal(r.get('trainingPhrase').value,'Story');
+  assert.equal(composer.hidden,false);
+  assert.deepEqual(composer.children[0].children.map(button=>button.dataset.sentiment),order);
+  assert.equal(composer.children[0].children[0].attributes['aria-label'],'Dislike: Story');
+  r.get('trainingTokens').children[0].onclick();
+  assert.equal(composer.hidden,true);
   const pressHide=()=>tags.children[0].children[2].children[2].onclick({detail:1});
   pressHide();
   assert.equal(tags.children[0].dataset.sentiment,'hide');
   assert.equal(r.get('trainingDirty').textContent,'Unsaved changes');
+  assert.equal(r.get('training').dataset.pending,'save');
   r.get('closeTraining').onclick();
   assert.equal(r.get('trainingDiscard').hidden,false);
+  assert.equal(r.get('training').dataset.pending,'discard');
   r.get('keepTraining').onclick();
   assert.equal(r.get('trainingDiscard').hidden,true);
+  assert.equal(r.get('training').dataset.pending,'save');
   const rejected=r.get('saveTraining').onclick();
   r.requests.findLast(request=>request.path==='save-classifiers').reject(new Error('Denied'));
   await flush();
