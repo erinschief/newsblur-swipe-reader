@@ -9,6 +9,7 @@ import * as deck from '../public/deck.js';
 import * as motion from '../public/motion.js';
 import * as gestures from '../public/gestures.js';
 import * as imageViewer from '../public/image-viewer.js';
+import * as training from '../public/training.js';
 import * as resume from '../public/resume.js';
 import * as undo from '../public/undo.js';
 import * as offlineModule from '../public/offline.js';
@@ -21,6 +22,8 @@ class Element{
   replaceChildren(...children){this.text='';this.children=children;}
   add(child){this.append(child);}
   contains(node){return this===node||this.children.some(child=>child===node||child.contains?.(node));}
+  focus(){}
+  hasAttribute(name){return Object.hasOwn(this.attributes,name);}
   get selectedOptions(){return [];}
   setAttribute(name,value){this.attributes[name]=value;}
   addEventListener(name,handler){(this.handlers ||= {})[name]=handler;}
@@ -35,14 +38,17 @@ const story=hash=>({story_hash:hash,story_feed_id:'1',story_title:'Story '+hash,
 const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
 async function reader({demo=false,share,updating=false,offlineBackend,online=true,deviceStorage:providedStorage}={}){
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
+  const trainingDialog=get('training');
+  trainingDialog.showModal=()=>{trainingDialog.open=true;};
+  trainingDialog.close=()=>{trainingDialog.open=false;};
   get('undoToast').hidden=true;get('stage').layers=Array.from({length:3},()=>new Element());
   const requests=[],timers=[],documentHandlers={};let retry,tidyOptions,applyDirections,arrowDirection='swipe';
-  const api=(path,body,options={})=>new Promise((resolve,reject)=>{requests.push({path,resolve,reject,signal:options.signal});options.signal?.addEventListener('abort',()=>reject(Object.assign(Error('Cancelled for update'),{name:'AbortError'})),{once:true});});
+  const api=(path,body,options={})=>new Promise((resolve,reject)=>{requests.push({path,body,resolve,reject,signal:options.signal});options.signal?.addEventListener('abort',()=>reject(Object.assign(Error('Cancelled for update'),{name:'AbortError'})),{once:true});});
   const page=new EventTarget();Object.assign(page,{innerHeight:800,innerWidth:390,scrollY:0,scrollTo:(x,y)=>{page.scrollY=y;}});
   if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
   const storage=providedStorage||{getItem:()=>null,setItem:()=>{},removeItem:()=>{}},sessionValues=new Map();
   const session={getItem:key=>sessionValues.get(key)||null,setItem:(key,value)=>sessionValues.set(key,value),removeItem:key=>sessionValues.delete(key)};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...resume,...undo,...offlineModule,bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...offlineModule,bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createElementNS:(namespace,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
   const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
   vm.runInContext('"use strict";\n'+source,context);
   return {get,requests,timers,documentHandlers,setArrowDirection(value){arrowDirection=value;applyDirections();},get tidyOptions(){return tidyOptions;},update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent||(!get('feedRead').hidden?get('feedReadTitle').textContent:undefined)};
@@ -368,7 +374,7 @@ test('opening follows the URL directly without window.open or synthetic clicks a
   assert.equal(activations,0);assert.equal(r.run('window.opened.length'),1);assert.equal(r.run('window.opened[0][0]'),link.href);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('navigationInProgress'),true);
 });
 
-test('edge open, Back, title open, Back clears transient state and preserves the current story',async()=>{
+test('edge open, Back, and title training preserve the current story and scroll',async()=>{
   const r=await reader({demo:true});await flush();const original=r.title();r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});r.run('window.opened=[];window.scrollY=1260');
   mockTitlePosition(r);
   const pageEvent=name=>r.run(`(()=>{const event=new Event('${name}');event.persisted=true;window.dispatchEvent(event);})()`);
@@ -378,10 +384,10 @@ test('edge open, Back, title open, Back clears transient state and preserves the
     const fire=(type,x)=>r.documentHandlers[type]({target,cancelable:true,preventDefault:()=>{},touches:type==='touchend'?[]:[point(x)],changedTouches:[point(x)]});
     fire('touchstart',385);fire('touchmove',245);fire('touchend',245);r.timers.at(-1)();assert.ok(r.run("sessionStorage.getItem('fieldnotes.updateResume')"));pageEvent('pagehide');pageEvent('pageshow');
     assert.equal(r.run("sessionStorage.getItem('fieldnotes.updateResume')"),null);assert.equal(r.run('gestureActive||dragging||edgeAwaitingTap'),false);assert.equal(r.get('edgeOpenHint').hidden,true);assert.equal(r.get('stage').classList.contains('engaged'),false);assert.equal(r.get('card').style.transform,'translate3d(0px,0px,0) rotate(0deg)');
-    const click={target,button:0,detail:1,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopImmediatePropagation:()=>{}};r.documentHandlers.click(click);assert.equal(click.defaultPrevented,true);assert.equal(link.target,'_self');pageEvent('pagehide');pageEvent('pageshow');
+    const click={target,button:0,detail:1,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopImmediatePropagation:()=>{}};r.documentHandlers.click(click);assert.equal(click.defaultPrevented,true);assert.equal(link.target,'_self');assert.equal(r.get('training').open,true);r.get('closeTraining').onclick();
     assert.equal(r.title(),original);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('window.scrollY'),1260);assert.equal(r.run("sessionStorage.getItem('fieldnotes.updateResume')"),null);
   }
-  assert.equal(r.run('window.opened.length'),4);
+  assert.equal(r.run('window.opened.length'),2);
   r.run('busy=true;resetTransientInteractions()');assert.equal(r.run('busy'),true,'cleanup must not reset an in-flight read/write transaction');
 });
 test('browser visibility cleanup cancels held cards and leaves subsequent vertical scrolling native',async()=>{
@@ -391,11 +397,11 @@ test('browser visibility cleanup cancels held cards and leaves subsequent vertic
   const point=y=>({identifier:1,clientX:200,clientY:y}),target=r.get('card');r.get('card').handlers.touchstart({target,touches:[point(400)],changedTouches:[point(400)]});let prevented=false;r.get('card').handlers.touchmove({target,touches:[point(250)],cancelable:true,preventDefault:()=>prevented=true});assert.equal(prevented,false);assert.equal(r.run('dx'),0);assert.equal(r.run('dy'),0);r.get('card').handlers.touchend({target,touches:[],changedTouches:[point(250)]});assert.equal(r.run('consumed.size'),0);
 });
 
-test('title and feed homepage touches navigate directly after Back without needing a synthesized click',async()=>{
+test('feed homepage touches navigate after Back without needing a synthesized click',async()=>{
   const r=await reader({demo:true});await flush();r.run("feeds['1'].feed_link='https://publisher.example.test/';render();window.opened=[]");
   const restore=()=>r.run("(()=>{const event=new Event('pageshow');event.persisted=true;window.dispatchEvent(event);})()");
-  for(const kind of ['title','feed','title','feed']){
-    const link=kind==='title'?r.get('cardContent').children[0].children[0]:r.get('cardContent').children.find(node=>node.className==='meta').children.find(node=>node.className==='feed-homepage');
+  for(let round=0;round<2;round++){
+    const link=r.get('cardContent').children.find(node=>node.className==='meta').children.find(node=>node.className==='feed-homepage');
     const target={closest:selector=>selector==='a'?link:null},point=(x,y)=>({identifier:1,clientX:x,clientY:y});let prevented=false;
     r.get('card').handlers.touchstart({target,touches:[point(200,300)],changedTouches:[point(200,300)]});r.get('card').handlers.touchmove({target,cancelable:true,preventDefault:()=>prevented=true,touches:[point(202,303)]});assert.equal(prevented,true);
     const before=r.run('window.opened.length');r.get('card').handlers.touchend({target,cancelable:true,preventDefault:()=>prevented=true,touches:[],changedTouches:[point(202,303)]});assert.equal(prevented,true);assert.equal(r.run('window.opened.length'),before+1);assert.equal(r.run('window.opened.at(-1)[0]'),link.href);
@@ -761,4 +767,53 @@ test('a short touch on a linked article image opens the viewer and leaves the ar
   assert.equal(r.run('window.opened.length'),0);
   assert.equal(r.run('window.scrollY'),640);
   assert.equal(r.run('consumed.size'),0);
+});
+
+test('title tap opens feed training, stages real story tags, and verifies saves before closing',async()=>{
+  const r=await reader();
+  r.requests[0].resolve(metadata(2));await flush();
+  r.requests[1].resolve({stories:[{...story('A'),story_permalink:'https://publisher.example/a',story_authors:'Writer',story_tags:['crypto','markets']},story('B')],has_more:false});await flush();
+  r.run('window.scrollY=530;window.opened=[]');
+  const title=r.get('cardContent').children[0].children[0],target={closest:selector=>selector==='a'?title:null};
+  const point={identifier:1,clientX:200,clientY:300};
+  r.get('card').handlers.touchstart({target,touches:[point],changedTouches:[point]});
+  r.get('card').handlers.touchend({changedTouches:[point],preventDefault(){}});
+  assert.equal(r.get('training').open,true);
+  assert.equal(r.get('trainingFeedName').textContent,'Fixture feed');
+  const payload={titles:{},authors:{Writer:1},tags:{crypto:-1}};
+  r.requests.findLast(request=>request.path==='classifiers?feed=1').resolve({payload});await flush();
+  const tags=r.get('trainingTagRules');
+  assert.deepEqual(tags.children.map(row=>row.children[1].textContent),['crypto','markets']);
+  assert.equal(tags.children[0].dataset.sentiment,'dislike');
+  assert.equal(r.get('trainingDirty').textContent,'');
+  const pressHide=()=>tags.children[0].children[2].children[2].onclick({detail:1});
+  pressHide();
+  assert.equal(tags.children[0].dataset.sentiment,'hide');
+  assert.equal(r.get('trainingDirty').textContent,'Unsaved changes');
+  r.get('closeTraining').onclick();
+  assert.equal(r.get('trainingDiscard').hidden,false);
+  r.get('keepTraining').onclick();
+  assert.equal(r.get('trainingDiscard').hidden,true);
+  const rejected=r.get('saveTraining').onclick();
+  r.requests.findLast(request=>request.path==='save-classifiers').reject(new Error('Denied'));
+  await flush();
+  r.requests.findLast(request=>request.path==='classifiers?feed=1').resolve({payload});
+  await rejected;
+  assert.equal(r.get('training').open,true);
+  assert.equal(r.get('trainingDirty').textContent,'Unsaved changes');
+  assert.equal(r.get('trainingStatus').textContent,'Denied');
+  const saved=r.get('saveTraining').onclick();
+  const write=r.requests.findLast(request=>request.path==='save-classifiers');
+  assert.equal(write.body.feed,'1');
+  assert.equal(write.body.changes[0].value,'crypto');
+  assert.equal(write.body.changes[0].sentiment,'hide');
+  write.resolve({code:0});await flush();
+  assert.equal(r.get('training').open,true);
+  r.requests.findLast(request=>request.path==='classifiers?feed=1').resolve({payload:{...payload,tags:{crypto:-2}}});
+  await saved;
+  assert.equal(r.get('training').open,false);
+  assert.equal(r.title(),'Story A');
+  assert.equal(r.run('window.scrollY'),530);
+  assert.equal(r.run('window.opened.length'),0);
+  assert.equal(r.requests.some(request=>request.path==='read'),false);
 });

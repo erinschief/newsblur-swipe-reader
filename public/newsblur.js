@@ -1,3 +1,5 @@
+import {trainingFields} from './training-rules.js';
+
 // Bearer tokens are attached only by the device-local OAuth manager.
 const origin='https://www.newsblur.com';
 let auth;
@@ -13,6 +15,14 @@ export function requestFor(path,body){
     else{feeds.forEach(f=>q.append('feeds',f));remote='/reader/river_stories?'+q;}
   }else if(operation==='text')remote='/rss_feeds/original_text?'+new URLSearchParams({story_hash:local.searchParams.get('hash')||''});
   else if(operation==='story')remote='/reader/river_stories?'+new URLSearchParams({h:local.searchParams.get('hash')||'',read_filter:'unread',include_hidden:'false',order:'oldest'});
+  else if(operation==='classifiers'){
+    const feed=local.searchParams.get('feed')||'';
+    if(!/^[1-9]\d*$/.test(feed))throw new Error('This feed cannot be trained.');
+    remote='/classifier/'+feed;
+  }else if(operation==='save-classifiers'){
+    remote='/classifier/save';
+    fields=trainingFields(body?.feed,body?.changes);
+  }
   else if(operation==='read'){remote='/reader/mark_story_hashes_as_read';fields={story_hash:body.hash};}
   else if(operation==='unread'){remote='/reader/mark_story_hash_as_unread';fields={story_hash:body.hash};}
   else throw new Error('Unsupported NewsBlur operation');
@@ -22,6 +32,6 @@ async function send(path,body,requestOptions={}){
   if(!auth)throw new Error('Connect your NewsBlur account first.');
   const {url,options}=requestFor(path,body),r=await auth.request(url,{...options,...requestOptions});
   if(!r.ok)throw new Error(r.status===403?'NewsBlur denied access. Confirm this OAuth app has read and write permission.':'NewsBlur request failed. Please retry.');
-  const data=await r.json();if(data.code<0||data.authenticated===false)throw new Error(path==='unread'&&data.message?String(data.message).slice(0,500):'NewsBlur rejected the request.');return data;
+  const data=await r.json();if(data.code<0||data.authenticated===false)throw new Error((path==='unread'||path==='save-classifiers'||path.startsWith('classifiers?'))&&data.message?String(data.message).slice(0,500):'NewsBlur rejected the request.');return data;
 }
 export async function api(path,body,requestOptions){if(path==='feeds')await send('probe',undefined,requestOptions);return send(path,body,requestOptions);}
