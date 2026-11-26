@@ -643,3 +643,79 @@ test('spatial labels update a cleared stack in place and its downward swipe stil
   assert.equal(r.run('selected'),'all');
   assert.equal(r.run('consumed.size'),1);
 });
+
+function clearedStackDrag(r){
+  const surface=r.get('feedRead');
+  const point=y=>({target:surface,pointerType:'mouse',isPrimary:true,button:0,pointerId:1,clientX:200,clientY:y,cancelable:true,preventDefault(){}});
+  return {
+    start:()=>surface.handlers.pointerdown(point(400)),
+    move:distance=>surface.handlers.pointermove(point(400+distance)),
+    release:distance=>surface.handlers.pointerup(point(400+distance))
+  };
+}
+
+function recordScopeAnimations(r){
+  const animations=[];
+  for(const id of ['scopeDialAbove','scopeDialCurrent','scopeDialBelow','stage']){
+    r.get(id).animate=(frames,timing)=>{
+      let finish;
+      const finished=new Promise(resolve=>{finish=resolve;});
+      animations.push({id,frames,timing,finish});
+      return {finished,cancel:finish};
+    };
+  }
+  return animations;
+}
+
+test('cleared-stack title turns with bubble progress and rolls back on a short release',async()=>{
+  const r=await reader({demo:true});await flush();
+  r.run("selected='folder:'+JSON.stringify(['Design']);scopeFeeds=['2'];loadSamples()");
+  await r.run("act('read')");await flush();
+  // The test runner normally emulates reduced motion.
+  r.run("matchMedia=()=>({matches:false})");
+  const animations=recordScopeAnimations(r),drag=clearedStackDrag(r);
+  drag.start();drag.move(-54);
+  assert.equal(r.run('scopeDial.position'),.25);
+  assert.equal(r.get('scopeDialAbove').textContent,'All Unread');
+  assert.equal(r.get('scopeDialCurrent').textContent,'Design');
+  assert.equal(r.get('scopeDialBelow').textContent,'Life');
+  drag.move(-150);
+  assert.equal(r.run('scopeDial.position'),.5);
+  await flush();
+  assert.equal(r.run('scopeDial.position'),.5);
+  assert.equal(r.get('count').textContent,'0');
+  drag.move(-54);drag.release(-54);
+  assert.equal(animations.length,3);
+  const current=animations.find(item=>item.id==='scopeDialCurrent');
+  assert.deepEqual({...current.frames.at(-1)},motion.scopeTitlePose(0,0));
+  animations.forEach(item=>item.finish());
+  await flush();
+  assert.equal(r.get('scopeDialWindow').classList.contains('turning'),false);
+  assert.equal(r.get('scopeTitle').textContent,'Design');
+});
+
+test('a committed dial holds the old count until the incoming stack renders',async()=>{
+  const r=await reader();await flush();
+  r.requests[0].resolve(metadata(4));await flush();
+  r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();
+  r.run("selected='folder:'+JSON.stringify(['Finished']);scopeFeeds=['2'];stories=[];scopeChecked=true;document.getElementById('scopeTitle').textContent='Finished';options();render();matchMedia=()=>({matches:false})");
+  const animations=recordScopeAnimations(r),drag=clearedStackDrag(r);
+  drag.start();drag.move(150);drag.release(150);
+  assert.equal(r.run('selected'),'all');
+  assert.equal(r.run('scopeDial.position'),-.5);
+  assert.equal(r.get('count').textContent,'0');
+  assert.equal(animations.length,0);
+  r.requests.findLast(request=>request.path==='feeds').resolve(metadata(4));await flush();
+  assert.equal(r.get('count').textContent,'0');
+  r.requests.findLast(request=>request.path.startsWith('stories?')).resolve({stories:[story('B')],has_more:false});await flush();
+  assert.equal(r.title(),'Story B');
+  assert.equal(r.get('count').textContent,'4');
+  const incoming=animations.find(item=>item.id==='scopeDialAbove');
+  const stack=animations.find(item=>item.id==='stage');
+  assert.deepEqual({...incoming.frames[0]},motion.scopeTitlePose(-1,-.5));
+  assert.deepEqual({...incoming.frames.at(-1)},motion.scopeTitlePose(-1,-1));
+  assert.deepEqual({...incoming.timing},{...stack.timing});
+  animations.forEach(item=>item.finish());await flush();
+  assert.equal(r.get('scopeDialWindow').classList.contains('turning'),false);
+  assert.equal(r.get('scopeTitle').textContent,'All Unread');
+});

@@ -105,9 +105,17 @@ export function bindReturnTidy({page,document,canPlay,createEffect,onIdle=()=>{}
   return {play,cancel:({notify=true}={})=>cancel(notify),get active(){return Boolean(effect);}};
 }
 
+export const scopeEntryTiming={duration:320,easing:'cubic-bezier(.2,.7,.3,1)'};
+
+export function scopeTitlePose(index,position){
+  const angle=(index-position)*42;
+  const opacity=Math.abs(angle)>=90?0:Math.pow(Math.max(0,Math.cos(angle*Math.PI/180)),1.7);
+  return {transform:`translateZ(-58px) rotateX(${-angle}deg) translateZ(58px)`,opacity};
+}
+
 // The next stack continues from the preview's release position.
 export function riseStack(stage,{fromY,reducedMotion=false}){
   if(reducedMotion||!stage.animate||fromY===0)return {finished:Promise.resolve(),cancel:()=>{}};
-  const animation=stage.animate([{transform:`translate3d(0,${fromY}px,0)`},{transform:'translate3d(0,0,0)'}],{duration:320,easing:'cubic-bezier(.2,.7,.3,1)',fill:'both'});
+  const animation=stage.animate([{transform:`translate3d(0,${fromY}px,0)`},{transform:'translate3d(0,0,0)'}],{...scopeEntryTiming,fill:'both'});
   return {finished:animation.finished.catch(()=>{}),cancel:()=>animation.cancel()};
 }

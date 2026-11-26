@@ -244,3 +244,21 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
 .direction-options input:checked + label { background: var(--action-fill); color: var(--action-ink); }
 .direction-options input:focus-visible + label { outline: 2px solid var(--focus); outline-offset: 1px; }
 .settings-section .arrow-direction p { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+
+.scope-dial-window { position: relative; min-width: 0; pointer-events: none; }
+.scope-dial-track {
+  display: none;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(transparent, #000 20%, #000 80%, transparent);
+  mask-image: linear-gradient(transparent, #000 20%, #000 80%, transparent);
+  perspective: 480px;
+}
+.scope-dial-window.turning #scopeTitle { visibility: hidden; }
+.scope-dial-window.turning .scope-dial-track { display: block; }
+.scope-dial-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+}

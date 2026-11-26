@@ -1,7 +1,7 @@
 import {createOfflineLibrary,collectOfflineWindow} from './offline.js';
 import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
-import {swipeAway,swipeTransform,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack} from './motion.js';
+import {swipeAway,swipeTransform,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindSwipe,bindEdgeOpen,bindSelectionDismissal,isRightEdge,atArticleEnd,atArticleTop} from './gestures.js';
 import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage} from './logic.js';
@@ -19,6 +19,7 @@ let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=fal
 let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null,edgeAwaitingTap=false,navigationSaved=false,navigationInProgress=false,edgeOpenTimer=null;
 let appUpdating=Boolean(window.fieldnotesUpdate?.active);const articleRequests=new Set(),warmedImages=new Set();
 let offlineDownloading=false,offlineDownloadAgain=false,offlineContinuation=null,initialReconcile=true,imageTimer=null;
+let scopeDial=null;
 let completedScope=null,completionPull=0,completionTarget=null,completionDirection='up',scopePreview=null,scopePreviewToken=0,scopePreviewTop=0,pendingScopeEnter=null,scopeEntryAnimation=null,scopePreviewHideTimer=null;
 let deckPose=deckLayout(0),previewStory=null,pendingBody=null;
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
@@ -269,6 +270,7 @@ function warmNextScope(target){
   if(scopePreview?.target.value===target.value&&(scopePreview.loading||scopePreview.stories.length||!navigator.onLine))return;
   const token=++scopePreviewToken,record={target,stories:[],ready:false,loading:true};scopePreview=record;
   Promise.resolve().then(async()=>{
+    if(token!==scopePreviewToken||appUpdating)return;
     let pool=demo?sample:offline.list();pool=pool.filter(story=>target.feeds.includes(String(story.story_feed_id))&&!consumed.has(story.story_hash)&&eligibleStory(story,feeds));
     if(!pool.length&&!demo&&navigator.onLine&&!appUpdating){
       const result=await readVisibleWindow(page=>{const q=new URLSearchParams({page:String(page),order:'oldest'});target.feeds.forEach(id=>q.append('feed',id));return fetchArticles('stories?'+q);},{target:3,known:consumed});pool=result.stories.filter(story=>eligibleStory(story,feeds)&&!consumed.has(story.story_hash));
@@ -308,13 +310,77 @@ function locateScopePreview(){
   $('scopePreviewDeck').style.left=rect.left+'px';$('scopePreviewDeck').style.width=rect.width+'px';sizeScopePreview();
 }
 
-function finishScopeEntry(){
+function paintScopeDial(dial){
+  for(const {node,index} of dial.faces){
+    const pose=scopeTitlePose(index,dial.position);
+    node.style.transform=pose.transform;
+    node.style.opacity=String(pose.opacity);
+  }
+}
+function clearScopeDial(dial=scopeDial){
+  if(!dial||scopeDial!==dial)return;
+  scopeDial=null;
+  for(const animation of dial.animations)animation.cancel();
+  $('scopeDialWindow').classList.remove('turning');
+}
+function trackScopeDial(direction,progress){
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){clearScopeDial();return;}
+  if(!scopeDial||scopeDial.phase!=='drag'){
+    clearScopeDial();
+    const next=completionDestination('up');
+    const titles=[allUnreadTarget()?'All Unread':'',$('scopeTitle').textContent,next?.title||''];
+    const faces=titles.map((title,i)=>{
+      const node=$(['scopeDialAbove','scopeDialCurrent','scopeDialBelow'][i]);
+      node.textContent=title;
+      return {node,index:i-1};
+    });
+    scopeDial={faces,phase:'drag',direction,position:0,scheduled:false,animations:[]};
+    paintScopeDial(scopeDial);
+    $('scopeDialWindow').classList.add('turning');
+  }
+  const dial=scopeDial;
+  dial.position=(direction==='down'?-1:1)*progress/2;
+  if(dial.scheduled)return;
+  dial.scheduled=true;
+  requestAnimationFrame(()=>{
+    dial.scheduled=false;
+    if(scopeDial===dial&&dial.phase==='drag')paintScopeDial(dial);
+  });
+}
+function settleScopeDial(dial,end,timing){
+  if(!dial||scopeDial!==dial)return;
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches||!dial.faces[0].node.animate){
+    clearScopeDial(dial);
+    return;
+  }
+  // Both the incoming stack and title use the same release timing and easing.
+  const start=dial.position;
+  for(const {node,index} of dial.faces){
+    const frames=Array.from({length:13},(_,i)=>scopeTitlePose(index,start+(end-start)*i/12));
+    dial.animations.push(node.animate(frames,{...timing,fill:'both'}));
+  }
+  Promise.allSettled(dial.animations.map(animation=>animation.finished)).then(()=>{
+    if(scopeDial!==dial)return;
+    clearScopeDial(dial);
+    updateCount();
+  });
+}
+function finishScopeEntry(showStack=true){
   const entry=pendingScopeEnter;if(!entry||entry.scope!==selected)return;pendingScopeEnter=null;
+  if(scopeDial===entry.dial&&entry.dial){
+    entry.dial.phase='entering';
+    const index=entry.dial.direction==='down'?-1:1;
+    settleScopeDial(entry.dial,index,scopeEntryTiming);
+  }
+  updateCount();
+  if(!showStack)return;
   const animation=riseStack(stage,{fromY:entry.offset,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});scopeEntryAnimation=animation;
   animation.finished.finally(()=>{if(scopeEntryAnimation===animation){animation.cancel();scopeEntryAnimation=null;window.dispatchEvent(new Event('fieldnotes:idle'));}});
 }
 function isRefreshing(){return !scopeRead()&&!appUpdating&&!demo&&!unreadWrites.failed&&(syncing||scanningMore||syncAgain||(!scopeChecked&&!issue));}
-function updateCount(){const count=scopeUnread();$('count').textContent=String(count);$('count').setAttribute('aria-label',`${count} unread articles in stack`);}
+function updateCount(){
+  if(pendingScopeEnter?.holdCount||completionPull>0||scopeDial?.phase==='returning')return;
+  const count=scopeUnread();$('count').textContent=String(count);$('count').setAttribute('aria-label',`${count} unread articles in stack`);}
 function updateRefresh(){
   updateAppNotice();updateCompletion();
   const refreshing=isRefreshing(),empty=!card.dataset.storyHash;
@@ -476,7 +542,7 @@ function render(restored=null){
   stories=stories.filter(s=>eligibleStory(s,feeds));
   if(resumeBannerHash!==stories[0]?.story_hash)dismissResumeBanner();
   pendingBody=null;content.replaceChildren();card.dataset.storyHash=stories[0]?.story_hash||'';dx=0;dy=0;pullDistance=0;dragAxis='horizontal';paint();updateRefresh();
-  if(scopeRead()){applyDeck();return;}
+  if(scopeRead()){applyDeck();finishScopeEntry(false);return;}
   $('read').disabled=$('share').disabled=busy||!stories.length;picker.disabled=busy;$('account').disabled=busy;
   if(!stories.length){
     const unread=selected==='all'?menu.total:([...menu.folders,...menu.feeds].find(item=>item.value===selected)?.count||0);
@@ -484,7 +550,9 @@ function render(restored=null){
     const h=document.createElement('h1');h.textContent=state.title;content.append(h);
     const message=document.createElement('p');message.className='refresh-copy';message.setAttribute('role','status');message.textContent=state.detail;content.append(message);
     if(!['refreshing','updating'].includes(state.kind)){const button=document.createElement('button');button.textContent=demo?'Read samples again':'Refresh feed';button.onclick=()=>{if(demo){consumed.clear();loadSamples();}else sync();};content.append(button);}
-    applyDeck();finishScopeEntry();return;
+    applyDeck();
+    if(!['refreshing','updating'].includes(state.kind))finishScopeEntry(false);
+    return;
   }
   if(restored?.story===stories[0]&&restored.nodes.length){
     content.append(...restored.nodes);watchPreparedBody(restored.story);applyDeck();requestAnimationFrame(()=>scrollReaderTo(restored.scrollY));prepare(stories[1]);return;
@@ -765,7 +833,9 @@ function resetTransientInteractions({leaving=false}={}){
   cardSwipe.reset({notify:false});edgeSwipe.reset({notify:false});completionSwipe.reset({notify:false});selectionDismissal.reset();
   if(frame){cancelAnimationFrame(frame);frame=0;}
   if(leaving&&document.visibilityState!=='hidden')returnTidy?.cancel({notify:false});
-  scopeEntryAnimation?.cancel();scopeEntryAnimation=null;pendingScopeEnter=null;
+  scopeEntryAnimation?.cancel();scopeEntryAnimation=null;
+  if(pendingScopeEnter?.holdCount&&pendingScopeEnter.scope===selected)pendingScopeEnter.dial=null;
+  else pendingScopeEnter=null;
   resetCompletion(false);dismissEdgeOpen();dragging=gestureActive=false;dx=dy=pullDistance=0;dragAxis='horizontal';
   card.classList.remove('dragging','held');card.style.transition='none';paint();
 }
@@ -839,7 +909,13 @@ const edgeSwipe=bindEdgeOpen(document,{
   onMove:distance=>{if(edgeAwaitingTap)return;const progress=Math.min(distance/threshold,1),hint=$('edgeOpenHint');hint.style.opacity=String(progress);hint.style.transform=`translateY(-50%) translateX(${(1-progress)*8}px) scale(${.55+progress*.45})`;hint.classList.toggle('ready',progress===1);},
   onCancel:cancelEdgeOpen,onOpen:openCurrentArticle
 });
-function resetCompletion(notify=true){
+function resetCompletion(notify=true,keepDial=false){
+  if(!keepDial){
+    if(notify&&scopeDial?.phase==='drag'){
+      scopeDial.phase='returning';
+      settleScopeDial(scopeDial,0,{duration:180,easing:'ease-out'});
+    }else clearScopeDial();
+  }
   completionPull=0;completionTarget=null;gestureActive=false;
   if(scopePreviewHideTimer!==null)clearTimeout(scopePreviewHideTimer);scopePreviewHideTimer=null;
   if(notify&&!$('scopePreview').hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -856,6 +932,7 @@ function resetCompletion(notify=true){
     $(id).classList.remove('ready');
   }
   completionDirection='up';
+  updateCount();
   if(notify)window.dispatchEvent(new Event('fieldnotes:idle'));
 }
 function moveFromCleared(direction,expected=null){
@@ -868,9 +945,15 @@ function moveFromCleared(direction,expected=null){
     (direction==='down'?-window.innerHeight:window.innerHeight);
   pendingScopeEnter={
     scope:target.value,stories:ready?scopePreview.stories:[],hash:ready?scopePreview.stories[0]?.story_hash:null,
-    nodes:ready?Array.from($('scopePreviewContent').childNodes||$('scopePreviewContent').children):[],offset
+    nodes:ready?Array.from($('scopePreviewContent').childNodes||$('scopePreviewContent').children):[],offset,
+    holdCount:Boolean(expected),dial:expected?scopeDial:null
   };
-  resetCompletion(false);picker.value=target.value;picker.onchange();window.dispatchEvent(new Event('fieldnotes:idle'));
+  if(pendingScopeEnter.dial){
+    pendingScopeEnter.dial.phase='committed';
+    pendingScopeEnter.dial.position=direction==='down'?-.5:.5;
+    paintScopeDial(pendingScopeEnter.dial);
+  }
+  resetCompletion(false,Boolean(pendingScopeEnter.dial));picker.value=target.value;picker.onchange();window.dispatchEvent(new Event('fieldnotes:idle'));
 }
 function paintCompletionPull(direction,distance){
   const target=completionDestination(direction);
@@ -883,6 +966,7 @@ function paintCompletionPull(direction,distance){
   }
   completionPull=distance;paintScopePreview();
   const progress=Math.min(distance/threshold,1);
+  trackScopeDial(direction,progress);
   $('feedReadContent').style.transform=`translate3d(0,${direction==='down'?distance:-distance}px,0)`;
   const button=$(direction==='down'?'allUnreadButton':'nextFeedButton');
   button.style.transform=`translateX(-50%) scale(${.72+.28*progress})`;
@@ -911,7 +995,7 @@ const completionSwipe=bindSwipe($('feedRead'),{
 $('nextFeedButton').onclick=()=>moveFromCleared('up');
 $('allUnreadButton').onclick=()=>moveFromCleared('down');
 $('read').onclick=()=>act('read');$('share').onclick=()=>act('share');
-picker.onchange=()=>{resume=null;resumedLaunchHash=null;scopeEntryAnimation?.cancel();scopeEntryAnimation=null;if(pendingScopeEnter?.scope!==picker.value)pendingScopeEnter=null;scopePreviewToken++;scopePreview=null;completedScope=null;undoToast.clear(false);scanningMore=false;scopeChecked=false;issue='';selected=picker.value;const scope=[...menu.folders,...menu.feeds].find(f=>f.value===selected);scopeFeeds=scope?.feeds||[];version++;stories=[];prepared.clear();scrollReaderTo(0);if(demo)loadSamples();else{options();if(pendingScopeEnter?.stories.length)stories=pendingScopeEnter.stories;else if(offline.enabled){const ids=selected==='all'?Object.keys(feeds):scopeFeeds;stories=offline.list().filter(story=>ids.includes(String(story.story_feed_id))&&!consumed.has(story.story_hash));}render();sync();}};
+picker.onchange=()=>{resume=null;resumedLaunchHash=null;scopeEntryAnimation?.cancel();scopeEntryAnimation=null;if(pendingScopeEnter?.scope!==picker.value){pendingScopeEnter=null;clearScopeDial();}scopePreviewToken++;scopePreview=null;completedScope=null;undoToast.clear(false);scanningMore=false;scopeChecked=false;issue='';selected=picker.value;const scope=[...menu.folders,...menu.feeds].find(f=>f.value===selected);scopeFeeds=scope?.feeds||[];version++;stories=[];prepared.clear();scrollReaderTo(0);if(demo)loadSamples();else{options();if(pendingScopeEnter?.stories.length)stories=pendingScopeEnter.stories;else if(offline.enabled){const ids=selected==='all'?Object.keys(feeds):scopeFeeds;stories=offline.list().filter(story=>ids.includes(String(story.story_feed_id))&&!consumed.has(story.story_hash));}render();sync();}};
 $('account').onclick=async()=>{
   undoToast.clear(false);
   if(auth.hasSession()){
@@ -927,6 +1011,7 @@ $('returnForm').onsubmit=async event=>{
   try{await auth.finish(value);demo=false;scopeChecked=false;issue='';version++;consumed.clear();deferred.clear();stories=[];selected='all';render();await sync();$('login').close();}catch(error){$('loginError').textContent=error.message;}finally{button.disabled=false;}
 };
 function startDemo(){
+  clearScopeDial();
   undoToast?.clear(false);unreadWrites.clear();offline.clear().then(()=>syncOfflineImages()).catch(()=>{});initialReconcile=true;offlineContinuation=null;
   scopePreviewToken++;scopePreview=null;$('scopePreviewContent').replaceChildren();$('scopePreview').hidden=true;pendingScopeEnter=null;scopeEntryAnimation?.cancel();scopeEntryAnimation=null;
   version++;completedScope=null;demo=true;scopeChecked=true;scanningMore=false;issue='';lastSync=0;selected='all';scopeFeeds=[];consumed.clear();deferred.clear();prepared.clear();
