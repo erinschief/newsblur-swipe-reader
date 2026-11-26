@@ -1,3 +1,4 @@
+import {bindImageViewer} from './image-viewer.js';
 import {createOfflineLibrary,collectOfflineWindow} from './offline.js';
 import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
@@ -11,6 +12,11 @@ import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPositio
 import {initSettings} from './preferences.js';
 import {createUndoToast,restoreUndoQueue,createUnreadWrites} from './undo.js';
 const $=id=>document.getElementById(id),card=$('card'),content=$('cardContent'),paper=$('cardPaper'),stage=$('stage'),picker=$('picker'),status=$('status'),nextCard=$('nextCard'),nextContent=$('nextContent'),nextPaper=$('nextPaper');
+const imageViewer=bindImageViewer({
+  dialog:$('imageViewer'),image:$('viewerImage'),closeButton:$('closeImageViewer'),page:window,
+  reducedMotion:()=>matchMedia('(prefers-reduced-motion: reduce)').matches
+});
+$('imageViewer').addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
 const deviceStorage={getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value),removeItem:key=>localStorage.removeItem(key)};
 const auth=createAuth({storage:deviceStorage,baseUrl:new URL('./',location.href).href});
 configureAuth(auth);
@@ -149,6 +155,7 @@ function copyArticleNode(node,parent,base,source){
             }
           }else{
             el.src=url.href;el.loading='lazy';el.alt=node.getAttribute('alt')||'';
+            if(source)makeArticleImage(el,Boolean(node.closest?.('a')));
           }
         }
       }catch{/* Leave malformed URLs inactive. */}
@@ -451,7 +458,7 @@ function fillStory(target,s){
   details.append(reading);
   m.append(details);
   target.append(m);
-  if(/^https?:/.test(s.image_urls?.[0])){const img=document.createElement('img');img.className='thumbnail';img.src=s.image_urls[0];img.alt='';target.append(img);}
+  if(/^https?:/.test(s.image_urls?.[0])){const img=document.createElement('img');img.className='thumbnail';img.src=s.image_urls[0];img.alt='';makeArticleImage(img);target.append(img);}
   const body=document.createElement('div');body.className='body';body.append(clean(s.body??s.story_content,s.story_permalink||location.href));renderedBodies.set(body,s.body??s.story_content);target.append(body);readingBadges.set(body,reading);updateReadingTime(body);return body;
 }
 function renderNext(){
@@ -774,8 +781,8 @@ function resetDrag(){
   if(!busy){flushPreparedBody();window.dispatchEvent(new Event('fieldnotes:idle'));}
 }
 const cardSwipe=bindSwipe(card,{
-  allowLinkStart:true,onTap:link=>navigateReaderLink(link),
-  canStart:({x})=>!edgeAwaitingTap&&!isRightEdge(x,window.innerWidth)&&!busy&&!scopeEntryAnimation&&stories.length>0,
+  allowLinkStart:true,allowImageTap:true,onTap:activateArticleTarget,
+  canStart:({x})=>!imageViewer.active&&!edgeAwaitingTap&&!isRightEdge(x,window.innerWidth)&&!busy&&!scopeEntryAnimation&&stories.length>0,
   canPullDown:()=>atArticleTop(card.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis!=='horizontal'?dy:0),
   canPullUp:()=>atArticleEnd($('articleEnd')?.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis==='up'?dy:0),
   onStart:({y})=>{
@@ -820,6 +827,20 @@ function followReaderUrl(url){
   saveReaderNavigation();resetTransientInteractions({leaving:true});navigationInProgress=true;
   try{location.assign(url);}catch{navigationInProgress=false;status.textContent='Unable to open this link. Try touching and holding its title.';}
   return true;
+}
+function makeArticleImage(image,linked=false){
+  image.setAttribute('data-viewer-image','');
+  if(!linked){
+    image.tabIndex=0;
+    image.setAttribute('role','button');
+    image.setAttribute('aria-label',image.alt?'View image: '+image.alt:'View image');
+  }
+}
+function openArticleImage(image){
+  return Boolean(image&&content.contains(image)&&!busy&&imageViewer.open(image));
+}
+function activateArticleTarget(target){
+  return openArticleImage(target)||navigateReaderLink(target);
 }
 function isReaderLink(link){
   return link?.target==='_self'&&(content.contains(link)||$('footnotePopup').contains(link)||link===$('edgeOpenHint'));
@@ -901,19 +922,23 @@ window.addEventListener('pageshow',event=>{resetTransientInteractions();if(event
 document.addEventListener('visibilitychange',()=>{const leaving=document.visibilityState==='hidden';if(leaving){dismissResumeBanner();rememberReadingPosition();}resetTransientInteractions({leaving});if(!leaving){finishNavigationReturn();restoreLiveReadingPosition();playColdTidy();}});
 document.addEventListener('click',event=>{
   if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+  if(openArticleImage(event.target?.closest?.('img[data-viewer-image]'))){event.preventDefault();return;}
   const link=event.target?.closest?.('a');
   if(isReaderLink(link)){event.preventDefault();navigateReaderLink(link);}
 });
 for(const type of ['touchstart','pointerdown'])document.addEventListener(type,event=>{
   const hint=$('edgeOpenHint');if(edgeOpenTimer===null&&edgeAwaitingTap&&event.target!==hint&&!hint.contains?.(event.target))dismissEdgeOpen();
 },{capture:true,passive:true});
-document.addEventListener('keydown',event=>{if(event.key==='Escape'){dismissEdgeOpen();edgeSwipe.reset({notify:false});cancelEdgeOpen();}});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){dismissEdgeOpen();edgeSwipe.reset({notify:false});cancelEdgeOpen();}
+  if((event.key==='Enter'||event.key===' ')&&openArticleImage(event.target?.closest?.('img[data-viewer-image]')))event.preventDefault();
+});
 const edgeSwipe=bindEdgeOpen(document,{
-  onTap:link=>navigateReaderLink(link),
+  allowImageTap:true,onTap:activateArticleTarget,
   viewportWidth:()=>window.innerWidth,
   canStart:({y,target})=>{
     const hint=$('edgeOpenHint');if(edgeAwaitingTap&&(target===hint||hint.contains?.(target)))return false;
-    if(busy||gestureActive||scopeEntryAnimation||!stories.length||stage.hidden||$('settings').open||$('login').open||$('aboutPopover').hidden===false)return false;
+    if(imageViewer.active||busy||gestureActive||scopeEntryAnimation||!stories.length||stage.hidden||$('settings').open||$('login').open||$('aboutPopover').hidden===false)return false;
     const rect=card.getBoundingClientRect();return card.dataset.storyHash===stories[0].story_hash&&y>=Math.max(0,rect.top)&&y<window.innerHeight;
   },
   onStart:({y})=>{dismissEdgeOpen();gestureActive=true;const hint=$('edgeOpenHint');hint.style.top=(Math.max(80,Math.min(window.innerHeight-100,y-31))+31)+'px';hint.hidden=false;hint.style.opacity='0';hint.style.transform='translateY(-50%) translateX(8px) scale(.55)';highlightAction(null);},
@@ -1036,7 +1061,7 @@ window.addEventListener('fieldnotes:update-state',()=>{
     sync();
   });
 });
-window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=navigationInProgress||!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||undoToast?.active||unreadWrites.active||offline.writing||offline.saving||scopeEntryAnimation||$('login').open||$('settings').open;});
+window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=imageViewer.active||navigationInProgress||!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||undoToast?.active||unreadWrites.active||offline.writing||offline.saving||scopeEntryAnimation||$('login').open||$('settings').open;});
 window.addEventListener('fieldnotes:save-update',()=>saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:stories[0]?.story_hash||'',scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:auth.hasSession(),deckTurn,consumedDemo:demo?[...consumed]:[]}));
 for(const id of ['login','settings'])$(id).addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
 if(auth.hasSession()){
@@ -1080,7 +1105,7 @@ if(auth.hasSession()){
 // iOS suspends PWAs. Refresh when active again; no promise of OS background jobs.
 let returnTurn=0;
 returnTidy=bindReturnTidy({page:window,document,
-  canPlay:()=>!scopeEntryAnimation&&stories.length>1&&card.dataset.storyHash===stories[0]?.story_hash&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&$('aboutPopover').hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&(window.visualViewport?.scale||1)===1,
+  canPlay:()=>!imageViewer.active&&!scopeEntryAnimation&&stories.length>1&&card.dataset.storyHash===stories[0]?.story_hash&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&$('aboutPopover').hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&(window.visualViewport?.scale||1)===1,
   everyReturn:()=>settings.tidyEveryReturn(),
   createEffect:({awayMs})=>scatterDeck(document.body,{stage,feeds,stories:stories.filter(story=>story.story_hash!==card.dataset.storyHash).slice(0,8),width:window.visualViewport?.width||window.innerWidth,height:window.visualViewport?.height||window.innerHeight,turn:++returnTurn,awayMs,target:()=>card.getBoundingClientRect()}),
   onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle'))

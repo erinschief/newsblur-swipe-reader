@@ -8,6 +8,7 @@ import * as visibility from '../public/visibility.js';
 import * as deck from '../public/deck.js';
 import * as motion from '../public/motion.js';
 import * as gestures from '../public/gestures.js';
+import * as imageViewer from '../public/image-viewer.js';
 import * as resume from '../public/resume.js';
 import * as undo from '../public/undo.js';
 import * as offlineModule from '../public/offline.js';
@@ -41,7 +42,7 @@ async function reader({demo=false,share,updating=false,offlineBackend,online=tru
   if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
   const storage=providedStorage||{getItem:()=>null,setItem:()=>{},removeItem:()=>{}},sessionValues=new Map();
   const session={getItem:key=>sessionValues.get(key)||null,setItem:(key,value)=>sessionValues.set(key,value),removeItem:key=>sessionValues.delete(key)};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,...offlineModule,bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...resume,...undo,...offlineModule,bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
   const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
   vm.runInContext('"use strict";\n'+source,context);
   return {get,requests,timers,documentHandlers,setArrowDirection(value){arrowDirection=value;applyDirections();},get tidyOptions(){return tidyOptions;},update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent||(!get('feedRead').hidden?get('feedReadTitle').textContent:undefined)};
@@ -737,4 +738,27 @@ test('pulling down keeps the ready All Unread cards hidden until release',async(
   assert.equal(r.get('stage').hidden,false);
   assert.match(animations.find(item=>item.id==='stage').frames[0].transform,/-800px/);
   animations.forEach(item=>item.finish());
+});
+
+test('a short touch on a linked article image opens the viewer and leaves the article and unread state in place',async()=>{
+  const r=await reader({demo:true});await flush();
+  r.run("stories[0].image_urls=['https://publisher.example/photo.jpg'];render();window.scrollY=640;window.opened=[]");
+  const image=r.get('cardContent').children.find(node=>node.className==='thumbnail');
+  const link={target:'_self',href:'https://publisher.example/'};
+  image.closest=selector=>selector==='img[data-viewer-image]'?image:selector==='a'?link:null;
+  image.getAttribute=name=>name==='src'?image.src:image.attributes[name]??null;
+  r.get('viewerImage').removeAttribute=name=>{delete r.get('viewerImage')[name];};
+  const dialog=r.get('imageViewer');
+  dialog.showModal=()=>{dialog.open=true;};
+  const point={identifier:1,clientX:200,clientY:300};
+  const card=r.get('card');
+  card.handlers.touchstart({target:image,touches:[point],changedTouches:[point]});
+  let prevented=false;
+  card.handlers.touchend({changedTouches:[point],preventDefault:()=>{prevented=true;}});
+  assert.equal(prevented,true);
+  assert.equal(dialog.open,true);
+  assert.equal(r.get('viewerImage').src,image.src);
+  assert.equal(r.run('window.opened.length'),0);
+  assert.equal(r.run('window.scrollY'),640);
+  assert.equal(r.run('consumed.size'),0);
 });
