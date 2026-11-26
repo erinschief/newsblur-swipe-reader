@@ -926,8 +926,6 @@ function resetCompletion(notify=true,keepDial=false){
     deck.style.transform=`translate3d(0,${window.innerHeight}px,0)`;
     scopePreviewHideTimer=setTimeout(()=>{$('scopePreview').hidden=true;scopePreviewHideTimer=null;},180);
   }else $('scopePreview').hidden=true;
-  $('feedReadContent').style.transition='transform 180ms ease-out';
-  $('feedReadContent').style.transform='';
   for(const id of ['nextFeedButton','allUnreadButton']){
     $(id).style.transform='translateX(-50%) scale(.72)';
     $(id).classList.remove('ready');
@@ -968,7 +966,6 @@ function paintCompletionPull(direction,distance){
   completionPull=distance;paintScopePreview();
   const progress=Math.min(distance/threshold,1);
   trackScopeDial(direction,progress);
-  if(direction==='up')$('feedReadContent').style.transform=`translate3d(0,${-distance}px,0)`;
   const button=$(direction==='down'?'allUnreadButton':'nextFeedButton');
   button.style.transform=`translateX(-50%) scale(${.72+.28*progress})`;
   button.classList.toggle('ready',progress===1);
@@ -981,7 +978,6 @@ const completionSwipe=bindSwipe($('feedRead'),{
     gestureActive=true;
     if(scopePreviewHideTimer!==null)clearTimeout(scopePreviewHideTimer);scopePreviewHideTimer=null;
     $('scopePreviewDeck').style.transition='none';
-    $('feedReadContent').style.transition='none';
   },
   onMove:()=>{},
   onPull:distance=>paintCompletionPull('up',distance),
