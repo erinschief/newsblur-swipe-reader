@@ -249,10 +249,10 @@ function updateCompletion(){
   stage.hidden=complete;$('feedRead').hidden=!complete;document.querySelector('footer').hidden=complete;status.hidden=complete;
   $('feedReadTitle').textContent='Stack cleared';
   const allTarget=complete?allUnreadTarget():null;
-  $('feedReadNote').textContent=target?'Swipe up for the next feed.':allTarget?'This stack is finished.':'No unread feeds remain.';
-  $('allUnreadNote').textContent=allTarget?'Swipe down for All Unread.':'';
+  $('feedReadNote').textContent=target||allTarget?'':'No unread feeds remain.';
+  $('allUnreadNote').textContent=allTarget?'↑ (All Unread)':'';
   $('allUnreadButton').hidden=!allTarget;
-  $('nextFeedName').textContent=target?'Next: '+target.title:'';$('nextFeedButton').hidden=!target;
+  $('nextFeedName').textContent=target?`↓ (${target.title})`:'';$('nextFeedButton').hidden=!target;
   const warmTarget=target||(!appUpdating&&stories.length===1&&scopeUnread()===1?nextUnreadScope(rawFolders,feeds,selected):null);
   if(!gestureActive&&(warmTarget||allTarget))warmNextScope(warmTarget||allTarget);
   if(!complete||!(target||allTarget)){$('scopePreview').hidden=true;}else paintScopePreview();
