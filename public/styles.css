@@ -216,7 +216,6 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
 }
 
 .next-feed-button.all-unread-button { top: 12px; bottom: auto; }
-.scope-preview-deck.preview-from-top { max-height: 48vh; overflow: hidden; }
 #allUnreadNote:empty, #nextFeedName:empty, #feedReadNote:empty { display: none; }
 
 #readerActions[data-arrow-direction=spatial] > button { flex-direction: row-reverse; }

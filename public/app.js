@@ -19,6 +19,7 @@ let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=fal
 let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null,edgeAwaitingTap=false,navigationSaved=false,navigationInProgress=false,edgeOpenTimer=null;
 let appUpdating=Boolean(window.fieldnotesUpdate?.active);const articleRequests=new Set(),warmedImages=new Set();
 let offlineDownloading=false,offlineDownloadAgain=false,offlineContinuation=null,initialReconcile=true,imageTimer=null;
+const scopeDialDragLimit=.8;
 let scopeDial=null;
 let completedScope=null,completionPull=0,completionTarget=null,completionDirection='up',scopePreview=null,scopePreviewToken=0,scopePreviewTop=0,pendingScopeEnter=null,scopeEntryAnimation=null,scopePreviewHideTimer=null;
 let deckPose=deckLayout(0),previewStory=null,pendingBody=null;
@@ -293,12 +294,12 @@ function sizeScopePreview(){
   preview.hidden=hidden;preview.style.visibility=visibility;
 }
 function paintScopePreview(){
+  const preview=$('scopePreview');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  $('scopePreviewDeck').classList.toggle('preview-from-top',completionDirection==='down');
-  $('scopePreview').hidden=!scopeRead()||!scopePreview?.ready||!scopePreview.stories.length||completionPull<=0||reduced;
-  scopePreviewTop=completionDirection==='down'
-    ?Math.min(scopePreview?.top??0,-$('scopePreviewDeck').offsetHeight+completionPull)
-    :Math.max(scopePreview?.top??0,(scopePreview?.bottom??window.innerHeight)-completionPull);
+  preview.hidden=completionDirection==='down'||!scopeRead()||!scopePreview?.ready||
+    !scopePreview.stories.length||completionPull<=0||reduced;
+  if(preview.hidden)return;
+  scopePreviewTop=Math.max(scopePreview.top??0,(scopePreview.bottom??window.innerHeight)-completionPull);
   $('scopePreviewDeck').style.transform=`translate3d(0,${scopePreviewTop}px,0)`;
 }
 function locateScopePreview(){
@@ -339,7 +340,7 @@ function trackScopeDial(direction,progress){
     $('scopeDialWindow').classList.add('turning');
   }
   const dial=scopeDial;
-  dial.position=(direction==='down'?-1:1)*progress/2;
+  dial.position=(direction==='down'?-1:1)*progress*scopeDialDragLimit;
   if(dial.scheduled)return;
   dial.scheduled=true;
   requestAnimationFrame(()=>{
@@ -356,7 +357,8 @@ function settleScopeDial(dial,end,timing){
   // Both the incoming stack and title use the same release timing and easing.
   const start=dial.position;
   for(const {node,index} of dial.faces){
-    const frames=Array.from({length:13},(_,i)=>scopeTitlePose(index,start+(end-start)*i/12));
+    const frames=Array.from({length:12},(_,i)=>scopeTitlePose(index,start+(end-start)*i/12));
+    frames.push(scopeTitlePose(index,end));
     dial.animations.push(node.animate(frames,{...timing,fill:'both'}));
   }
   Promise.allSettled(dial.animations.map(animation=>animation.finished)).then(()=>{
@@ -920,9 +922,8 @@ function resetCompletion(notify=true,keepDial=false){
   if(scopePreviewHideTimer!==null)clearTimeout(scopePreviewHideTimer);scopePreviewHideTimer=null;
   if(notify&&!$('scopePreview').hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
     const deck=$('scopePreviewDeck');
-    const outside=completionDirection==='down'?-deck.offsetHeight:window.innerHeight;
     deck.style.transition='transform 180ms ease-out';
-    deck.style.transform=`translate3d(0,${outside}px,0)`;
+    deck.style.transform=`translate3d(0,${window.innerHeight}px,0)`;
     scopePreviewHideTimer=setTimeout(()=>{$('scopePreview').hidden=true;scopePreviewHideTimer=null;},180);
   }else $('scopePreview').hidden=true;
   $('feedReadContent').style.transition='transform 180ms ease-out';
@@ -941,7 +942,7 @@ function moveFromCleared(direction,expected=null){
   const ready=scopePreview?.target.value===target.value&&scopePreview.ready;
   completionDirection=direction;
   locateScopePreview();paintScopePreview();
-  const offset=completionPull>0&&ready?scopePreviewTop-(scopePreview?.top||0):
+  const offset=direction==='up'&&completionPull>0&&ready&&!$('scopePreview').hidden?scopePreviewTop-(scopePreview?.top||0):
     (direction==='down'?-window.innerHeight:window.innerHeight);
   pendingScopeEnter={
     scope:target.value,stories:ready?scopePreview.stories:[],hash:ready?scopePreview.stories[0]?.story_hash:null,
@@ -950,7 +951,7 @@ function moveFromCleared(direction,expected=null){
   };
   if(pendingScopeEnter.dial){
     pendingScopeEnter.dial.phase='committed';
-    pendingScopeEnter.dial.position=direction==='down'?-.5:.5;
+    pendingScopeEnter.dial.position=(direction==='down'?-1:1)*scopeDialDragLimit;
     paintScopeDial(pendingScopeEnter.dial);
   }
   resetCompletion(false,Boolean(pendingScopeEnter.dial));picker.value=target.value;picker.onchange();window.dispatchEvent(new Event('fieldnotes:idle'));
@@ -967,7 +968,7 @@ function paintCompletionPull(direction,distance){
   completionPull=distance;paintScopePreview();
   const progress=Math.min(distance/threshold,1);
   trackScopeDial(direction,progress);
-  $('feedReadContent').style.transform=`translate3d(0,${direction==='down'?distance:-distance}px,0)`;
+  if(direction==='up')$('feedReadContent').style.transform=`translate3d(0,${-distance}px,0)`;
   const button=$(direction==='down'?'allUnreadButton':'nextFeedButton');
   button.style.transform=`translateX(-50%) scale(${.72+.28*progress})`;
   button.classList.toggle('ready',progress===1);

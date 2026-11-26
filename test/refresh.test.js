@@ -675,14 +675,14 @@ test('cleared-stack title turns with bubble progress and rolls back on a short r
   r.run("matchMedia=()=>({matches:false})");
   const animations=recordScopeAnimations(r),drag=clearedStackDrag(r);
   drag.start();drag.move(-54);
-  assert.equal(r.run('scopeDial.position'),.25);
+  assert.equal(r.run('scopeDial.position'),.4);
   assert.equal(r.get('scopeDialAbove').textContent,'All Unread');
   assert.equal(r.get('scopeDialCurrent').textContent,'Design');
   assert.equal(r.get('scopeDialBelow').textContent,'Life');
   drag.move(-150);
-  assert.equal(r.run('scopeDial.position'),.5);
+  assert.equal(r.run('scopeDial.position'),.8);
   await flush();
-  assert.equal(r.run('scopeDial.position'),.5);
+  assert.equal(r.run('scopeDial.position'),.8);
   assert.equal(r.get('count').textContent,'0');
   drag.move(-54);drag.release(-54);
   assert.equal(animations.length,3);
@@ -702,7 +702,7 @@ test('a committed dial holds the old count until the incoming stack renders',asy
   const animations=recordScopeAnimations(r),drag=clearedStackDrag(r);
   drag.start();drag.move(150);drag.release(150);
   assert.equal(r.run('selected'),'all');
-  assert.equal(r.run('scopeDial.position'),-.5);
+  assert.equal(r.run('scopeDial.position'),-.8);
   assert.equal(r.get('count').textContent,'0');
   assert.equal(animations.length,0);
   r.requests.findLast(request=>request.path==='feeds').resolve(metadata(4));await flush();
@@ -712,10 +712,29 @@ test('a committed dial holds the old count until the incoming stack renders',asy
   assert.equal(r.get('count').textContent,'4');
   const incoming=animations.find(item=>item.id==='scopeDialAbove');
   const stack=animations.find(item=>item.id==='stage');
-  assert.deepEqual({...incoming.frames[0]},motion.scopeTitlePose(-1,-.5));
+  assert.deepEqual({...incoming.frames[0]},motion.scopeTitlePose(-1,-.8));
   assert.deepEqual({...incoming.frames.at(-1)},motion.scopeTitlePose(-1,-1));
   assert.deepEqual({...incoming.timing},{...stack.timing});
   animations.forEach(item=>item.finish());await flush();
   assert.equal(r.get('scopeDialWindow').classList.contains('turning'),false);
   assert.equal(r.get('scopeTitle').textContent,'All Unread');
+});
+
+test('pulling down keeps the ready All Unread cards hidden until release',async()=>{
+  const r=await reader({demo:true});await flush();
+  r.run("selected='folder:'+JSON.stringify(['Design']);scopeFeeds=['2'];loadSamples()");
+  await r.run("act('read')");await flush();
+  r.run("matchMedia=()=>({matches:false})");
+  const animations=recordScopeAnimations(r),drag=clearedStackDrag(r);
+  drag.start();drag.move(145);await flush();
+  assert.equal(r.run("scopePreview.ready&&scopePreview.target.value==='all'"),true);
+  assert.equal(r.get('scopePreview').hidden,true);
+  assert.equal(r.get('stage').hidden,true);
+  assert.equal(r.get('allUnreadButton').classList.contains('ready'),true);
+  assert.equal(r.run('scopeDial.position'),-.8);
+  drag.release(145);
+  assert.equal(r.run('selected'),'all');
+  assert.equal(r.get('stage').hidden,false);
+  assert.match(animations.find(item=>item.id==='stage').frames[0].transform,/-800px/);
+  animations.forEach(item=>item.finish());
 });
