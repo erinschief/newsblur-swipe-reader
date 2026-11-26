@@ -1,9 +1,9 @@
 import {tokenizeTitle,composePhrase,readFeedRules,ruleKey,trainingChanges,trainingSentiments,storyTrainingValues} from './training-rules.js';
 
-export function bindTraining({document,request,canSave,onSaved}){
+export function bindTraining({document,request,canSave,onSaved,reducedMotion}){
   const $=id=>document.getElementById(id),dialog=$('training'),input=$('trainingPhrase');
   const sections={title:$('trainingTitleRules'),author:$('trainingAuthorRules'),tag:$('trainingTagRules')};
-  let panel=null,drag=null;
+  let panel=null,drag=null,departure=null;
 
   function say(message='',error=false){
     const status=$('trainingStatus');
@@ -192,13 +192,23 @@ export function bindTraining({document,request,canSave,onSaved}){
   }
   function close(){
     panel?.controller.abort();
-    panel=null;drag=null;
-    dialog.style.transform='';
-    dialog.style.transition='';
+    panel=null;
     if(dialog.open)dialog.close();
+    departure?.cancel();
+    departure=null;
+    resetDrag();
+    dialog.classList.remove('training-interacting');
   }
-  function requestClose(){
-    if(!panel||panel.saving)return;
+  function dismiss(offset=0){
+    if(departure)return;
+    if(!dialog.animate||reducedMotion())return close();
+    dialog.classList.add('training-interacting');
+    departure=dialog.animate([{transform:`translateY(${offset}px)`},{transform:'translateY(100%)'}],
+      {duration:190,easing:'ease-in',fill:'forwards'});
+    departure.onfinish=close;
+  }
+  function requestClose(offset=0){
+    if(!panel||panel.saving||departure)return;
     if(panel.discarding){
       panel.discarding=false;
       renderStatus();
@@ -209,7 +219,7 @@ export function bindTraining({document,request,canSave,onSaved}){
       panel.discarding=true;
       renderStatus();
       $('keepTraining').focus({preventScroll:true});
-    }else close();
+    }else dismiss(offset);
   }
   function open(story,feed,{demo=false}={}){
     if(dialog.open||!dialog.showModal)return false;
@@ -242,31 +252,74 @@ export function bindTraining({document,request,canSave,onSaved}){
   }
 
   input.oninput=()=>{if(panel){panel.selected.clear();refreshComposer();}};
-  $('closeTraining').onclick=requestClose;
+  $('closeTraining').onclick=()=>requestClose();
   $('trainingRetry').onclick=load;
   $('saveTraining').onclick=save;
-  $('discardTraining').onclick=close;
-  $('keepTraining').onclick=requestClose;
+  $('discardTraining').onclick=()=>dismiss();
+  $('keepTraining').onclick=()=>requestClose();
   dialog.addEventListener('cancel',event=>{event.preventDefault();requestClose();});
   dialog.addEventListener('close',()=>{if(!dialog.open&&panel)close();});
-  const handle=$('trainingHandle');
-  handle.addEventListener('pointerdown',event=>{
-    if(!panel||panel.saving||panel.discarding||!event.isPrimary||event.button!==0)return;
-    drag={id:event.pointerId,start:event.clientY};
-    try{handle.setPointerCapture(event.pointerId);}catch{/* The pointer may already have ended. */}
-    dialog.style.transition='none';
-  });
-  handle.addEventListener('pointermove',event=>{
-    if(drag?.id===event.pointerId)dialog.style.transform=`translateY(${Math.max(0,event.clientY-drag.start)}px)`;
-  });
-  function endDrag(event,cancelled){
-    if(drag?.id!==event.pointerId)return;
-    const dismiss=!cancelled&&event.clientY-drag.start>90;
-    drag=null;dialog.style.transition='';dialog.style.transform='';
-    if(dismiss)requestClose();
+  function resetDrag(){
+    drag=null;
+    dialog.style.transition='';
+    dialog.style.transform='';
   }
-  handle.addEventListener('pointerup',event=>endDrag(event,false));
-  handle.addEventListener('pointercancel',event=>endDrag(event,true));
-  handle.addEventListener('lostpointercapture',event=>endDrag(event,true));
+  function startDrag(target,point,id,kind){
+    if(!panel||panel.saving||panel.discarding||departure||drag||
+      target.closest('.training-surface, button, input, textarea, select, a, label, [contenteditable]'))return;
+    // The native backdrop also dispatches events to the dialog element.
+    if(target===dialog){
+      const box=dialog.getBoundingClientRect();
+      if(point.clientX<box.left||point.clientX>box.right||point.clientY<box.top||point.clientY>box.bottom)return;
+    }
+    drag={id,kind,x:point.clientX,y:point.clientY,active:false};
+  }
+  function moveDrag(point,id,kind,event){
+    if(drag?.kind!==kind||drag.id!==id)return;
+    const dx=Math.abs(point.clientX-drag.x),dy=point.clientY-drag.y;
+    if(!drag.active){
+      if(dy<=0||dy<=dx*1.25){
+        if(Math.max(dx,Math.abs(dy))>=8)resetDrag();
+        return;
+      }
+      if(kind==='touch'&&!event.cancelable){resetDrag();return;}
+      drag.active=true;
+      dialog.classList.add('training-interacting');
+      dialog.style.transition='none';
+      if(kind==='pointer')dialog.setPointerCapture(id);
+    }
+    event.preventDefault();
+    dialog.style.transform=`translateY(${Math.max(0,dy)}px)`;
+  }
+  function endDrag(point,id,kind){
+    if(drag?.kind!==kind||drag.id!==id)return;
+    const offset=drag.active&&point?point.clientY-drag.y:0;
+    resetDrag();
+    if(offset>=90)requestClose(offset);
+  }
+  dialog.addEventListener('touchstart',event=>{
+    if(event.touches.length!==1){if(drag?.kind==='touch')resetDrag();return;}
+    const point=event.changedTouches[0];
+    startDrag(event.target,point,point.identifier,'touch');
+  },{passive:true});
+  dialog.addEventListener('touchmove',event=>{
+    for(const point of event.changedTouches)moveDrag(point,point.identifier,'touch',event);
+  },{passive:false});
+  dialog.addEventListener('touchend',event=>{
+    for(const point of event.changedTouches)endDrag(point,point.identifier,'touch');
+  });
+  dialog.addEventListener('touchcancel',event=>{
+    for(const point of event.changedTouches)endDrag(null,point.identifier,'touch');
+  });
+  dialog.addEventListener('pointerdown',event=>{
+    if(event.pointerType!=='touch'&&event.isPrimary&&event.button===0)startDrag(event.target,event,event.pointerId,'pointer');
+  });
+  dialog.addEventListener('pointermove',event=>moveDrag(event,event.pointerId,'pointer',event));
+  dialog.addEventListener('pointerup',event=>endDrag(event,event.pointerId,'pointer'));
+  for(const type of ['pointercancel','lostpointercapture','pointerleave']){
+    dialog.addEventListener(type,event=>{
+      if(type!=='pointerleave'||!drag?.active)endDrag(null,event.pointerId,'pointer');
+    });
+  }
   return {open,close,get active(){return dialog.open;}};
 }

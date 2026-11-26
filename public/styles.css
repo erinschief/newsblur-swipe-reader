@@ -335,6 +335,7 @@ html:has(.image-viewer[open]) { overflow: hidden; }
 /* Training uses the same paper, typography, controls and safe area as the reader. */
 .training-icons { position: absolute; width: 0; height: 0; overflow: hidden; }
 .article-title [data-train-story] { cursor: pointer; }
+html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 .training-sheet {
   --training-like: light-dark(#386b4a, #90c8a2);
   --training-dislike: light-dark(#a04744, #f0a29a);
@@ -343,15 +344,18 @@ html:has(.image-viewer[open]) { overflow: hidden; }
   inset: auto 0 0;
   width: min(100%, var(--reader-max));
   max-width: none;
+  height: min(40rem, 82dvh);
   max-height: calc(100dvh - env(safe-area-inset-top) - 12px);
   margin: 0 auto;
   padding: 0;
   border-radius: var(--article-radius) var(--article-radius) 0 0;
   background: var(--card);
   overflow: hidden;
+  overscroll-behavior: contain;
   transition: transform 160ms ease-out;
 }
-.training-sheet[open] { display: flex; flex-direction: column; animation: training-enter 200ms ease-out; }
+.training-sheet[open] { display: flex; flex-direction: column; }
+.training-sheet[open]:not(.training-interacting) { animation: training-enter 300ms cubic-bezier(.2,.72,.3,1); }
 @keyframes training-enter { from { transform: translateY(100%); } }
 .training-handle { flex: none; display: grid; place-items: center; min-height: 22px; touch-action: none; }
 .training-handle::before {
@@ -362,6 +366,7 @@ html:has(.image-viewer[open]) { overflow: hidden; }
   background: var(--line);
 }
 .training-header,.training-precedence,.training-content,.training-bottom { padding-inline: var(--reader-inset); }
+.training-header,.training-precedence { flex: none; }
 .training-header { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
 .training-header h2 { margin: 0; }
 .training-header p { margin: 0 0 3px; color: var(--muted); }
@@ -380,7 +385,7 @@ html:has(.image-viewer[open]) { overflow: hidden; }
 .training-precedence [data-sentiment=like] { color: var(--training-like); }
 .training-precedence [data-sentiment=dislike] { color: var(--training-dislike); }
 .training-precedence [data-sentiment=hide] { color: var(--training-hide); }
-.training-content { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.training-content { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .training-content fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .training-content section { margin: 0 0 12px; }
 .training-content h3 { margin: 0 0 5px; color: var(--muted); font-size: .82rem; }
@@ -391,6 +396,7 @@ html:has(.image-viewer[open]) { overflow: hidden; }
   background: var(--paper);
 }
 .training-surface p { color: var(--muted); margin: 2px 2px 6px; }
+#trainingPhrase { border-radius: var(--article-radius); }
 .training-tokens { display: flex; flex-wrap: wrap; gap: 4px; }
 .training-tokens button {
   margin: 0;
@@ -451,4 +457,4 @@ html:has(.image-viewer[open]) { overflow: hidden; }
 .training-footer,.training-discard > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .training-footer span { color: var(--muted); font-size: .85rem; }
 #saveTraining { background: var(--action-fill); color: var(--action-ink); }
-@media (prefers-reduced-motion: reduce) { .training-sheet[open] { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .training-sheet[open]:not(.training-interacting) { animation: none; } }

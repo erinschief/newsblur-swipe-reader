@@ -817,3 +817,50 @@ test('title tap opens feed training, stages real story tags, and verifies saves 
   assert.equal(r.run('window.opened.length'),0);
   assert.equal(r.requests.some(request=>request.path==='read'),false);
 });
+
+test('training dismisses only from the sheet background and protects unfinished edits',async()=>{
+  const r=await reader({demo:true});
+  const dialog=r.get('training'),input=r.get('trainingPhrase');
+  const open=()=>r.run("training.open({story_feed_id:1,story_title:'Sample title'},null,{demo:true})");
+  function drag(target,points){
+    const events=points.map(([clientX,clientY])=>({identifier:1,clientX,clientY}));
+    const start=events[0];
+    const end=events.at(-1);
+    let prevented=false;
+    dialog.handlers.touchstart({target,touches:[start],changedTouches:[start]});
+    for(const point of events.slice(1)){
+      dialog.handlers.touchmove({cancelable:true,changedTouches:[point],preventDefault(){prevented=true;}});
+    }
+    assert.equal(dialog.open,true);
+    dialog.handlers.touchend({changedTouches:[end]});
+    return prevented;
+  }
+  r.run('window.scrollY=530');
+  open();
+  const background={closest:()=>null},swipeDown=[[210,300],[210,415]];
+  for(const blocked of ['.training-surface','button','input']){
+    const target={closest:selector=>selector.split(', ').includes(blocked)?{}:null};
+    assert.equal(drag(target,swipeDown),false);
+    assert.equal(dialog.open,true);
+  }
+  assert.equal(drag(background,[[210,390],[210,270]]),false);
+  assert.equal(drag(background,[[210,300],[270,307],[270,415]]),false);
+  assert.equal(drag(background,[[210,300],[210,350]]),true);
+  assert.equal(dialog.open,true);
+  assert.equal(dialog.style.transform,'');
+  input.value='unfinished phrase';input.oninput();
+  assert.equal(drag(background,swipeDown),true);
+  assert.equal(r.get('trainingDiscard').hidden,false);
+  assert.equal(dialog.open,true);
+  r.get('keepTraining').onclick();
+  assert.equal(r.get('trainingDiscard').hidden,true);
+  assert.equal(input.value,'unfinished phrase');
+  drag(background,swipeDown);
+  r.get('discardTraining').onclick();
+  assert.equal(dialog.open,false);
+  open();
+  assert.equal(input.value,'');
+  assert.equal(drag(background,swipeDown),true);
+  assert.equal(dialog.open,false);
+  assert.equal(r.run('window.scrollY'),530);
+});
