@@ -277,23 +277,23 @@ test('reading estimates refresh with extracted text on both the active and prelo
   r.run("clean=html=>document.createTextNode((html||'').replace(/<[^>]*>/g,' '))");
   r.requests[0].resolve(metadata(3));await flush();
   r.requests[1].resolve({stories:[story('A'),{...story('B'),story_content:'<p>Short excerpt.</p>'},{...story('C'),story_content:'<p>Another excerpt.</p>'}],has_more:false});await flush();
-  const badge=id=>r.get(id).children.find(node=>node.className==='meta').children.find(node=>node.className==='reading-time');
+  const badge=id=>r.get(id).children.find(node=>node.className==='meta').children.find(node=>node.className==='publication-row').children.find(node=>node.className==='reading-time');
   assert.equal(badge('cardContent').textContent,'1 min read');assert.equal(badge('nextContent').textContent,'1 min read');
   const action=r.run("act('read')");r.requests[3].resolve({code:1});await action;await flush();
   for(const request of r.requests.slice(2)){if(request.path.startsWith('text?'))request.resolve({original_text:'<p>'+('word '.repeat(request.path.includes('B')?900:675))+'</p>'});}
   await flush();assert.equal(badge('cardContent').textContent,'4 min read');assert.equal(badge('nextContent').textContent,'3 min read');assert.equal(r.title(),'Story B');
 });
 
-test('article details omit missing authors and place reading time directly after publication date',async()=>{
+test('article details omit missing authors and share a row between publication date and reading time',async()=>{
   const r=await reader({demo:true});await flush();
   for(const author of [undefined,'','   ','Unknown author']){
     r.run(`fillStory(document.getElementById('detailsFixture'),{story_title:'Fixture',story_feed_id:'1',story_timestamp:100,story_authors:${JSON.stringify(author)||'undefined'},story_content:'Body'})`);
     const meta=r.get('detailsFixture').children.find(node=>node.className==='meta');
-    assert.equal(meta.children[0].textContent,'The Everyday');assert.equal(meta.children[1].tagName,'time');assert.equal(meta.children[2].className,'reading-time');
+    assert.equal(meta.children[0].textContent,'The Everyday');assert.equal(meta.children[1].className,'publication-row');assert.equal(meta.children[1].children[0].tagName,'time');assert.equal(meta.children[1].children[1].className,'reading-time');
     assert.doesNotMatch(meta.textContent,/Unknown author|~| · /);r.get('detailsFixture').replaceChildren();
   }
   r.run("fillStory(document.getElementById('detailsFixture'),{story_title:'Fixture',story_feed_id:'1',story_authors:' Writer ',story_content:'Body'})");
-  const meta=r.get('detailsFixture').children.find(node=>node.className==='meta');assert.equal(meta.children[0].textContent,'Writer · The Everyday');assert.equal(meta.children[1].className,'reading-time','missing date leaves no blank row');
+  const meta=r.get('detailsFixture').children.find(node=>node.className==='meta');assert.equal(meta.children[0].textContent,'Writer · The Everyday');assert.deepEqual(meta.children[1].children.map(node=>node.className),['reading-time'],'missing date leaves only the estimate');
 });
 
 test('both footer glows stay ready during a held swipe and clear on retreat or cancellation',async()=>{

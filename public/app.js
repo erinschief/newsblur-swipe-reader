@@ -439,9 +439,18 @@ function fillStory(target,s){
     if(author)m.append(document.createTextNode(author+' · '));
     const link=document.createElement('a');link.className='feed-homepage';link.href=homepage;link.target='_self';link.rel='noopener noreferrer';link.textContent=title;m.append(link);
   }else m.append(document.createTextNode(m.dataset.byline));
+  const details=document.createElement('div');
+  details.className='publication-row';
   const published=publicationDate(s);
-  if(published){const time=document.createElement('time');time.dateTime=published.toISOString();time.textContent=publicationLabel(s);m.append(time);}
-  m.append(reading);target.append(m);
+  if(published){
+    const time=document.createElement('time');
+    time.dateTime=published.toISOString();
+    time.textContent=publicationLabel(s);
+    details.append(time);
+  }
+  details.append(reading);
+  m.append(details);
+  target.append(m);
   if(/^https?:/.test(s.image_urls?.[0])){const img=document.createElement('img');img.className='thumbnail';img.src=s.image_urls[0];img.alt='';target.append(img);}
   const body=document.createElement('div');body.className='body';body.append(clean(s.body??s.story_content,s.story_permalink||location.href));renderedBodies.set(body,s.body??s.story_content);target.append(body);readingBadges.set(body,reading);updateReadingTime(body);return body;
 }

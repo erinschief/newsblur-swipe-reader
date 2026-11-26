@@ -55,7 +55,20 @@ footer{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:st
 .gesture-safe-area{position:fixed;inset:auto 0 0;height:var(--gesture-safe-bottom);z-index:80;background:transparent;pointer-events:auto;touch-action:auto;user-select:none;-webkit-user-select:none}
 
 /* Article details follow the title, with date then reading time on their own lines. */
-.meta time,.meta .reading-time{display:block}.reading-time{color:var(--muted);font:inherit}
+.publication-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.publication-row time { min-width: 0; }
+.publication-row .reading-time {
+  flex: none;
+  margin-inline-start: auto;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--muted);
+  font: inherit;
+}
 
 /* lire's neutral paper and charcoal palettes, shared by every card and control. */
 :root[data-palette=lire]{--ink:#353535;--paper:#f6f4f4;--card:#fdfcfc;--muted:#706d6d;--line:#d7d3d3;--field:#ffffff;--glow:#e8e5e5;--picker-ink:#555252;--picker-arrow:#807c7c;--action-border:#777373;--action-fill:#444141;--action-ink:#ffffff;--action-shadow:#55515140;--action-soft:#77737336;--action-text-glow:#77737365;--action-icon-glow:#777373;--focus:#777373;--dialog-shade:#0007}
