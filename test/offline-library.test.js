@@ -18,10 +18,17 @@ test('a complete authoritative window removes stories read elsewhere and retains
  s.library.reconcile([story(1),story(3)],{feeds,folders:[]});await s.library.commit();assert.deepEqual(s.stored.stories.map(s=>s.story_hash),['1:1','1:3']);assert.equal(s.stored.stories[0].body,'Extracted body');
  s.library.reconcile([story(1,{story_content:'Changed feed body'})],{feeds,folders:[]});assert.equal(s.library.list()[0].body,undefined,'changed feed content must be re-extracted');
 });
+test('an exhausted folder check drops missing saved articles only in its own feeds',async()=>{
+ const s=setup(),outside=story(3,{story_feed_id:'3'});
+ s.library.reconcile([story(1),story(2,{body:'Ready',offlineReady:true}),outside],{feeds:{...feeds,3:{active:true,nt:1}},folders:[]});
+ s.library.dropMissing(new Set(['1']),new Set(['1:2']));await s.library.commit();
+ assert.deepEqual(s.stored.stories.map(item=>item.story_hash),['1:2','1:3']);
+ assert.equal(s.stored.stories[0].body,'Ready');
+});
 test('hidden-heavy pagination carries partial scans and never labels a budget-limited scan authoritative',async()=>{
  const result=await collectOfflineWindow(async page=>({stories:[story(page)],has_more:true}),{feeds,maxPages:2});assert.equal(result.complete,false);assert.equal(result.nextPage,3);
- const completed=await collectOfflineWindow(async page=>({stories:[story(page)],has_more:false}),{feeds,previous:result.stories,startPage:result.nextPage});assert.equal(completed.complete,true);assert.deepEqual(completed.stories.map(s=>s.story_hash),['1:1','1:2','1:3']);
- const full=await collectOfflineWindow(async()=>({stories:Array.from({length:100},(_,i)=>story(i)),has_more:true}),{feeds});assert.equal(full.complete,true);assert.equal(full.stories.length,50);
+ const completed=await collectOfflineWindow(async page=>({stories:[story(page)],has_more:false}),{feeds,previous:result.stories,startPage:result.nextPage});assert.equal(completed.complete,true);assert.equal(completed.exhausted,true);assert.deepEqual(completed.stories.map(s=>s.story_hash),['1:1','1:2','1:3']);
+ const full=await collectOfflineWindow(async()=>({stories:Array.from({length:100},(_,i)=>story(i)),has_more:true}),{feeds});assert.equal(full.complete,true);assert.equal(full.exhausted,false);assert.equal(full.stories.length,50);
 });
 test('prepared bodies and image references survive a new library instance',async()=>{
  const s=setup();s.library.reconcile([story(1)],{feeds,folders:[]});s.library.updateStory(story(1,{body:'Full text',offlineReady:true,offlineImages:['https://image.example/1.jpg']}));await s.library.commit();const reopened=s.make();await reopened.load();assert.equal(reopened.ready,1);assert.equal(reopened.list()[0].body,'Full text');assert.deepEqual(reopened.images(),['https://image.example/1.jpg']);

@@ -12,9 +12,9 @@ export async function collectOfflineWindow(fetchPage,{feeds,excluded=new Set(),p
   let stories=previous,page=startPage,more=true;const all=new Map(previous.map(story=>[story.story_hash,story]));
   for(let i=0;i<maxPages&&page<=400;i++,page++){
     const data=await fetchPage(page);for(const story of data.stories||[])if(story.story_hash&&!excluded.has(story.story_hash)&&Number(story.read_status)!==1&&eligibleStory(story,feeds))all.set(story.story_hash,story);stories=oldestUnread([...all.values()],feeds,excluded);more=hasMoreStories(data)&&page<400;
-    if(stories.length>=OFFLINE_LIMIT||!more)return {stories,buffered:[...all.values()],complete:true,nextPage:page+1};
+    if(stories.length>=OFFLINE_LIMIT||!more)return {stories,buffered:[...all.values()],complete:true,exhausted:!more,nextPage:page+1};
   }
-  return {stories,buffered:[...all.values()],complete:false,nextPage:page};
+  return {stories,buffered:[...all.values()],complete:false,exhausted:false,nextPage:page};
 }
 export function indexedLibrary(indexedDB=globalThis.indexedDB){
   if(!indexedDB)return null;let opened;
@@ -56,6 +56,11 @@ export function createOfflineLibrary({backend=indexedLibrary(),now=Date.now,sche
       if(!enabled)return;
       state.stories=state.stories.filter(story=>String(story.story_feed_id)!==String(feedId));
       later();
+    },
+    dropMissing(feedIds,unreadHashes){
+      if(!enabled)return;
+      const remaining=state.stories.filter(story=>!feedIds.has(String(story.story_feed_id))||unreadHashes.has(story.story_hash));
+      if(remaining.length!==state.stories.length){state.stories=remaining;later();}
     },
     updateStory(story){const index=state.stories.findIndex(item=>item.story_hash===story.story_hash);if(index<0){const held=state.holds.find(item=>item.story.story_hash===story.story_hash);if(held){held.story=savedStory(story);later();}return;}if(state.stories[index].story_content!==story.story_content)return;state.stories[index]=savedStory(story);later();},
     async markRead(story,{hold=5000,queueWrite=false}={}){

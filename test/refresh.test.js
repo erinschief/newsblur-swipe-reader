@@ -77,6 +77,82 @@ test('refresh stays visible through story fetching and background refresh preser
   assert.equal(r.get('cardContent').children[0],article);assert.equal(r.get('stage').classList.contains('refreshing'),false);assert.equal(r.get('stage').classList.contains('shuffling'),false);assert.equal(r.get('count').textContent,'2');
 });
 
+test('an uncached folder renders its first story before metadata or extracted text finishes',async()=>{
+  const r=await reader();
+  const account=metadata(5);
+  account.feeds[2]={feed_title:'Second feed',active:true,nt:2};
+  account.folders.push({Second:[2]});
+  r.requests[0].resolve(account);await flush();
+  r.requests[1].resolve({stories:['A','C','D','E'].map(story),has_more:true});await flush();
+  r.get('picker').value='folder:["Second"]';r.get('picker').onchange();
+  const page=r.requests[2],subscriptionRefresh=r.requests[3];
+  assert.match(page.path,/^stories\?.*feed=2$/);
+  assert.equal(subscriptionRefresh.path,'feeds');
+  assert.equal(r.title(),'Refreshing feed…');
+  const article={...story('B'),story_feed_id:'2',story_content:'<p>Short feed excerpt.</p>'};
+  page.resolve({stories:[article],has_more:false});await flush();
+  assert.equal(r.title(),'Story B');
+  const title=r.get('cardContent').children[0];
+  assert.equal(r.requests[4].path,'text?hash=B');
+  subscriptionRefresh.resolve(account);await flush();
+  assert.equal(r.requests.length,5,'reuse the in-flight first page after the subscription refresh');
+  r.requests[4].resolve({original_text:'<p>Extracted article.</p>'});await flush();
+  assert.equal(r.get('cardContent').children[0],title);
+  assert.equal(r.run('stories[0].body'),'<p>Extracted article.</p>');
+  r.get('picker').value='all';r.get('picker').onchange();
+  assert.equal(r.title(),'Story A');
+  r.get('picker').value='folder:["Second"]';r.get('picker').onchange();
+  assert.equal(r.title(),'Story B','a revisited folder can open from memory');
+  assert.equal(r.run('stories[0].body'),'<p>Extracted article.</p>');
+  assert.equal(r.requests[5].signal.aborted,true);
+  assert.equal(r.requests[6].signal.aborted,true);
+});
+
+test('recent All Unread stories seed a folder while its background check removes stale articles',async()=>{
+  const r=await reader();
+  const account=metadata(5);
+  account.feeds[2]={feed_title:'Second feed',active:true,nt:2};
+  account.folders.push({Second:[2]});
+  r.requests[0].resolve(account);await flush();
+  const older={...story('Old'),story_feed_id:'2'};
+  const newer={...story('New'),story_feed_id:'2',story_timestamp:101};
+  r.requests[1].resolve({stories:[story('A'),older,newer],has_more:false});await flush();
+  const obsolete=r.retry();
+  r.get('picker').value='folder:["Second"]';r.get('picker').onchange();
+  assert.equal(r.title(),'Story Old');
+  await obsolete;await flush();
+  assert.equal(r.requests[2].signal.aborted,true);
+  r.requests[3].resolve({stories:[newer],has_more:false});
+  r.requests[4].resolve({...account,feeds:{...account.feeds,2:{...account.feeds[2],nt:1}}});await flush();
+  assert.equal(r.title(),'Story New');
+  assert.equal(r.get('count').textContent,'1');
+  assert.equal(r.run("stories.some(story=>story.story_hash==='Old')"),false);
+  r.get('picker').value='all';r.get('picker').onchange();
+  r.get('picker').value='folder:["Second"]';r.get('picker').onchange();
+  assert.equal(r.title(),'Story New','the stale article is also removed from the All Unread cache');
+});
+
+test('a new folder request is not held up by extraction for the old stack',async()=>{
+  const r=await reader();
+  const account=metadata(1);
+  account.feeds[2]={feed_title:'Second feed',active:true,nt:1};
+  account.folders.push({Second:[2]});
+  r.requests[0].resolve(account);await flush();
+  r.requests[1].resolve({stories:[{...story('A'),story_content:'Excerpt'}],has_more:false});await flush();
+  const oldText=r.requests[2];
+  assert.equal(oldText.path,'text?hash=A');
+  r.get('picker').value='folder:["Second"]';r.get('picker').onchange();
+  const page=r.requests[3];
+  assert.match(page.path,/^stories\?.*feed=2$/);
+  page.resolve({stories:[{...story('B'),story_feed_id:'2'}],has_more:false});await flush();
+  assert.equal(r.title(),'Story B');
+  oldText.resolve({original_text:'Previous article'});await flush();
+  assert.equal(r.title(),'Story B');
+  assert.equal(r.run('syncing'),true,'the superseded refresh does not end the new one');
+  r.requests[4].resolve(account);await flush();
+  assert.equal(r.run('syncing'),false);
+});
+
 test('failed and offline refreshes stop shuffling and never claim all caught up',async()=>{
   const r=await reader();r.requests[0].reject(new Error('NewsBlur unavailable'));await flush();assert.equal(r.title(),'Unable to refresh feed.');assert.equal(r.get('stage').classList.contains('refreshing'),false);
   r.navigator.onLine=false;await r.retry();assert.equal(r.title(),'Unable to refresh feed.');assert.match(r.get('cardContent').textContent,/Offline/);assert.equal(r.get('stage').attributes['aria-busy'],'false');
@@ -705,7 +781,7 @@ test('a committed dial holds the old count until the incoming stack renders',asy
   const r=await reader();await flush();
   r.requests[0].resolve(metadata(4));await flush();
   r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();
-  r.run("selected='folder:'+JSON.stringify(['Finished']);scopeFeeds=['2'];stories=[];scopeChecked=true;document.getElementById('scopeTitle').textContent='Finished';options();render();matchMedia=()=>({matches:false})");
+  r.run("selected='folder:'+JSON.stringify(['Finished']);scopeFeeds=['2'];stories=[];allScopeStart=[];scopeChecked=true;document.getElementById('scopeTitle').textContent='Finished';options();render();matchMedia=()=>({matches:false})");
   const animations=recordScopeAnimations(r),drag=clearedStackDrag(r);
   drag.start();drag.move(150);drag.release(150);
   assert.equal(r.run('selected'),'all');

@@ -1,6 +1,6 @@
 import {bindTraining} from './training.js';
 import {bindImageViewer} from './image-viewer.js';
-import {createOfflineLibrary,collectOfflineWindow} from './offline.js';
+import {createOfflineLibrary,collectOfflineWindow,OFFLINE_LIMIT} from './offline.js';
 import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
 import {swipeAway,swipeTransform,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose} from './motion.js';
@@ -22,7 +22,7 @@ const deviceStorage={getItem:key=>localStorage.getItem(key),setItem:(key,value)=
 const auth=createAuth({storage:deviceStorage,baseUrl:new URL('./',location.href).href});
 configureAuth(auth);
 let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:0};
-let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null;
+let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null,syncController=null;
 let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null,edgeAwaitingTap=false,navigationSaved=false,navigationInProgress=false,edgeOpenTimer=null;
 let appUpdating=Boolean(window.fieldnotesUpdate?.active);const articleRequests=new Set(),warmedImages=new Set();
 let trainingKeepHash=null;
@@ -33,6 +33,8 @@ let completedScope=null,completionPull=0,completionTarget=null,completionDirecti
 let deckPose=deckLayout(0),previewStory=null,pendingBody=null;
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
 const prepared=new Map(),consumed=new Set(),deferred=new Set(),renderedBodies=new WeakMap(),readingBadges=new WeakMap();
+let allScopeStart=[];
+const recentScopeStarts=new Map();
 const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
 const savedReadingPosition=loadReadingPosition(deviceStorage);
 let resume=takeUpdateResume(updateStorage)||(savedReadingPosition&&{...savedReadingPosition,fromCheckpoint:true}),resumeScroll=null,preparing=0;
@@ -70,7 +72,10 @@ async function flushOfflineWrites(){if(offline.pending)await offline.flush(async
 async function fillOffline(){
   if(!offline.enabled||appUpdating||demo)return;
   const epoch=version,ids=Object.keys(feeds).filter(id=>unreadCount(feeds[id])>0);
-  const result=ids.length?await collectOfflineWindow(page=>{const q=new URLSearchParams({page:String(page),order:'oldest'});ids.forEach(id=>q.append('feed',id));return fetchArticles('stories?'+q);},{feeds,excluded:consumed,...offlineContinuation}):{stories:[],complete:true};
+  const result=ids.length?await collectOfflineWindow(page=>{
+    if(epoch!==version)throw new DOMException('Selection changed.','AbortError');
+    return fetchScopePage(ids,page);
+  },{feeds,excluded:consumed,...offlineContinuation}):{stories:[],complete:true};
   if(epoch!==version||appUpdating||demo)return;
   if(!result.complete){offlineContinuation={previous:result.stories,startPage:result.nextPage};setTimeout(()=>{if(epoch===version&&!appUpdating)sync();},2000);return;}
   offlineContinuation=null;offline.reconcile(result.stories,{feeds,folders:rawFolders,excluded:consumed});downloadOffline();
@@ -91,6 +96,7 @@ function refreshTrainedFeed(feedId){
   trainingKeepHash=stories[0]?.story_hash||null;
   stories=stories.filter((story,index)=>index===0||String(story.story_feed_id)!==feedId);
   offline.invalidateFeed(feedId);
+  allScopeStart=[];recentScopeStarts.clear();
   offlineContinuation=null;scanningMore=false;
   scopePreview=null;scopePreviewToken++;
   version++;
@@ -262,6 +268,23 @@ function options(){
   updateCount();
 }
 function selectedFeeds(){return (selected==='all'?Object.keys(feeds):scopeFeeds).filter(id=>unreadCount(feeds[id])>0);}
+function scopeStart(pool,ids){
+  const allowed=new Set(ids);
+  return appendUnread([],pool.filter(story=>allowed.has(String(story.story_feed_id))&&eligibleStory(story,feeds)),consumed,deferred,false);
+}
+function localScopeStart(scope,ids){
+  const local=offline.list();
+  // The first copy wins. Prefer a downloaded body over an excerpt from memory.
+  return scopeStart([...local.filter(story=>story.offlineReady),...(recentScopeStarts.get(scope)||[]),...allScopeStart,...local],ids);
+}
+function rememberScopeStart(scope,ids,incoming){
+  // Only a first-page scan covers the oldest unread prefix for this selection.
+  const start=scopeStart(incoming,ids);
+  if(scope==='all'){allScopeStart=start.slice(0,100);return;}
+  recentScopeStarts.delete(scope);
+  if(start.length)recentScopeStarts.set(scope,start.slice(0,3));
+  if(recentScopeStarts.size>5)recentScopeStarts.delete(recentScopeStarts.keys().next().value);
+}
 function scopeUnread(){return selected==='all'?menu.total:scopeFeeds.reduce((total,id)=>total+unreadCount(feeds[id]),0);}
 function scopeRead(){return !appUpdating&&!stories.length&&scopeUnread()===0&&(demo||scopeChecked||completedScope===selected);}
 function allUnreadTarget(){
@@ -298,12 +321,12 @@ function warmNextScope(target){
   const token=++scopePreviewToken,record={target,stories:[],ready:false,loading:true};scopePreview=record;
   Promise.resolve().then(async()=>{
     if(token!==scopePreviewToken||appUpdating)return;
-    let pool=demo?sample:offline.list();pool=pool.filter(story=>target.feeds.includes(String(story.story_feed_id))&&!consumed.has(story.story_hash)&&eligibleStory(story,feeds));
+    let pool=demo?scopeStart(sample,target.feeds):localScopeStart(target.value,target.feeds);
     if(!pool.length&&!demo&&navigator.onLine&&!appUpdating){
       const result=await readVisibleWindow(page=>{const q=new URLSearchParams({page:String(page),order:'oldest'});target.feeds.forEach(id=>q.append('feed',id));return fetchArticles('stories?'+q);},{target:3,known:consumed});pool=result.stories.filter(story=>eligibleStory(story,feeds)&&!consumed.has(story.story_hash));
     }
     if(token!==scopePreviewToken||appUpdating)return;
-    record.stories=appendUnread([],pool,consumed).slice(0,3);await prepare(record.stories[0]);
+    record.stories=scopeStart(pool,target.feeds).slice(0,3);await prepare(record.stories[0]);
     if(token!==scopePreviewToken||appUpdating)return;
     record.ready=true;record.loading=false;const targetContent=$('scopePreviewContent');targetContent.replaceChildren();
     if(record.stories[0])fillStory(targetContent,record.stories[0]);
@@ -416,14 +439,20 @@ function updateRefresh(){
   stage.classList.toggle('resume-shuffle',refreshing&&resuming);
   stage.classList.toggle('shuffling',refreshing&&(empty||resuming));stage.setAttribute('aria-busy',String(refreshing));updateCount();
 }
-async function fetchArticles(path){
-  if(appUpdating)throw new DOMException('App update in progress.','AbortError');
-  const controller=new AbortController();articleRequests.add(controller);
+async function fetchArticles(path,signal){
+  if(appUpdating||signal?.aborted)throw new DOMException('Article request cancelled.','AbortError');
+  const controller=signal?null:new AbortController();
+  if(controller){signal=controller.signal;articleRequests.add(controller);}
   try{
-    const result=await api(path,undefined,{signal:controller.signal});
-    if(controller.signal.aborted||appUpdating)throw new DOMException('App update in progress.','AbortError');
+    const result=await api(path,undefined,{signal});
+    if(signal.aborted||appUpdating)throw new DOMException('Article request cancelled.','AbortError');
     return result;
-  }finally{articleRequests.delete(controller);}
+  }finally{if(controller)articleRequests.delete(controller);}
+}
+function fetchScopePage(ids,page,signal){
+  const q=new URLSearchParams({page:String(page),order:'oldest'});
+  ids.forEach(id=>q.append('feed',id));
+  return fetchArticles('stories?'+q,signal);
 }
 function updateAppNotice(){
   $('cardUpdate').hidden=!appUpdating||!card.dataset.storyHash;
@@ -630,37 +659,60 @@ function loadSamples(){
   const ids=selectedFeeds();stories=sample.filter(s=>(!ids.length||ids.includes(s.story_feed_id))&&!consumed.has(s.story_hash)).map(s=>({...s}));stories=appendUnread([],stories,consumed,deferred);
   options();render();
 }
-async function sync({refill=false,continuation=null}={}){
+async function sync({refill=false,continuation=null,opening=false}={}){
   if(appUpdating)return false;
   if(unreadWrites.active){syncAgain=true;if(unreadWrites.failed){issue=issue||'Undo changes still need to save to NewsBlur. Retry in Settings.';updateConnection();updateRefresh();if(!stories.length)render();}return false;}
   if(demo||!auth.hasSession())return false;
   if(!navigator.onLine){updateOfflineStatus();scanningMore=false;syncAgain=false;issue='Offline · unread sync will retry when the connection returns.';updateConnection();updateRefresh();if(!stories.length)render();return false;}
-  if(syncing){syncAgain=true;return syncTask;}
+  if(syncing&&!(opening&&syncController?.signal.aborted)){syncAgain=true;return syncTask;}
+  const controller=new AbortController();syncController=controller;articleRequests.add(controller);
   const v=version;syncing=true;updateConnection();updateRefresh();
-  if(!card.dataset.storyHash&&!busy&&!dragging)render();
+  if(!opening&&!card.dataset.storyHash&&!busy&&!dragging)render();
+  function showOpeningPage(data,ids){
+    if(v!==version||appUpdating||card.dataset.storyHash||busy||gestureActive)return;
+    const first=scopeStart(data.stories||[],ids);
+    if(first.length){stories=first;render();}
+  }
   syncTask=(async()=>{
     try{
       if(offline.pending)await flushOfflineWrites();if(v!==version||appUpdating)return false;
-      const metadata=await fetchArticles('feeds');if(v!==version)return false;
+      const openingIds=opening?selectedFeeds():[];
+      const queuedBeforeOpening=opening?stories.map(story=>story.story_hash):null;
+      let firstPageMatches=true;
+      // The picker already knows which subscriptions belong to this stack.
+      // Start the first stories request without waiting for the account metadata.
+      const firstPage=openingIds.length?fetchScopePage(openingIds,1,controller.signal).then(data=>{
+        if(firstPageMatches)showOpeningPage(data,openingIds);
+        return {data};
+      }).catch(error=>({error})):null;
+      const metadata=await fetchArticles('feeds',controller.signal);if(v!==version)return false;
       feeds=normalizeFeeds(metadata.feeds);rawFolders=metadata.folders||[];options();
       if(stage.hidden&&!scopeRead()&&!card.dataset.storyHash&&!busy&&!gestureActive)render();else updateRefresh();
       if(resume&&selected!=='all'&&![...menu.folders,...menu.feeds].some(item=>item.value===selected)){selected='all';scopeFeeds=[];options();}
-      const previous=stories[0]?.story_hash;stories=stories.filter(s=>eligibleStory(s,feeds));
+      const previous=stories[0]?.story_hash;
+      const scope=selected,ids=selectedFeeds();
+      const scopeIds=opening?new Set(ids):null;
+      firstPageMatches=ids.length===openingIds.length&&openingIds.every(id=>scopeIds?.has(id));
+      stories=stories.filter(s=>eligibleStory(s,feeds)&&(!scopeIds||scopeIds.has(String(s.story_feed_id))));
       if(previous&&previous!==stories[0]?.story_hash&&!busy&&!dragging){scrollReaderTo(0);render();}
-      const scope=selected,ids=selectedFeeds(),known=new Set([...stories.map(s=>s.story_hash),...consumed]);
-      let incoming=[],cacheComplete=false;
+      const known=new Set([...(queuedBeforeOpening||stories.map(s=>s.story_hash)),...consumed]);
+      let incoming=[],cacheComplete=false,exhausted=!ids.length;
       if(ids.length){
         const order='oldest';
         const fetchPage=async page=>{
           if(v!==version)throw new Error('Selection changed.');
-          const q=new URLSearchParams({page:String(page),order});ids.forEach(id=>q.append('feed',id));
-          return fetchArticles('stories?'+q);
+          let data;
+          if(page===1&&firstPage&&firstPageMatches){const result=await firstPage;if(result.error)throw result.error;data=result.data;}
+          else data=await fetchScopePage(ids,page,controller.signal);
+          if(opening)showOpeningPage(data,ids);
+          return data;
         };
         const cacheWindow=offline.enabled;
         const result=cacheWindow?await collectOfflineWindow(fetchPage,{feeds,excluded:consumed,startPage:continuation?.page||1,previous:continuation?.previous||[]}):await readVisibleWindow(fetchPage,{startPage:continuation?.page||1,known,target:4,scanToKnown:false});
         cacheComplete=cacheWindow&&result.complete;
         if(v!==version||scope!==selected)return false;
         incoming=cacheWindow?(result.buffered||result.stories):result.stories;
+        exhausted=result.exhausted;
         // Continue a sparse, hidden-heavy scan in a later task instead of treating
         // a safety budget as end-of-unread. Never mark excluded stories read.
         const noFresh=!incoming.some(s=>!known.has(s.story_hash)&&Number(s.read_status)!==1);
@@ -668,6 +720,15 @@ async function sync({refill=false,continuation=null}={}){
 
       }
       if(v!==version)return false;
+      if(!continuation)rememberScopeStart(scope,ids,incoming);
+      if(opening&&exhausted){
+        const liveHashes=new Set(scopeStart(incoming,ids).map(story=>story.story_hash));
+        stories=stories.filter(story=>liveHashes.has(story.story_hash)||((gestureActive||busy)&&story.story_hash===card.dataset.storyHash));
+        const stillUnread=story=>!scopeIds.has(String(story.story_feed_id))||liveHashes.has(story.story_hash);
+        allScopeStart=allScopeStart.filter(stillUnread);
+        for(const [savedScope,start] of recentScopeStarts)recentScopeStarts.set(savedScope,start.filter(stillUnread));
+        offline.dropMissing(scopeIds,liveHashes);
+      }
       if(!ids.length)cacheComplete=true;
       if(offline.enabled&&selected==='all'){
         if(cacheComplete){const cached=offline.reconcile(incoming,{feeds,folders:rawFolders,excluded:consumed});const byHash=new Map((cached||[]).map(story=>[story.story_hash,story]));incoming=incoming.map(story=>byHash.get(story.story_hash)||story);}
@@ -679,7 +740,7 @@ async function sync({refill=false,continuation=null}={}){
         current=(replacingCache?incoming:[...stories,...incoming]).find(s=>s.story_hash===bookmark.hash);
         if(!current&&bookmark.hash){
           try{
-            const result=await fetchArticles('story?hash='+encodeURIComponent(bookmark.hash));
+            const result=await fetchArticles('story?hash='+encodeURIComponent(bookmark.hash),controller.signal);
             current=result.stories?.find(s=>s.story_hash===bookmark.hash);
           }catch(error){
             if(error.name==='AbortError')return false;
@@ -692,7 +753,7 @@ async function sync({refill=false,continuation=null}={}){
       const visibleStory=stories[0];
       if(replacingCache&&bookmark?.positionRestored&&resume!==bookmark)initialReconcile=false;
       if(offline.enabled&&cacheComplete&&initialReconcile){
-        stories=visibleStory&&visibleStory.story_hash===trainingKeepHash?[visibleStory]:[];
+        if(!opening)stories=visibleStory&&visibleStory.story_hash===trainingKeepHash?[visibleStory]:[];
         initialReconcile=false;
       }
       trainingKeepHash=null;
@@ -709,16 +770,24 @@ async function sync({refill=false,continuation=null}={}){
         resume=null;
       }
       updateCount();applyDeck();
-      if(!card.dataset.storyHash&&stories.length)await prepare(stories[0]);
+      if(!opening&&!card.dataset.storyHash&&stories.length)await prepare(stories[0]);
       if(v!==version)return false;
       // Background refresh must never replace the article DOM or its scroll state.
       if((!card.dataset.storyHash||card.dataset.storyHash!==stories[0]?.story_hash||resumeScroll!==null)&&!busy&&!gestureActive){if(resumeScroll===null)scrollReaderTo(0);render();}
-      prepare(stories[1]);if(offline.enabled){if(selected!=='all')fillOffline().catch(error=>{if(error.name!=='AbortError')noteIssue(error);});else downloadOffline();}return true;
+      prepare(stories[1]);
+      if(offline.enabled){
+        if(selected!=='all'&&(!opening||offline.count<OFFLINE_LIMIT))fillOffline().catch(error=>{if(error.name!=='AbortError')noteIssue(error);});
+        else downloadOffline();
+      }
+      return true;
     }catch(error){if(v===version){scanningMore=false;noteIssue(error);status.textContent=issue;}return false;}
     finally{
-      syncing=false;if(!scanningMore&&!syncAgain)resumedLaunchHash=null;updateConnection();updateRefresh();window.dispatchEvent(new Event('fieldnotes:idle'));
-      if(v===version&&!stories.length&&!busy&&!dragging)render();
-      if(syncAgain)queueMicrotask(()=>{syncAgain=false;sync();});
+      articleRequests.delete(controller);
+      if(syncController===controller){
+        syncController=null;syncing=false;if(!scanningMore&&!syncAgain)resumedLaunchHash=null;updateConnection();updateRefresh();window.dispatchEvent(new Event('fieldnotes:idle'));
+        if(v===version&&!stories.length&&!busy&&!dragging)render();
+        if(syncAgain)queueMicrotask(()=>{syncAgain=false;sync();});
+      }
     }
   })();
   return syncTask;
@@ -1066,7 +1135,18 @@ const completionSwipe=bindSwipe($('feedRead'),{
 $('nextFeedButton').onclick=()=>moveFromCleared('up');
 $('allUnreadButton').onclick=()=>moveFromCleared('down');
 $('read').onclick=()=>act('read');$('share').onclick=()=>act('share');
-picker.onchange=()=>{resume=null;resumedLaunchHash=null;scopeEntryAnimation?.cancel();scopeEntryAnimation=null;if(pendingScopeEnter?.scope!==picker.value){pendingScopeEnter=null;clearScopeDial();}scopePreviewToken++;scopePreview=null;completedScope=null;undoToast.clear(false);scanningMore=false;scopeChecked=false;issue='';selected=picker.value;const scope=[...menu.folders,...menu.feeds].find(f=>f.value===selected);scopeFeeds=scope?.feeds||[];version++;stories=[];prepared.clear();scrollReaderTo(0);if(demo)loadSamples();else{options();if(pendingScopeEnter?.stories.length)stories=pendingScopeEnter.stories;else if(offline.enabled){const ids=selected==='all'?Object.keys(feeds):scopeFeeds;stories=offline.list().filter(story=>ids.includes(String(story.story_feed_id))&&!consumed.has(story.story_hash));}render();sync();}};
+picker.onchange=()=>{
+  resume=null;resumedLaunchHash=null;scopeEntryAnimation?.cancel();scopeEntryAnimation=null;
+  if(pendingScopeEnter?.scope!==picker.value){pendingScopeEnter=null;clearScopeDial();}
+  scopePreviewToken++;scopePreview=null;completedScope=null;undoToast.clear(false);
+  scanningMore=false;scopeChecked=false;issue='';selected=picker.value;
+  const scope=[...menu.folders,...menu.feeds].find(f=>f.value===selected);scopeFeeds=scope?.feeds||[];
+  version++;syncAgain=false;syncController?.abort();stories=[];prepared.clear();scrollReaderTo(0);
+  if(demo){loadSamples();return;}
+  options();
+  stories=pendingScopeEnter?.stories.length?pendingScopeEnter.stories:localScopeStart(selected,selectedFeeds());
+  render();sync({opening:true});
+};
 $('account').onclick=async()=>{
   undoToast.clear(false);
   if(auth.hasSession()){
@@ -1084,6 +1164,7 @@ $('returnForm').onsubmit=async event=>{
 function startDemo(){
   training.close();
   trainingKeepHash=null;
+  allScopeStart=[];recentScopeStarts.clear();
   clearScopeDial();
   undoToast?.clear(false);unreadWrites.clear();offline.clear().then(()=>syncOfflineImages()).catch(()=>{});initialReconcile=true;offlineContinuation=null;
   scopePreviewToken++;scopePreview=null;$('scopePreviewContent').replaceChildren();$('scopePreview').hidden=true;pendingScopeEnter=null;scopeEntryAnimation?.cancel();scopeEntryAnimation=null;
