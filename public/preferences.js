@@ -1,9 +1,9 @@
 export function preferences(value={}){
   const width=Number(value.width);
-  return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable'};
+  return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable',arrowDirection:value.arrowDirection==='spatial'?'spatial':'swipe'};
 }
 export function debugPreferences(value={}){return {tidyEveryReturn:value?.tidyEveryReturn===true};}
-export function initSettings({storage,onRetry}){
+export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{}}){
   const $=id=>document.getElementById(id);let saved;
   try{saved=JSON.parse(storage.getItem('fieldnotes.preferences')||'{}');}catch{saved={};}
   let prefs=preferences(saved);
@@ -31,10 +31,38 @@ export function initSettings({storage,onRetry}){
     $('themeSummary').textContent=(prefs.palette==='lire'?'lire':'Green')+' · '+(prefs.theme==='system'?'System · ':'')+(theme==='dark'?'Dark':'Light');
     for(const key of ['palette','theme','font','size','spacing','width'])$('pref-'+key).value=String(prefs[key]);
   }
+  function savePreferences(){
+    try{
+      storage.setItem('fieldnotes.preferences',JSON.stringify(prefs));
+      $('preferenceStatus').textContent='';
+    }catch{
+      $('preferenceStatus').textContent='Changes apply now, but this browser could not save them.';
+    }
+  }
   for(const key of ['palette','theme','font','size','spacing','width'])$('pref-'+key).onchange=event=>{
-    prefs=preferences({...prefs,[key]:event.target.value});apply();
-    try{storage.setItem('fieldnotes.preferences',JSON.stringify(prefs));}catch{$('preferenceStatus').textContent='Changes apply now, but this browser could not save them.';}
+    prefs=preferences({...prefs,[key]:event.target.value});apply();savePreferences();
   };
+  const footer=$('readerActions');
+  function applyArrowDirection(){
+    const spatial=prefs.arrowDirection==='spatial';
+    footer.dataset.arrowDirection=prefs.arrowDirection;
+    $('arrows-swipe').checked=!spatial;
+    $('arrows-spatial').checked=spatial;
+    const first=$(spatial?'read':'share'),last=$(spatial?'share':'read');
+    // Move the existing controls so keyboard order follows their visual order.
+    if(footer.firstElementChild!==first){
+      footer.prepend(first);
+      footer.append(last);
+    }
+  }
+  for(const direction of ['swipe','spatial'])$('arrows-'+direction).onchange=event=>{
+    if(!event.target.checked||direction===prefs.arrowDirection)return;
+    prefs=preferences({...prefs,arrowDirection:direction});
+    applyArrowDirection();
+    onArrowDirectionChange();
+    savePreferences();
+  };
+  applyArrowDirection();
   $('pref-width').oninput=$('pref-width').onchange;
   dark.addEventListener('change',apply);apply();
   const about=$('aboutPopover');
@@ -45,7 +73,7 @@ export function initSettings({storage,onRetry}){
   $('settingsButton').onclick=()=>{hideAbout();$('settings').showModal();$('settingsTitle').focus({preventScroll:true});};
   $('closeSettings').onclick=()=>$('settings').close();
   $('retrySync').onclick=onRetry;
-  return {tidyEveryReturn:()=>debug.tidyEveryReturn,connection({connected,issue,lastSync,syncing,pending=false}){
+  return {arrowDirection:()=>prefs.arrowDirection,tidyEveryReturn:()=>debug.tidyEveryReturn,connection({connected,issue,lastSync,syncing,pending=false}){
     const incomplete=syncing||pending||!lastSync;
     const state=!connected?'disconnected':issue||incomplete?'issue':'connected';
     $('settingsButton').dataset.connection=state;

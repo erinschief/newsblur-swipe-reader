@@ -29,7 +29,7 @@ test('text stays level and follows the thumb at every article height',()=>{
   }
 });
 test('reading preferences are bounded and sanitized',()=>{
-  assert.deepEqual(preferences({theme:'dark',font:'sans',size:'22',spacing:'compact'}),{width:65,palette:'green',theme:'dark',font:'sans',size:22,spacing:'compact'});
+  assert.deepEqual(preferences({theme:'dark',font:'sans',size:'22',spacing:'compact'}),{width:65,palette:'green',theme:'dark',font:'sans',size:22,spacing:'compact',arrowDirection:'swipe'});
   assert.deepEqual(preferences({theme:'invalid',font:'url(x)',size:900,spacing:'oops'}),preferences());
 });
 test('all NewsBlur reading scopes enforce oldest-first while honoring pagination',()=>{

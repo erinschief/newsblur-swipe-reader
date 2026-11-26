@@ -218,3 +218,29 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
 .next-feed-button.all-unread-button { top: 12px; bottom: auto; }
 .scope-preview-deck.preview-from-top { max-height: 48vh; overflow: hidden; }
 #allUnreadNote:empty, #nextFeedName:empty, #feedReadNote:empty { display: none; }
+
+#readerActions[data-arrow-direction=spatial] > button { flex-direction: row-reverse; }
+.arrow-direction { min-inline-size: 0; margin: 0 0 16px; padding: 0; border: 0; }
+.arrow-direction legend { padding: 0; font-size: 14px; }
+.direction-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  margin-top: 8px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--field);
+}
+.direction-options label {
+  justify-content: center;
+  text-align: center;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.direction-options input:checked + label { background: var(--action-fill); color: var(--action-ink); }
+.direction-options input:focus-visible + label { outline: 2px solid var(--focus); outline-offset: 1px; }
+.settings-section .arrow-direction p { margin: 6px 0 0; color: var(--muted); font-size: 12px; }

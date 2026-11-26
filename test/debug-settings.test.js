@@ -6,6 +6,11 @@ import {debugPreferences} from '../public/preferences.js';
 
 async function settings(storage,{dark=false}={}){
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,{value:'',checked:false,dataset:{},focus(){this.focused=true;},showModal(){this.open=true;},setAttribute:()=>{},classList:{toggle:()=>{}}});return nodes.get(id);};
+  const footer=get('readerActions');
+  footer.children=[get('share'),get('footerHint'),get('read')];
+  Object.defineProperty(footer,'firstElementChild',{get:()=>footer.children[0]});
+  footer.prepend=node=>{footer.children=[node,...footer.children.filter(child=>child!==node)];};
+  footer.append=node=>{footer.children=[...footer.children.filter(child=>child!==node),node];};
   let onAppearanceChange=()=>{};const media={matches:dark,addEventListener:(name,fn)=>{onAppearanceChange=fn;}},chrome={setAttribute:(name,value)=>{chrome[name]=value;}};
   const properties={};const context={storage,document:{getElementById:get,documentElement:{dataset:{},style:{setProperty:(name,value)=>{properties[name]=value;}}},querySelector:()=>chrome,addEventListener:()=>{}},matchMedia:()=>media};
   const source=(await readFile(new URL('../public/preferences.js',import.meta.url),'utf8')).replace(/^export /gm,'');
@@ -62,4 +67,24 @@ test('opening Settings focuses its heading instead of highlighting the close but
 test('settings dot marks unfinished NewsBlur sync and clears only when synced with no pending writes',async()=>{
   const s=await settings({getItem:()=>null,setItem:()=>{}}),connection=state=>{s.api.connection(state);return s.get('settingsButton').dataset.connection;};
   assert.equal(connection({connected:false}),'disconnected');assert.equal(connection({connected:true,lastSync:0}),'issue');assert.equal(connection({connected:true,lastSync:1,syncing:true}),'issue');assert.equal(connection({connected:true,lastSync:1,pending:true}),'issue');assert.equal(connection({connected:true,lastSync:1,issue:'Offline'}),'issue');assert.equal(connection({connected:true,lastSync:1,syncing:false,pending:false}),'connected');
+});
+
+test('arrow direction defaults to swipe and persists spatial placement with the original footer controls',async()=>{
+  const saved=new Map(),storage={getItem:key=>saved.get(key)||null,setItem:(key,value)=>saved.set(key,value)};
+  // A preference file saved before the arrow control was added.
+  saved.set('fieldnotes.preferences',JSON.stringify({size:22}));
+  const first=await settings(storage);
+  assert.equal(first.api.arrowDirection(),'swipe');
+  assert.equal(first.get('arrows-swipe').checked,true);
+  const footer=first.get('readerActions');
+  assert.deepEqual(footer.children,[first.get('share'),first.get('footerHint'),first.get('read')]);
+  first.get('arrows-spatial').onchange({target:{checked:true}});
+  assert.equal(footer.dataset.arrowDirection,'spatial');
+  assert.deepEqual(footer.children,[first.get('read'),first.get('footerHint'),first.get('share')]);
+  const reopened=await settings(storage);
+  assert.equal(reopened.get('arrows-spatial').checked,true);
+  assert.equal(reopened.get('readerActions').firstElementChild,reopened.get('read'));
+  assert.equal(reopened.get('pref-size').value,'22');
+  reopened.get('arrows-swipe').onchange({target:{checked:true}});
+  assert.equal(reopened.get('readerActions').firstElementChild,reopened.get('share'));
 });

@@ -35,16 +35,16 @@ const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
 async function reader({demo=false,share,updating=false,offlineBackend,online=true,deviceStorage:providedStorage}={}){
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
   get('undoToast').hidden=true;get('stage').layers=Array.from({length:3},()=>new Element());
-  const requests=[],timers=[],documentHandlers={};let retry,tidyOptions;
+  const requests=[],timers=[],documentHandlers={};let retry,tidyOptions,applyDirections,arrowDirection='swipe';
   const api=(path,body,options={})=>new Promise((resolve,reject)=>{requests.push({path,resolve,reject,signal:options.signal});options.signal?.addEventListener('abort',()=>reject(Object.assign(Error('Cancelled for update'),{name:'AbortError'})),{once:true});});
   const page=new EventTarget();Object.assign(page,{innerHeight:800,innerWidth:390,scrollY:0,scrollTo:(x,y)=>{page.scrollY=y;}});
   if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
   const storage=providedStorage||{getItem:()=>null,setItem:()=>{},removeItem:()=>{}},sessionValues=new Map();
   const session={getItem:key=>sessionValues.get(key)||null,setItem:(key,value)=>sessionValues.set(key,value),removeItem:key=>sessionValues.delete(key)};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,...offlineModule,bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry})=>{retry=onRetry;return {connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...resume,...undo,...offlineModule,bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
   const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
   vm.runInContext('"use strict";\n'+source,context);
-  return {get,requests,timers,documentHandlers,get tidyOptions(){return tidyOptions;},update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent||(!get('feedRead').hidden?get('feedReadTitle').textContent:undefined)};
+  return {get,requests,timers,documentHandlers,setArrowDirection(value){arrowDirection=value;applyDirections();},get tidyOptions(){return tidyOptions;},update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent||(!get('feedRead').hidden?get('feedReadTitle').textContent:undefined)};
 }
 
 test('empty-feed copy distinguishes refresh, failure, stale positive counts, and confirmed completion',()=>{
@@ -348,8 +348,12 @@ test('edge opening works over linked text and below short cards, with its bubble
 });
 
 test('the current article title can initiate a card swipe without opening its link',async()=>{
-  for(const sign of [-1,1]){
+  for(const mode of ['swipe','spatial'])for(const sign of [-1,1]){
     let shares=0;const r=await reader({demo:true,share:async()=>{shares++;}});await flush();const original=r.title(),link=r.get('cardContent').children[0].children[0],target={closest:selector=>selector==='a'?link:null},point=x=>({identifier:1,clientX:x,clientY:300});
+    r.run('window.scrollY=350');
+    r.setArrowDirection(mode);
+    assert.equal(r.run('window.scrollY'),350);
+    assert.equal(r.get('cardContent').children[0].children[0],link);
     const fire=(type,x)=>r.get('card').handlers[type]({target,cancelable:true,preventDefault:()=>{},touches:type==='touchend'?[]:[point(x)],changedTouches:[point(x)]});
     fire('touchstart',200);fire('touchmove',200+sign*140);r.run('paint()');assert.equal(r.run('dx'),sign*140);assert.equal(r.get('stage').classList.contains('engaged'),true);assert.equal(r.title(),original);assert.equal(r.run('consumed.size'),0);
     fire('touchend',200+sign*140);await flush();assert.notEqual(r.title(),original);assert.equal(shares,sign<0?1:0);let blocked=false;r.get('card').handlers.click({target,detail:1,preventDefault:()=>blocked=true,stopImmediatePropagation:()=>{}});assert.equal(blocked,true);
@@ -617,4 +621,25 @@ test('opening All Unread from a cleared folder updates its title before any News
   assert.equal(r.title(),'Story A');
   assert.equal(r.get('scopeTitle').textContent,'All Unread');
   assert.equal(r.requests.length,0);
+});
+
+test('spatial labels update a cleared stack in place and its downward swipe still opens All Unread',async()=>{
+  const r=await reader({demo:true});await flush();
+  r.run("selected='folder:'+JSON.stringify(['Design']);scopeFeeds=['2'];loadSamples()");
+  await r.run("act('read')");await flush();
+  assert.equal(r.get('allUnreadNote').textContent,'↓ All Unread');
+  assert.equal(r.get('nextFeedName').textContent,'↑ Life');
+  const preview=r.run('scopePreview');
+  r.setArrowDirection('spatial');
+  assert.equal(r.get('allUnreadNote').textContent,'↑ All Unread');
+  assert.equal(r.get('nextFeedName').textContent,'↓ Life');
+  assert.equal(r.run('scopePreview'),preview);
+  assert.equal(r.title(),'Stack cleared');
+  const surface=r.get('feedRead');
+  const point=y=>({target:surface,pointerType:'mouse',isPrimary:true,button:0,pointerId:1,clientX:200,clientY:y,cancelable:true,preventDefault(){}});
+  surface.handlers.pointerdown(point(300));
+  surface.handlers.pointermove(point(450));
+  surface.handlers.pointerup(point(450));
+  assert.equal(r.run('selected'),'all');
+  assert.equal(r.run('consumed.size'),1);
 });

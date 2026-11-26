@@ -70,7 +70,7 @@ const unreadWrites=createUnreadWrites({send:async hash=>{if(offline.enabled){awa
   onChange:()=>{if(!unreadWrites.active&&status.textContent==='Action undone · syncing with NewsBlur…')status.textContent='Action undone · saved to NewsBlur.';updateConnection();window.dispatchEvent(new Event('fieldnotes:idle'));if(!unreadWrites.active&&!demo&&!busy)sync();}
 });
 function retryUnread(){if(!unreadWrites.active)return sync();return unreadWrites.retry();}
-const settings=initSettings({storage:deviceStorage,onRetry:retryUnread});
+const settings=initSettings({storage:deviceStorage,onRetry:retryUnread,onArrowDirectionChange:updateCompletionLabels});
 undoToast=createUndoToast({button:$('undoToast'),title:$('undoTitle'),subtitle:$('undoSubtitle'),region:document,onUndo:undoAction,
   canUndo:()=>!busy&&!gestureActive&&!$('settings').open&&!$('login').open,
   onError:error=>{if(!demo)noteIssue(error);status.textContent=error.message||'Could not undo. Tap the notification to retry.';},
@@ -243,16 +243,24 @@ function allUnreadTarget(){
 function completionDestination(direction){
   return direction==='down'?allUnreadTarget():nextUnreadScope(rawFolders,feeds,selected);
 }
+function updateCompletionLabels(
+  target=scopeRead()?completionDestination('up'):null,
+  allTarget=scopeRead()?completionDestination('down'):null
+){
+  const spatial=settings.arrowDirection()==='spatial';
+  $('feedReadNote').textContent=target||allTarget?'':'No unread feeds remain.';
+  $('allUnreadNote').textContent=allTarget?`${spatial?'↑':'↓'} All Unread`:'';
+  $('nextFeedName').textContent=target?`${spatial?'↓':'↑'} ${target.title}`:'';
+}
 function updateCompletion(){
   const complete=scopeRead(),target=complete?nextUnreadScope(rawFolders,feeds,selected):null;
   if(complete&&returnTidy?.active)returnTidy.cancel();
   stage.hidden=complete;$('feedRead').hidden=!complete;document.querySelector('footer').hidden=complete;status.hidden=complete;
   $('feedReadTitle').textContent='Stack cleared';
   const allTarget=complete?allUnreadTarget():null;
-  $('feedReadNote').textContent=target||allTarget?'':'No unread feeds remain.';
-  $('allUnreadNote').textContent=allTarget?'↓ All Unread':'';
+  updateCompletionLabels(target,allTarget);
   $('allUnreadButton').hidden=!allTarget;
-  $('nextFeedName').textContent=target?`↑ ${target.title}`:'';$('nextFeedButton').hidden=!target;
+  $('nextFeedButton').hidden=!target;
   const warmTarget=target||(!appUpdating&&stories.length===1&&scopeUnread()===1?nextUnreadScope(rawFolders,feeds,selected):null);
   if(!gestureActive&&(warmTarget||allTarget))warmNextScope(warmTarget||allTarget);
   if(!complete||!(target||allTarget)){$('scopePreview').hidden=true;}else paintScopePreview();
