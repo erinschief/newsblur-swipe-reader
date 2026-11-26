@@ -562,3 +562,48 @@ test('a linked superscript opens its sanitized inline note without navigating or
   assert.equal(fragment.children.at(-1).href,'https://publisher.example/story#fn-2');
   assert.equal(fragment.children.at(-1).className,undefined);
 });
+
+test('a folder reopens at its saved near-top position with the saved front and following cards',async()=>{
+  const storage=readingStorage();
+  const folder='folder:'+JSON.stringify(['Fixture']);
+  const backend=offlineBackendFor([story('A')]);
+  await backend.save({...backend.saved,folders:metadata(3).folders,feeds:metadata(3).feeds});
+  let pinned;
+  backend.loadReadingStory=async()=>pinned;
+  backend.saveReadingStory=async value=>{pinned=structuredClone(value);};
+  const first=await reader({offlineBackend:backend,deviceStorage:storage,online:false});
+  await flush();
+  first.get('picker').value=folder;
+  first.get('picker').onchange();
+  first.run("stories=[{...stories[0],story_hash:'B',story_title:'Story B'},{...stories[0],story_hash:'C',story_title:'Story C'},...stories];render()");
+  mockTitlePosition(first);
+  first.run("window.scrollY=38;document.visibilityState='hidden'");
+  first.documentHandlers.visibilitychange();
+  const cold=await reader({offlineBackend:backend,deviceStorage:storage,online:false});
+  await flush();
+  assert.equal(cold.run('selected'),folder);
+  assert.equal(cold.title(),'Story B');
+  assert.equal(cold.run('window.scrollY'),38);
+  assert.ok(Array.from(cold.run('stories.map(story=>story.story_hash)')).includes('C'));
+});
+
+test('cleared folder starts the picker at the top and pull-down opens All Unread only on release',async()=>{
+  const r=await reader({demo:true});await flush();
+  r.run("selected='folder:'+JSON.stringify(['Design']);scopeFeeds=['2'];loadSamples()");
+  await r.run("act('read')");await flush();
+  const before=r.run('selected'),picker=r.get('picker');
+  assert.equal(picker.children[0].value,before);
+  assert.equal(picker.children[0].hidden,true);
+  assert.equal(picker.children[1].value,'all');
+  const surface=r.get('feedRead'),point=y=>({target:surface,pointerType:'mouse',isPrimary:true,button:0,pointerId:1,clientX:200,clientY:y,cancelable:true,preventDefault(){}});
+  surface.handlers.pointerdown(point(300));surface.handlers.pointermove(point(450));await flush();
+  assert.equal(r.get('allUnreadButton').classList.contains('ready'),true);
+  assert.equal(r.run('selected'),before);
+  surface.handlers.pointermove(point(355));surface.handlers.pointerup(point(355));
+  assert.equal(r.run('selected'),before);
+  surface.handlers.pointerdown(point(300));surface.handlers.pointermove(point(450));
+  surface.handlers.pointerup(point(450));await flush();
+  assert.equal(r.run('selected'),'all');
+  assert.equal(r.run('consumed.size'),1);
+  assert.equal(r.get('stage').hidden,false);
+});

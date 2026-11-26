@@ -38,7 +38,7 @@ export function createOfflineLibrary({backend=indexedLibrary(),now=Date.now,sche
   function queue(hash,action){state.pending=state.pending.filter(item=>item.hash!==hash);state.pending.push({hash,action,id:++state.serial});}
   const api={
     async loadReadingStory(){try{return await backend?.loadReadingStory?.();}catch{return null;}},
-    async saveReadingStory(story){try{await backend?.saveReadingStory?.(savedStory(story));}catch{/* Fall back to the regular cache. */}},
+    async saveReadingStory(story,following=[]){try{await backend?.saveReadingStory?.(following.length?{story:savedStory(story),following:following.map(savedStory)}:savedStory(story));}catch{/* Fall back to the regular cache. */}},
 
     get enabled(){return enabled;},get writing(){return Boolean(flushing);},get saving(){return saves>0||timer!==null;},get pending(){return state.pending.length;},get error(){return error;},
     get ready(){return state.stories.filter(story=>story.offlineReady).length;},get count(){return state.stories.length;},

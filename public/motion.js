@@ -105,9 +105,9 @@ export function bindReturnTidy({page,document,canPlay,createEffect,onIdle=()=>{}
   return {play,cancel:({notify=true}={})=>cancel(notify),get active(){return Boolean(effect);}};
 }
 
-// The new folder continues upward from the preview's release position.
+// The next stack continues from the preview's release position.
 export function riseStack(stage,{fromY,reducedMotion=false}){
-  if(reducedMotion||!stage.animate||fromY<=0)return {finished:Promise.resolve(),cancel:()=>{}};
+  if(reducedMotion||!stage.animate||fromY===0)return {finished:Promise.resolve(),cancel:()=>{}};
   const animation=stage.animate([{transform:`translate3d(0,${fromY}px,0)`},{transform:'translate3d(0,0,0)'}],{duration:320,easing:'cubic-bezier(.2,.7,.3,1)',fill:'both'});
   return {finished:animation.finished.catch(()=>{}),cancel:()=>animation.cancel()};
 }

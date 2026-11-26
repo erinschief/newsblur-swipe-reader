@@ -19,16 +19,16 @@ let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=fal
 let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null,edgeAwaitingTap=false,navigationSaved=false,navigationInProgress=false,edgeOpenTimer=null;
 let appUpdating=Boolean(window.fieldnotesUpdate?.active);const articleRequests=new Set(),warmedImages=new Set();
 let offlineDownloading=false,offlineDownloadAgain=false,offlineContinuation=null,initialReconcile=true,imageTimer=null;
-let completedScope=null,completionPull=0,completionTarget=null,scopePreview=null,scopePreviewToken=0,scopePreviewTop=0,pendingScopeEnter=null,scopeEntryAnimation=null,scopePreviewHideTimer=null;
+let completedScope=null,completionPull=0,completionTarget=null,completionDirection='up',scopePreview=null,scopePreviewToken=0,scopePreviewTop=0,pendingScopeEnter=null,scopeEntryAnimation=null,scopePreviewHideTimer=null;
 let deckPose=deckLayout(0),previewStory=null,pendingBody=null;
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
 const prepared=new Map(),consumed=new Set(),deferred=new Set(),renderedBodies=new WeakMap(),readingBadges=new WeakMap();
 const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
 const savedReadingPosition=loadReadingPosition(deviceStorage);
 let resume=takeUpdateResume(updateStorage)||(savedReadingPosition&&{...savedReadingPosition,fromCheckpoint:true}),resumeScroll=null,preparing=0;
-if(resume?.fromCheckpoint&&!resume.scrollY)resume.hash='';
+if(resume?.fromCheckpoint&&!resume.scrollY&&!resume.scope.startsWith('folder:'))resume.hash='';
 let liveReadingPosition=null,pendingReadingScroll=null,resumeBannerHash=null,coldTidyPending=true;
-let resumedLaunchHash=null,readingCheckpointTimer=null,checkpointStory=null,checkpointBody;
+let resumedLaunchHash=null,readingCheckpointTimer=null,checkpointStory=null,checkpointBody,checkpointQueue='';
 if(window.history&&'scrollRestoration' in window.history)window.history.scrollRestoration='manual';
 const offline=createOfflineLibrary({onChange:()=>{
   updateOfflineStatus();updateConnection();window.dispatchEvent(new Event('fieldnotes:idle'));
@@ -215,32 +215,47 @@ window.addEventListener('resize',()=>closeFootnote());
 function options(){
   const buckets=unreadBuckets(feeds);$('filterSummary').textContent=`Training filters: ${buckets.visible} visible (${buckets.focused} focused + ${buckets.neutral} neutral); ${buckets.hidden} training-hidden and ${buckets.muted} unread from ${buckets.mutedFeeds} muted sites excluded.`;
   menu=libraryOptions(rawFolders,feeds);
-  const chosen=picker.selectedOptions[0]?.textContent||'Current folder';
-  picker.replaceChildren(new Option(`All Unread (${menu.total})`,'all'));
+  const currentOption=picker.selectedOptions[0];
+  const chosen=currentOption?.value===selected?currentOption.textContent:$('scopeTitle').textContent||'Current folder';
+  const scope=[...menu.folders,...menu.feeds].find(f=>f.value===selected);
+  const all=new Option(`All Unread (${menu.total})`,'all');
+  if(selected!=='all'&&!scope){
+    // Native menus scroll to the selected option. Keep the cleared stack's
+    // hidden selection before All Unread so reopening lands at the top.
+    const current=new Option(chosen.replace(/\s*\(\d+\)\s*$/,'')+' (0)',selected);
+    current.hidden=true;current.disabled=true;
+    picker.replaceChildren(current,all);
+  }else picker.replaceChildren(all);
   if(menu.folders.length){const group=document.createElement('optgroup');group.label='Folders';for(const f of menu.folders)group.append(new Option(`${'\u00a0\u00a0\u00a0'.repeat(f.depth)}${f.title} (${f.count})`,f.value));picker.append(group);}
   if(menu.feeds.length){const group=document.createElement('optgroup');group.label='Feeds';for(const f of menu.feeds)group.append(new Option(`${f.title} (${f.count})`,f.value));picker.append(group);}
-  if(selected!=='all'&&![...menu.folders,...menu.feeds].some(f=>f.value===selected)){
-    // Retain the active scope/title without listing an empty folder as a choice.
-    const current=new Option(chosen.replace(/\s*\(\d+\)\s*$/,'')+' (0)',selected);current.hidden=true;current.disabled=true;picker.add(current);
-  }
   picker.value=selected;
-  const scope=[...menu.folders,...menu.feeds].find(f=>f.value===selected);if(scope)scopeFeeds=scope.feeds;
+  if(scope)scopeFeeds=scope.feeds;
   $('scopeTitle').textContent=selected==='all'?'All Unread':scope?.title||chosen.replace(/\s*\(\d+\)\s*$/,'');
   updateCount();
 }
 function selectedFeeds(){return (selected==='all'?Object.keys(feeds):scopeFeeds).filter(id=>unreadCount(feeds[id])>0);}
 function scopeUnread(){return selected==='all'?menu.total:scopeFeeds.reduce((total,id)=>total+unreadCount(feeds[id]),0);}
 function scopeRead(){return !appUpdating&&!stories.length&&scopeUnread()===0&&(demo||scopeChecked||completedScope===selected);}
+function allUnreadTarget(){
+  if(selected==='all'||!menu.total)return null;
+  return {value:'all',feeds:Object.keys(feeds).filter(id=>unreadCount(feeds[id])>0)};
+}
+function completionDestination(direction){
+  return direction==='down'?allUnreadTarget():nextUnreadScope(rawFolders,feeds,selected);
+}
 function updateCompletion(){
   const complete=scopeRead(),target=complete?nextUnreadScope(rawFolders,feeds,selected):null;
   if(complete&&returnTidy?.active)returnTidy.cancel();
   stage.hidden=complete;$('feedRead').hidden=!complete;document.querySelector('footer').hidden=complete;status.hidden=complete;
   $('feedReadTitle').textContent='Stack cleared';
-  $('feedReadNote').textContent=target?'Swipe up to move to the next feed.':'No unread feeds remain.';
+  const allTarget=complete?allUnreadTarget():null;
+  $('feedReadNote').textContent=target?'Swipe up for the next feed.':allTarget?'This stack is finished.':'No unread feeds remain.';
+  $('allUnreadNote').textContent=allTarget?'Swipe down for All Unread.':'';
+  $('allUnreadButton').hidden=!allTarget;
   $('nextFeedName').textContent=target?'Next: '+target.title:'';$('nextFeedButton').hidden=!target;
   const warmTarget=target||(!appUpdating&&stories.length===1&&scopeUnread()===1?nextUnreadScope(rawFolders,feeds,selected):null);
-  if(warmTarget)warmNextScope(warmTarget);
-  if(!complete||!target){$('scopePreview').hidden=true;}else paintScopePreview();
+  if(!gestureActive&&(warmTarget||allTarget))warmNextScope(warmTarget||allTarget);
+  if(!complete||!(target||allTarget)){$('scopePreview').hidden=true;}else paintScopePreview();
 }
 function warmNextScope(target){
   if(scopePreview?.target.value===target.value&&(scopePreview.loading||scopePreview.stories.length||!navigator.onLine))return;
@@ -256,7 +271,7 @@ function warmNextScope(target){
     record.ready=true;record.loading=false;const targetContent=$('scopePreviewContent');targetContent.replaceChildren();
     if(record.stories[0])fillStory(targetContent,record.stories[0]);
     sizeScopePreview();
-    if(scopeRead())paintScopePreview();prepare(record.stories[1]);
+    if(scopeRead()){locateScopePreview();paintScopePreview();}prepare(record.stories[1]);
   }).catch(error=>{if(token===scopePreviewToken){record.ready=false;record.loading=false;if(error.name==='AbortError')scopePreview=null;}});
 }
 function sizeScopePreview(){
@@ -269,8 +284,11 @@ function sizeScopePreview(){
 }
 function paintScopePreview(){
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  $('scopePreviewDeck').classList.toggle('preview-from-top',completionDirection==='down');
   $('scopePreview').hidden=!scopeRead()||!scopePreview?.ready||!scopePreview.stories.length||completionPull<=0||reduced;
-  scopePreviewTop=Math.max(scopePreview?.top??0,(scopePreview?.bottom??window.innerHeight)-completionPull);
+  scopePreviewTop=completionDirection==='down'
+    ?Math.min(scopePreview?.top??0,-$('scopePreviewDeck').offsetHeight+completionPull)
+    :Math.max(scopePreview?.top??0,(scopePreview?.bottom??window.innerHeight)-completionPull);
   $('scopePreviewDeck').style.transform=`translate3d(0,${scopePreviewTop}px,0)`;
 }
 function locateScopePreview(){
@@ -474,6 +492,7 @@ function render(restored=null){
   content.append(end);applyDeck();finishScopeEntry();
   if(resumeScroll!==null){const y=resumeScroll;resumeScroll=null;queueReadingScroll(y);}
   prepare(stories[1]);
+  if(selected.startsWith('folder:'))checkpointReadingPosition();
   playColdTidy();
 }
 function applyDeck(){
@@ -626,7 +645,7 @@ async function act(action,releaseDx=0,motion={}){
     if(undo){undo.title=action==='defer'?'Sent to bottom of deck':action==='share'?'Shared & marked read':'Marked as read';undoToast.show(undo);if(!demo&&action!=='defer')offline.retainForUndo(s);}else undoToast.clear();
     if(!demo&&(offline.enabled?offline.count<50:stories.filter(item=>!deferred.has(item.story_hash)).length<10))sync({refill:true});
   }catch(error){if(marking){unreadWrites.readFailed(s.story_hash);noteIssue(error);}status.textContent=error.name==='AbortError'?'Share cancelled. Kept unread.':error.message||'Sharing failed. Kept unread.';}
-  finally{tuck?.cancel();departure.cancel();busy=false;resetDrag();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;updateConnection();}
+  finally{tuck?.cancel();departure.cancel();busy=false;resetDrag();if(selected.startsWith('folder:'))checkpointReadingPosition();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;updateConnection();}
 }
 function undoAction(record){
   if(record.scope!==selected||record.demo!==demo)throw new Error('This reading selection has changed.');
@@ -752,15 +771,19 @@ function checkpointReadingPosition(){
   const inset=$('statusBarBackdrop')?.offsetHeight||0;
   const pending=pendingReadingScroll?.hash===story.story_hash;
   const y=pending?pendingReadingScroll.y:Math.max(0,window.scrollY);
-  const scrollY=y>0&&(pending||titleBottom<=inset)?y:0;
+  const folder=selected.startsWith('folder:');
+  const scrollY=y>0&&(folder||pending||titleBottom<=inset)?y:0;
   const position={hash:story.story_hash,scope:selected,scrollY};
   saveReadingPosition(deviceStorage,{
-    ...position,resetDeck:deferred.size>0,createdAt:Date.now(),authenticated:!demo,deckTurn,consumedDemo:demo?[...consumed]:[]
+    ...position,resetDeck:!folder&&deferred.size>0,createdAt:Date.now(),authenticated:!demo,deckTurn,consumedDemo:demo?[...consumed]:[]
   },0);
-  if(!demo&&scrollY&&(checkpointStory!==story||checkpointBody!==story.body)){
+  const following=folder?stories.slice(1,4):[];
+  const queueKey=JSON.stringify(following.map(item=>item.story_hash));
+  if(!demo&&(folder||scrollY)&&(checkpointStory!==story||checkpointBody!==story.body||checkpointQueue!==queueKey)){
     checkpointStory=story;
     checkpointBody=story.body;
-    offline.saveReadingStory(story);
+    checkpointQueue=queueKey;
+    offline.saveReadingStory(story,following);
   }
   return position;
 }
@@ -812,32 +835,73 @@ function resetCompletion(notify=true){
   completionPull=0;completionTarget=null;gestureActive=false;
   if(scopePreviewHideTimer!==null)clearTimeout(scopePreviewHideTimer);scopePreviewHideTimer=null;
   if(notify&&!$('scopePreview').hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-    $('scopePreviewDeck').style.transition='transform 180ms ease-out';$('scopePreviewDeck').style.transform=`translate3d(0,${window.innerHeight}px,0)`;
+    const deck=$('scopePreviewDeck');
+    const outside=completionDirection==='down'?-deck.offsetHeight:window.innerHeight;
+    deck.style.transition='transform 180ms ease-out';
+    deck.style.transform=`translate3d(0,${outside}px,0)`;
     scopePreviewHideTimer=setTimeout(()=>{$('scopePreview').hidden=true;scopePreviewHideTimer=null;},180);
   }else $('scopePreview').hidden=true;
-  $('feedReadContent').style.transition='transform 180ms ease-out';$('feedReadContent').style.transform='';$('nextFeedButton').style.transform='translateX(-50%) scale(.72)';$('nextFeedButton').classList.remove('ready');
+  $('feedReadContent').style.transition='transform 180ms ease-out';
+  $('feedReadContent').style.transform='';
+  for(const id of ['nextFeedButton','allUnreadButton']){
+    $(id).style.transform='translateX(-50%) scale(.72)';
+    $(id).classList.remove('ready');
+  }
+  completionDirection='up';
   if(notify)window.dispatchEvent(new Event('fieldnotes:idle'));
 }
-function moveToNextFeed(expected=null){
-  const target=nextUnreadScope(rawFolders,feeds,selected);
+function moveFromCleared(direction,expected=null){
+  const target=completionDestination(direction);
   if(!scopeRead()||!target||(expected&&target.value!==expected)){resetCompletion();return;}
   const ready=scopePreview?.target.value===target.value&&scopePreview.ready;
+  completionDirection=direction;
   locateScopePreview();paintScopePreview();
-  pendingScopeEnter={scope:target.value,stories:ready?scopePreview.stories:[],hash:ready?scopePreview.stories[0]?.story_hash:null,nodes:ready?Array.from($('scopePreviewContent').childNodes||$('scopePreviewContent').children):[],offset:completionPull>0?Math.max(0,scopePreviewTop-(scopePreview?.top||0)):window.innerHeight};
+  const offset=completionPull>0&&ready?scopePreviewTop-(scopePreview?.top||0):
+    (direction==='down'?-window.innerHeight:window.innerHeight);
+  pendingScopeEnter={
+    scope:target.value,stories:ready?scopePreview.stories:[],hash:ready?scopePreview.stories[0]?.story_hash:null,
+    nodes:ready?Array.from($('scopePreviewContent').childNodes||$('scopePreviewContent').children):[],offset
+  };
   resetCompletion(false);picker.value=target.value;picker.onchange();window.dispatchEvent(new Event('fieldnotes:idle'));
 }
+function paintCompletionPull(direction,distance){
+  const target=completionDestination(direction);
+  if(!target)return;
+  if(completionTarget!==target.value){
+    completionTarget=target.value;
+    completionDirection=direction;
+    warmNextScope(target);
+    locateScopePreview();
+  }
+  completionPull=distance;paintScopePreview();
+  const progress=Math.min(distance/threshold,1);
+  $('feedReadContent').style.transform=`translate3d(0,${direction==='down'?distance:-distance}px,0)`;
+  const button=$(direction==='down'?'allUnreadButton':'nextFeedButton');
+  button.style.transform=`translateX(-50%) scale(${.72+.28*progress})`;
+  button.classList.toggle('ready',progress===1);
+}
 const completionSwipe=bindSwipe($('feedRead'),{
-  canStart:()=>!busy&&!scopeEntryAnimation&&scopeRead()&&Boolean(nextUnreadScope(rawFolders,feeds,selected)),
-  canPullUp:()=>scopeRead()&&Boolean(nextUnreadScope(rawFolders,feeds,selected)),
-  onStart:()=>{completionTarget=nextUnreadScope(rawFolders,feeds,selected)?.value;gestureActive=true;if(scopePreviewHideTimer!==null)clearTimeout(scopePreviewHideTimer);scopePreviewHideTimer=null;$('scopePreviewDeck').style.transition='none';locateScopePreview();$('feedReadContent').style.transition='none';},
-  onMove:()=>{},onPull:distance=>{
-    completionPull=distance;paintScopePreview();const progress=Math.min(distance/threshold,1);
-    $('feedReadContent').style.transform=`translate3d(0,${-distance}px,0)`;
-    $('nextFeedButton').style.transform=`translateX(-50%) scale(${.72+.28*progress})`;$('nextFeedButton').classList.toggle('ready',progress===1);
+  canStart:()=>!busy&&!scopeEntryAnimation&&scopeRead()&&Boolean(completionDestination('up')||completionDestination('down')),
+  canPullUp:()=>scopeRead()&&Boolean(completionDestination('up')),
+  canPullDown:()=>scopeRead()&&Boolean(completionDestination('down')),
+  onStart:()=>{
+    gestureActive=true;
+    if(scopePreviewHideTimer!==null)clearTimeout(scopePreviewHideTimer);scopePreviewHideTimer=null;
+    $('scopePreviewDeck').style.transition='none';
+    $('feedReadContent').style.transition='none';
   },
-  onCancel:resetCompletion,onRelease:(action,dx,motion)=>{if(action==='read'&&motion?.axis==='up')moveToNextFeed(completionTarget);else resetCompletion();}
+  onMove:()=>{},
+  onPull:distance=>paintCompletionPull('up',distance),
+  onPullDown:distance=>paintCompletionPull('down',distance),
+  onCancel:resetCompletion,
+  onRelease:(action,dx,motion)=>{
+    if(completionTarget&&((action==='read'&&motion?.axis==='up')||(action==='defer'&&motion?.axis==='down'))){
+      moveFromCleared(motion.axis,completionTarget);
+    }else resetCompletion();
+  }
 });
-$('nextFeedButton').onclick=()=>moveToNextFeed();
+$('nextFeedButton').onclick=()=>moveFromCleared('up');
+$('allUnreadButton').onclick=()=>moveFromCleared('down');
 $('read').onclick=()=>act('read');$('share').onclick=()=>act('share');
 picker.onchange=()=>{resume=null;resumedLaunchHash=null;scopeEntryAnimation?.cancel();scopeEntryAnimation=null;if(pendingScopeEnter?.scope!==picker.value)pendingScopeEnter=null;scopePreviewToken++;scopePreview=null;completedScope=null;undoToast.clear(false);scanningMore=false;scopeChecked=false;issue='';selected=picker.value;const scope=[...menu.folders,...menu.feeds].find(f=>f.value===selected);scopeFeeds=scope?.feeds||[];version++;stories=[];prepared.clear();scrollReaderTo(0);if(demo)loadSamples();else{if(pendingScopeEnter?.stories.length)stories=pendingScopeEnter.stories;else if(offline.enabled){const ids=selected==='all'?Object.keys(feeds):scopeFeeds;stories=offline.list().filter(story=>ids.includes(String(story.story_feed_id))&&!consumed.has(story.story_hash));}render();sync();}};
 $('account').onclick=async()=>{
@@ -881,14 +945,19 @@ if(auth.hasSession()){
   demo=false;render();updateConnection();
   if(offline.enabled)navigator.storage?.persist?.().catch(()=>{});
   const startupVersion=version;
-  if(!offline.enabled)sync();else Promise.all([offline.load(),resume?.scrollY>0?offline.loadReadingStory():null]).then(([saved,readingStory])=>{
+  if(!offline.enabled)sync();else Promise.all([offline.load(),resume?.hash?offline.loadReadingStory():null]).then(([saved,readingSnapshot])=>{
+    const readingStory=readingSnapshot?.story||readingSnapshot;
     if(demo||startupVersion!==version)return;if(saved){feeds=saved.feeds;rawFolders=saved.folders;options();const ids=selected==='all'?Object.keys(feeds):scopeFeeds;stories=offline.list().filter(story=>ids.includes(String(story.story_feed_id)));
       const pinned=readingStory?.story_hash===resume?.hash&&readingStory&&eligibleStory(readingStory,feeds)&&ids.includes(String(readingStory.story_feed_id))&&
         !saved.pending.some(item=>item.hash===readingStory.story_hash&&item.action==='read')?readingStory:null;
       const current=resume?.hash&&(pinned||stories.find(story=>story.story_hash===resume.hash));
       if(current){
-        stories=[current,...stories.filter(story=>story.story_hash!==current.story_hash)];
-        if(resume.scrollY>0){resumedLaunchHash=current.story_hash;coldTidyPending=false;}
+        const pendingReads=new Set(saved.pending.filter(item=>item.action==='read').map(item=>item.hash));
+        const following=pinned?(readingSnapshot?.following||[]).filter(story=>
+          ids.includes(String(story.story_feed_id))&&eligibleStory(story,feeds)):[];
+        const queue=appendUnread(stories,following,pendingReads);
+        stories=[current,...queue.filter(story=>story.story_hash!==current.story_hash)];
+        if(resume.scrollY>0||selected.startsWith('folder:')){resumedLaunchHash=current.story_hash;coldTidyPending=false;}
         resumeScroll=resume.scrollY;
         resume.positionRestored=true;
       }
@@ -901,7 +970,11 @@ if(auth.hasSession()){
     for(const hash of resume.consumedDemo||[])if(typeof hash==='string'&&hash.startsWith('sample:'))consumed.add(hash);
     selected=[...menu.folders,...menu.feeds].some(item=>item.value===resume.scope)?resume.scope:'all';
     scopeFeeds=[...menu.folders,...menu.feeds].find(item=>item.value===selected)?.feeds||[];
-    deckTurn=Number.isInteger(resume.deckTurn)?resume.deckTurn:0;resumeScroll=resume.scrollY;loadSamples();
+    deckTurn=Number.isInteger(resume.deckTurn)?resume.deckTurn:0;
+    loadSamples();
+    const current=stories.find(story=>story.story_hash===resume.hash);
+    if(current){stories=[current,...stories.filter(story=>story!==current)];resumeScroll=resume.scrollY;render();}
+
   }
   resume=null;
 }

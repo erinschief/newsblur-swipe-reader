@@ -214,3 +214,7 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
   font-size: 20px;
   color: var(--muted);
 }
+
+.next-feed-button.all-unread-button { top: 12px; bottom: auto; }
+.scope-preview-deck.preview-from-top { max-height: 48vh; overflow: hidden; }
+#allUnreadNote:empty { display: none; }
