@@ -175,6 +175,7 @@ undoToast=createUndoToast({button:$('undoToast'),title:$('undoTitle'),subtitle:$
   onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle')),reducedMotion:()=>matchMedia('(prefers-reduced-motion: reduce)').matches
 });
 const topScroll=createScrollToTopTracker();
+let suppressReturnAfterRead=false;
 const returnPositionToast=createUndoToast({
   button:$('returnPositionToast'),title:$('returnPositionTitle'),subtitle:$('returnPositionSubtitle'),
   placement:'top',actionLabel:'tap to return',region:document,
@@ -186,14 +187,17 @@ function scrollReaderTo(y){
   topScroll.reset(window.scrollY);
 }
 for(const type of ['touchstart','touchend','touchcancel','pointerdown','wheel','keydown']){
-  window.addEventListener(type,()=>topScroll.input(),{capture:true,passive:true});
+  window.addEventListener(type,()=>{
+    if(type!=='touchend'&&type!=='touchcancel')suppressReturnAfterRead=false;
+    topScroll.input();
+  },{capture:true,passive:true});
 }
 window.addEventListener('scroll',()=>{
   const y=window.scrollY;
   const previous=topScroll.observe(y);
   if(y>2&&returnPositionToast.active)returnPositionToast.clear(false);
   const hash=card.dataset.storyHash;
-  if(previous===null||!hash||hash!==stories[0]?.story_hash||busy||gestureActive||pendingReadingScroll||
+  if(previous===null||!hash||hash!==stories[0]?.story_hash||busy||gestureActive||pendingReadingScroll||suppressReturnAfterRead||
       document.visibilityState==='hidden'||$('settings').open||$('login').open)return;
   dismissResumeBanner();
   returnPositionToast.show({title:'Return to position?',hash,y:previous});
@@ -1150,6 +1154,8 @@ async function act(action,releaseDx=0,motion={}){
       mark:async()=>{if(!demo){if(!eligibleStory(s,feeds))throw new Error('This story is now hidden or its site is muted. It was kept unread.');marking=true;if(!navigator.onLine){await offline.markRead(s,{hold:fromDrag?5000:0,queueWrite:true});marking=false;return;}if(offline.enabled&&offline.pending)await offline.beforeRead(s.story_hash);if(unreadWrites.active)await unreadWrites.beforeRead(s.story_hash);await api('read',{hash:s.story_hash});unreadWrites.readSucceeded(s.story_hash);offline.markRead(s,{hold:fromDrag?5000:0}).catch(()=>{});marking=false;}},
       advance:async()=>{
         await departure.finished;departure.cancel();deckTurn++;consumed.add(s.story_hash);unreadRevision++;
+        // The previous card's scroll reset can finish after the next card renders.
+        suppressReturnAfterRead=true;
         if(loadReadingPosition(deviceStorage)?.hash===s.story_hash)clearReadingPosition(deviceStorage);
         if(resume?.hash===s.story_hash)resume=null;deferred.delete(s.story_hash);stories=stories.filter(item=>item.story_hash!==s.story_hash);prepared.delete(s.story_hash);
         const feed=feeds[s.story_feed_id],bucket=storyScore(s)>0?'ps':'nt';if(feed)feed[bucket]=Math.max(0,Number(feed[bucket]||0)-1);
@@ -1186,6 +1192,7 @@ function undoAction(record){
     const feed=feeds[record.story.story_feed_id];if(feed)feed[record.bucket]=record.bucketBefore;
   }
   record.story.read_status=0;
+  suppressReturnAfterRead=false;
   const restored=restoreUndoQueue(record,stories,consumed);
   consumed.clear();restored.consumed.forEach(hash=>consumed.add(hash));deferred.clear();restored.deferred.forEach(hash=>deferred.add(hash));
   stories=restored.stories.filter(story=>eligibleStory(story,feeds));deckTurn=record.deckTurn;prepared.set(record.story.story_hash,Promise.resolve(record.story));

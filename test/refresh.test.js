@@ -715,6 +715,19 @@ test('a native-style jump to top offers a return to the same article position wi
   assert.equal(r.get('returnPositionToast').hidden,true);
 });
 
+test('a read advance ignores the previous scroll reset and restores the toast after new reader input',async()=>{
+  const r=await reader({demo:true});await flush();
+  const previous=r.title();
+  r.run('window.scrollY=1400;window.scrollTo=()=>{};gestureActive=true');
+  await r.run("act('read',140)");
+  assert.notEqual(r.title(),previous);
+  assert.equal(r.get('undoToast').hidden,false);
+  r.run("window.scrollY=0;window.dispatchEvent(new Event('scroll'))");
+  assert.equal(r.get('returnPositionToast').hidden,true);
+  r.run("window.dispatchEvent(new Event('touchstart'));topScroll.reset(600);window.dispatchEvent(new Event('scroll'))");
+  assert.equal(r.get('returnPositionToast').hidden,false);
+});
+
 test('a reading checkpoint outside the 50-story cache renders and restores before the network responds',async()=>{
   const storage=readingStorage(),backend=offlineBackendFor([story('A')]);
   let pinned;
