@@ -235,18 +235,68 @@ function isImageCaption(node){
   return (node.getAttribute('itemprop')||'').split(/\s+/).includes('caption')||
     /(?:^|\s)(?:caption|(?:image|photo|figure|media)-?caption|wp-caption-text)(?=\s|$)/i.test(node.getAttribute('class')||'');
 }
-const newsletterLayoutTags=new Set(['DIV','TABLE','THEAD','TBODY','TFOOT','TR','TD','TH']);
+const newsletterLayoutTags=new Set(['DIV','TABLE','THEAD','TBODY','TFOOT','TR','TD','TH',
+  'CAPTION','COLGROUP','COL','H1','H5','H6','SPAN','CENTER','SMALL','SUB','U','S','STRIKE','FONT','DL','DT','DD']);
+const emailPresentation=/^(?:background(?:-color|-image|-position|-size|-repeat)?|border(?:-(?:top|right|bottom|left))?(?:-(?:color|style|width))?|border-(?:radius|collapse|spacing|(?:top|bottom)-(?:left|right)-radius)|font(?:-family|-size|-style|-weight|-variant)?|line-height|letter-spacing|word-spacing|color|text-(?:align|decoration(?:-line|-color|-style)?|indent|transform|shadow)|vertical-align|(?:min-|max-)?(?:width|height)|(?:margin|padding)(?:-(?:top|right|bottom|left))?|display|float|clear|white-space|word-break|overflow-wrap|direction|table-layout|box-sizing|box-shadow|opacity|list-style-type)$/;
+const emailStyleFunctions=new Set(['rgb','rgba','hsl','hsla','linear-gradient','radial-gradient','calc','min','max','clamp']);
+
+function applyEmailPresentation(source,target){
+  const style=target.style;
+  const legacyLength=name=>{
+    const value=source.getAttribute(name)?.trim();
+    return /^\d{1,4}(?:\.\d+)?%?$/.test(value||'')?value.replace(/(\d)$/,'$1px'):'';
+  };
+  const width=legacyLength('width'),height=legacyLength('height');
+  if(width)style.width=width;
+  if(height)style.height=height;
+  const align=source.getAttribute('align');
+  if(align==='center'&&target.tagName==='TABLE')style.marginInline='auto';
+  else if(align)style.textAlign=align;
+  const valign=source.getAttribute('valign'),color=source.getAttribute('bgcolor');
+  if(valign)style.verticalAlign=valign;
+  if(color)style.backgroundColor=color;
+  if(target.tagName==='TABLE'){
+    for(const name of ['border','cellpadding','cellspacing']){
+      const value=source.getAttribute(name);
+      if(/^\d{1,2}$/.test(value||''))target.setAttribute(name,value);
+    }
+  }
+  if(target.tagName==='FONT')for(const name of ['color','face','size']){
+    const value=source.getAttribute(name);
+    if(value)target.setAttribute(name,value);
+  }
+  const declarations=source.getAttribute('style');
+  const inline=declarations?document.createElement('span').style:null;
+  // Parse in detached CSSOM so the page CSP can keep blocking raw inline styles.
+  if(inline)inline.cssText=declarations;
+  for(const property of Array.from(inline||[])){
+    const value=inline.getPropertyValue(property);
+    // Use browser-parsed declarations. Exclude external resources, custom CSS,
+    // and properties that could position email content outside the card.
+    if(!emailPresentation.test(property)||/[\\]/.test(value)||
+       Array.from(value.matchAll(/([\w-]+)\(/g),match=>match[1].toLowerCase()).some(name=>!emailStyleFunctions.has(name)))continue;
+    if(property==='display'&&/^(?:contents|list-item)$/.test(value))continue;
+    if(property==='min-width'&&value!=='0px'&&value!=='0')continue;
+    style.setProperty(property,value);
+  }
+  if(/^(?:TABLE|IMG)$/.test(target.tagName)){
+    if(style.width&&CSS.supports('width',`min(100%, ${style.width})`))style.width=`min(100%, ${style.width})`;
+    if(style.maxWidth&&CSS.supports('max-width',`min(100%, ${style.maxWidth})`))style.maxWidth=`min(100%, ${style.maxWidth})`;
+  }
+}
+
 function copyArticleNode(node,parent,base,source,descriptions,newsletter){
   if(node.nodeType===3){parent.append(document.createTextNode(node.textContent));return;}
   if(node.nodeType!==1||droppedTags.has(node.tagName))return;
   if(!source&&node.tagName==='A'&&(node.getAttribute('role')==='doc-backlink'||
     /^#(?:fnref|footnote-ref|cite_ref)/i.test(node.getAttribute('href')||'')))return;
   let el=parent;
-  if(source&&isImageCaption(node)){
+  if(source&&newsletter!=='html'&&isImageCaption(node)){
     el=document.createElement('span');el.className='article-caption';parent.append(el);
   }else if(articleTags.has(node.tagName)||newsletter==='html'&&newsletterLayoutTags.has(node.tagName)||newsletter&&node.tagName==='DIV'){
     if(node.tagName==='IMG'&&!webUrl(node.getAttribute('src'),base))return;
     el=document.createElement(node.tagName);
+    if(newsletter==='html')applyEmailPresentation(node,el);
     if(newsletter==='html'&&['TD','TH'].includes(node.tagName)){
       el.colSpan=Math.max(1,Math.min(12,Number(node.getAttribute('colspan'))||1));
       el.rowSpan=Math.max(1,Math.min(30,Number(node.getAttribute('rowspan'))||1));
@@ -274,7 +324,7 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter){
             const width=Number(node.getAttribute('width')),height=Number(node.getAttribute('height'));
             if(newsletter&&width>1&&width<=4096&&height>1&&height<=4096){el.width=Math.round(width);el.height=Math.round(height);}
             const secondary=width>0&&width<240||height>0&&height<=64||/\b(?:logo|icon)\b/i.test(description);
-            if(secondary){
+            if(secondary&&newsletter!=='html'){
               el.className='article-image-small';
               if(width>0)el.style.maxWidth=`min(100%, ${Math.min(220,Math.round(width))}px)`;
               if(height>0&&!(width>0))el.style.maxHeight=Math.min(220,Math.round(height))+'px';
@@ -310,12 +360,45 @@ function clean(html,base=stories[0]?.story_permalink||location.href,descriptions
   cleanArticleControls(source,base,newsletter);
   if(newsletter)labelNewsletterImageLinks(source,base);
   const out=document.createDocumentFragment();
+  if(newsletter==='html'){
+    const email=document.createElement('div');email.className='newsletter-email';
+    const layout=document.createElement('div');layout.className='newsletter-email-layout';
+    const message=document.createElement('div');
+    applyEmailPresentation(source.body,message);
+    for(const node of source.body.childNodes)copyArticleNode(node,message,base,source,descriptions,newsletter);
+    layout.append(message);email.append(layout);out.append(email);
+    let imageFitPending=false;
+    email.addEventListener('load',()=>{
+      if(imageFitPending)return;
+      imageFitPending=true;
+      requestAnimationFrame(()=>{imageFitPending=false;fitNewsletter(email,true);});
+    },true);
+    requestAnimationFrame(()=>fitNewsletter(email));
+    return out;
+  }
   for(const node of source.body.childNodes)copyArticleNode(node,out,base,source,descriptions,newsletter);
   for(const image of out.querySelectorAll?.('img[src]')||[]){
     const block=articleImageBlock(out,image);
     if(block&&!block.textContent.trim())image.classList.add('article-image-preview');
   }
   return out;
+}
+
+const newsletterWidths=new WeakMap();
+function fitNewsletter(email,force=false){
+  const available=email?.clientWidth;
+  if(!available||!force&&newsletterWidths.get(email)===available)return;
+  newsletterWidths.set(email,available);
+  const layout=email.firstElementChild;
+  layout.style.removeProperty('width');
+  layout.style.removeProperty('zoom');
+  const natural=layout.scrollWidth;
+  if(natural>available+1){
+    layout.style.width=natural+'px';
+    // Zoom affects layout height along with the visual scale, so the page can
+    // still scroll naturally to the next article action below the email.
+    layout.style.zoom=String(available/Math.max(natural,layout.scrollWidth));
+  }
 }
 
 function webUrl(value,base){
@@ -910,7 +993,7 @@ function fillStory(target,s){
   h.append(storyTitleLink(storyTitle,linkUrl));
   if(newsletterView(s)){
     const button=document.createElement('button');button.type='button';button.className='newsletter-view-button';
-    button.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><circle cx="15" cy="10" r="6"/><path d="M9 7 17 21H1z"/></svg>';
+    button.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M11.86 8A7.4 7.4 0 1 1 7.9 15.4"/><path d="M8.5 2 16 15.4H1Z"/></svg>';
     button.onclick=()=>{
       if(stories[0]!==s||busy)return;
       senderViews.set(String(s.story_feed_id),newsletterView(s)==='html'?'plain':'html');
@@ -1089,6 +1172,8 @@ function render(restored=null){
   playColdTidy();
 }
 function applyDeck(){
+  fitNewsletter(content.querySelector?.('.newsletter-email'));
+  fitNewsletter(nextContent.querySelector?.('.newsletter-email'));
   deckPose=deckLayout(deckTurn);paperHeight=card.offsetHeight;
   paper.style.transform=paperTransform(deckPose.top,paperHeight);
   renderNext();updateRefresh();stage.dataset.depth=String(isRefreshing()&&!card.dataset.storyHash?4:Math.min(stories.length,4));
