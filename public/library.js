@@ -27,10 +27,10 @@ export function appendUnread(current,incoming,consumed=new Set(),deferred=new Se
 }
 
 // Only this page's in-memory Set owns the deferred FIFO. Nothing is persisted.
-export function sendToBottom(queue,deferred){
+export function sendToBottom(queue,deferred,consumed){
   const current=queue[0];if(!current)return queue;
   deferred.delete(current.story_hash);deferred.add(current.story_hash);
-  return appendUnread([], [...queue.slice(1),current],new Set(),deferred,false);
+  return appendUnread([], [...queue.slice(1),current],consumed,deferred,false);
 }
 
 // Keep zero-count entries only to find the completed scope's position. Targets

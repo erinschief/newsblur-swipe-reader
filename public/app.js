@@ -972,12 +972,8 @@ async function act(action,releaseDx=0,motion={}){
   try{
     await commitAction(action,{
       defer:async()=>{
-        await departure.finished;stories=sendToBottom(stories,deferred);deckTurn++;
-        // Load remaining ordinary unread before cycling deferred cards when the
-        // account has more unread than the buffered deck.
-        if(!demo&&!stories.some(item=>!deferred.has(item.story_hash))&&menu.total>stories.length)await sync({refill:true});
+        await departure.finished;stories=sendToBottom(stories,deferred,consumed);deckTurn++;
         if(resume?.hash===s.story_hash)resume=null;
-        stories=appendUnread([],stories,consumed,deferred,false);
         scrollReaderTo(0);status.textContent=stories.length===1?'Only one unread card remains in this scope. Kept unread.':'Sent to the bottom. Kept unread in NewsBlur.';
       },
       share:()=>{if(!navigator.share)throw new Error('Native sharing needs Safari on HTTPS. Your article is still unread.');return navigator.share({url:s.story_permalink});},
@@ -996,8 +992,17 @@ async function act(action,releaseDx=0,motion={}){
       await tuck.finished;
     }
     if(undo){undo.title=action==='defer'?'Sent to bottom of deck':action==='share'?'Shared & marked read':'Marked as read';undoToast.show(undo);if(!demo&&action!=='defer')offline.retainForUndo(s);}else undoToast.clear();
-    const refillDownload=offline.enabled&&offline.limit>0&&Number.isFinite(offline.limit);
-    if(!demo&&(refillDownload?offline.count<offline.limit:stories.filter(item=>!deferred.has(item.story_hash)).length<10))sync({refill:true});
+    if(!demo){
+      const lowDeck=stories.filter(item=>!deferred.has(item.story_hash)).length<10;
+      if(action==='defer'){
+        // Moving an unread card never drains offline storage. Fill a short
+        // selection in the background only if it has unread stories beyond its buffer.
+        if(lowDeck&&scopeUnread()>stories.length&&!syncing&&!syncAgain&&!scanningMore)sync({refill:true});
+      }else{
+        const refillDownload=offline.enabled&&offline.limit>0&&Number.isFinite(offline.limit);
+        if(refillDownload?offline.count<offline.limit:lowDeck)sync({refill:true});
+      }
+    }
   }catch(error){if(marking){unreadWrites.readFailed(s.story_hash);noteIssue(error);}status.textContent=error.name==='AbortError'?'Share cancelled. Kept unread.':error.message||'Sharing failed. Kept unread.';}
   finally{tuck?.cancel();departure.cancel();busy=false;resetDrag();if(selected.startsWith('folder:'))checkpointReadingPosition();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;updateConnection();}
 }

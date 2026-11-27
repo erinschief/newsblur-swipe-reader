@@ -200,6 +200,49 @@ test('send-to-bottom undo restores the original card and queue without a network
   await r.get('undoToast').onclick();assert.equal(r.title(),title);assert.equal(r.get('cardContent').children[0],original);assert.equal(r.run('menu.total'),3);assert.equal(r.run('deferred.size'),0);assert.equal(r.requests.length,0);
 });
 
+test('repeated rotations of a complete four-card folder never wait for the account unread total',async()=>{
+  const r=await reader(),account=metadata(4);
+  account.feeds[2]={feed_title:'Other feed',active:true,nt:80};
+  account.folders.push({Other:[2]});
+  const stories=['A','B','C','D'].map(story);
+  r.requests[0].resolve(account);await flush();
+  r.requests[1].resolve({stories,has_more:false});await flush();
+  r.get('picker').value='folder:["Fixture"]';r.get('picker').onchange();
+  r.requests[2].resolve({stories,has_more:false});r.requests[3].resolve(account);await flush();
+  assert.equal(r.get('count').textContent,'4');
+  for(const next of ['B','C','D','A','B','C','D','A','B','C','D','A']){
+    const action=r.run("dragging=gestureActive=true;act('defer',0,{axis:'down',dy:150})");
+    await flush();
+    assert.equal(r.run('busy'),false,'the swipe completes from its local queue');
+    assert.equal(r.title(),'Story '+next);
+    await action;
+  }
+  assert.equal(r.requests.length,4,'fully loaded folders do not trigger a refresh on each move');
+  assert.equal(r.get('count').textContent,'4');
+  assert.equal(r.run('menu.total'),84);
+  assert.equal(r.run('consumed.size'),0);
+});
+
+test('a short buffer refills once in the background while deferred cards keep cycling',async()=>{
+  const r=await reader(),account=metadata(6),initial=['A','B','C','D'].map(story);
+  r.requests[0].resolve(account);await flush();
+  r.requests[1].resolve({stories:initial,has_more:true});await flush();
+  for(const next of ['B','C','D','A','B']){
+    const action=r.run("dragging=gestureActive=true;act('defer',0,{axis:'down',dy:150})");
+    await flush();
+    assert.equal(r.run('busy'),false);
+    assert.equal(r.title(),'Story '+next);
+    await action;
+  }
+  assert.equal(r.requests.length,3,'only one refresh is pending across repeated swipes');
+  assert.equal(r.requests[2].path,'feeds');
+  r.requests[2].resolve(account);await flush();
+  r.requests[3].resolve({stories:[...initial,story('E'),story('F')],has_more:false});await flush();
+  assert.equal(r.requests.length,4,'additional swipes did not queue another refresh');
+  assert.equal(r.title(),'Story B');
+  assert.equal(r.run("stories.slice(1,3).map(story=>story.story_hash).join('')"),'EF');
+});
+
 test('successful sharing can undo its read state without sharing twice; cancellation creates no toast',async()=>{
   let shares=0;const r=await reader({demo:true,share:async()=>{shares++;}}),first=r.title();r.run('dragging=gestureActive=true;');await r.run("act('share',-130)");await r.get('undoToast').onclick();assert.equal(r.title(),first);assert.equal(shares,1);assert.equal(r.run('menu.total'),3);
   const cancelled=await reader({demo:true,share:async()=>{throw Object.assign(new Error('Cancelled'),{name:'AbortError'});}}),before=cancelled.title();cancelled.run('dragging=gestureActive=true;');await cancelled.run("act('share',-130)");assert.equal(cancelled.title(),before);assert.equal(cancelled.get('undoToast').hidden,true);
