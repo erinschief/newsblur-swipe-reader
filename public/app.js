@@ -34,7 +34,7 @@ let completedScope=null,completionPull=0,completionTarget=null,completionDirecti
 let deckPose=deckLayout(0),previewStory=null,pendingBody=null;
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
 const prepared=new Map(),consumed=new Set(),deferred=new Set(),renderedBodies=new WeakMap(),readingBadges=new WeakMap();
-const storyThumbnails=new WeakMap(),imageFeedBodies=new WeakMap(),comicAltText=new WeakMap(),tumblrImageCallouts=new WeakMap();
+const storyThumbnails=new WeakMap(),imageFeedBodies=new WeakMap(),comicAltText=new WeakMap();
 let allScopeStart=[];
 const recentScopeStarts=new Map();
 const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
@@ -212,7 +212,11 @@ function findFootnote(link,url,base,source){
   if(note.contains(link)||!note.textContent.trim())return null;
   return note;
 }
-function copyArticleNode(node,parent,base,source){
+function imageDescription(image){
+  const alt=image.getAttribute('alt')?.trim(),title=image.getAttribute('title')?.trim();
+  return [alt,title].find(text=>text&&!/^(?:image|photo|picture|alt)$/i.test(text))||'';
+}
+function copyArticleNode(node,parent,base,source,descriptions){
   if(node.nodeType===3){parent.append(document.createTextNode(node.textContent));return;}
   if(node.nodeType!==1||droppedTags.has(node.tagName))return;
   if(!source&&node.tagName==='A'&&(node.getAttribute('role')==='doc-backlink'||
@@ -237,9 +241,9 @@ function copyArticleNode(node,parent,base,source){
               el.setAttribute('aria-expanded','false');
             }
           }else{
-            const callout=tumblrImageCallouts.get(node);
-            el.src=url.href;el.loading='lazy';el.alt=callout??(node.getAttribute('alt')||'');
-            if(callout)el.title=callout;
+            const description=imageDescription(node)||descriptions?.get(articleImageKey(url.href))||'';
+            el.src=url.href;el.loading='lazy';el.alt=description;
+            if(description)el.title=description;
             if(source&&isXkcdComicImage(url.href))comicAltText.set(el,[node.getAttribute('title')?.trim(),el.alt.trim()]);
             if(source)makeArticleImage(el,Boolean(node.closest?.('a')));
           }
@@ -248,9 +252,9 @@ function copyArticleNode(node,parent,base,source){
     }
     parent.append(el);
   }
-  for(const child of node.childNodes)copyArticleNode(child,el,base,source);
+  for(const child of node.childNodes)copyArticleNode(child,el,base,source,descriptions);
 }
-function normalizeTumblrImageLabels(source,base,{collect=false,descriptions}={}){
+function removeTumblrImageLabels(source,base){
   const labels=new Set(source.body.querySelectorAll?.('.tmblr-alt-text-helper')||[]);
   // Some extracted Tumblr markup has lost the helper's class but retained its label.
   let isTumblr=false;
@@ -260,30 +264,14 @@ function normalizeTumblrImageLabels(source,base,{collect=false,descriptions}={})
       if(child.textContent?.trim()==='ALT'&&!child.querySelector?.('.tmblr-alt-text-helper'))labels.add(child);
     }
   }
-  const labeledImages=new Set();
-  for(const label of labels){
-    if(label.textContent.trim()!=='ALT')continue;
-    const image=label.parentElement?.closest('figure')?.querySelector('img');
-    if(image)labeledImages.add(image);
-    label.remove();
-  }
-  for(const image of source.body.querySelectorAll?.('img[src]')||[]){
-    let url;
-    try{url=new URL(image.getAttribute('src'),base);}catch{continue;}
-    if(!isTumblr&&!labeledImages.has(image)&&!/(?:^|\.)media\.tumblr\.com$/.test(url.hostname))continue;
-    const value=image.getAttribute('alt')?.trim();
-    const alt=value&&!/^(?:image|photo|picture|alt)$/i.test(value)?value:'';
-    const key=descriptions?articleImageKey(url.href):'';
-    if(collect){if(key&&alt)descriptions.set(key,alt);continue;}
-    tumblrImageCallouts.set(image,alt||descriptions?.get(key)||'');
-  }
+  for(const label of labels)if(label.textContent.trim()==='ALT')label.remove();
   return labels.size>0;
 }
 function clean(html,base=stories[0]?.story_permalink||location.href,descriptions){
   const source=new DOMParser().parseFromString(html||'','text/html');
-  normalizeTumblrImageLabels(source,base,{descriptions});
+  removeTumblrImageLabels(source,base);
   const out=document.createDocumentFragment();
-  for(const node of source.body.childNodes)copyArticleNode(node,out,base,source);
+  for(const node of source.body.childNodes)copyArticleNode(node,out,base,source,descriptions);
   return out;
 }
 
@@ -291,20 +279,31 @@ function imageFeedInfo(story){
   if(!imageFeedBodies.has(story)){
     const html=story.story_content||'';
     let preferred,descriptions;
-    if(/<img\b/i.test(html)&&(/imgs\.xkcd\.com\/comics\//i.test(html)||excerpt(story))){
+    if(/<img\b/i.test(html)){
       const source=new DOMParser().parseFromString(html,'text/html');
       const base=story.story_permalink||location.href;
-      const pictures=Array.from(source.body.querySelectorAll?.('img[src]')||[],image=>{
-        const src=image.getAttribute('src')?.trim();
-        try{return src?new URL(src,base).href:'';}catch{return '';}
-      }).filter(url=>/^https?:/.test(url));
+      let hasImage=false,hasComic=false;
       descriptions=new Map();
-      const hadBadges=normalizeTumblrImageLabels(source,base,{collect:true,descriptions});
-      const text=source.body.textContent?.trim()||'';
+      for(const image of source.body.querySelectorAll?.('img[src]')||[]){
+        const src=image.getAttribute('src')?.trim();
+        if(!src)continue;
+        let url;
+        try{url=new URL(src,base).href;}catch{continue;}
+        const key=articleImageKey(url);
+        if(!key)continue;
+        hasImage=true;
+        hasComic||=isXkcdComicImage(url);
+        const description=imageDescription(image);
+        if(description)descriptions.set(key,description);
+      }
       // Keep complete visual posts in their feed format. Their short or empty
       // text would otherwise trigger extraction that can omit the image or hover text.
-      const titleOnly=hadBadges&&text===decodeStoryTitle(story.story_title||'',document).trim();
-      if(pictures.some(url=>isXkcdComicImage(url))||(pictures.length&&(!text||titleOnly)))preferred=html;
+      if(hasComic)preferred=html;
+      else if(hasImage&&excerpt(story)){
+        const hadBadges=removeTumblrImageLabels(source,base);
+        const text=source.body.textContent?.trim()||'';
+        if(!text||(hadBadges&&text===decodeStoryTitle(story.story_title||'',document).trim()))preferred=html;
+      }
     }
     imageFeedBodies.set(story,{preferred,descriptions});
   }
@@ -664,7 +663,10 @@ function fillStory(target,s){
   const body=document.createElement('div');body.className='body';
   const url=s.image_urls?.[0],key=articleImageKey(url);
   if(key){
-    const image=document.createElement('img');image.className='thumbnail';image.alt='';makeArticleImage(image);
+    const image=document.createElement('img');image.className='thumbnail';
+    image.alt=imageFeedInfo(s).descriptions?.get(key)||'';
+    if(image.alt)image.title=image.alt;
+    makeArticleImage(image);
     storyThumbnails.set(body,{image,url,key});target.append(image);
   }
   readingBadges.set(body,reading);renderStoryBody(body,s);target.append(body);return body;

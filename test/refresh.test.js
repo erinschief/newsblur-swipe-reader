@@ -964,28 +964,30 @@ test('a comic caption already in the feed is deduplicated by its full text',asyn
   assert.equal(prose.removed,undefined);
 });
 
-test('Tumblr image descriptions go to native image metadata and badges leave the article body',async()=>{
+test('image descriptions become native callout metadata across publishers and Tumblr badges leave the body',async()=>{
   const r=await reader({demo:true});
-  function picture(name,alt){
-    const attributes={src:`https://64.media.tumblr.com/${name}.png`,alt};
+  function picture(src,alt,title){
+    const attributes={src,alt,title};
     return {tagName:'IMG',nodeType:1,childNodes:[],getAttribute:key=>attributes[key]};
   }
-  const described=picture('one','A journal and a red bunny.'),extracted=picture('one',''),generic=picture('two','image');
-  const figure={querySelector:()=>described};
-  const badge={textContent:'ALT',parentElement:{closest:()=>figure},remove(){this.removed=true;}};
-  const source=(images,labels=[])=>({body:{querySelectorAll:selector=>selector==='.tmblr-alt-text-helper'?labels:selector==='img[src]'?images:[]}});
-  const base='https://mothcub.tumblr.com/post/1',descriptions=new Map();
-  const normalize=r.run('normalizeTumblrImageLabels'),copy=r.run('copyArticleNode');
-  normalize(source([described],[badge]),base,{collect:true,descriptions});
-  const article=source([extracted,generic]);
-  normalize(article,base,{descriptions});
-  const fragment=new Element();copy(extracted,fragment,base,article);copy(generic,fragment,base,article);
+  const described=picture('https://publisher.example/art-640x480.png','A journal and a red bunny.','Spring arts'),
+    extracted=picture('https://publisher.example/art.png',''),
+    titled=picture('https://publisher.example/garden.png',null,'A tree in the garden.'),
+    generic=picture('https://64.media.tumblr.com/anonymous.png','image');
+  const badge={textContent:'ALT',remove(){this.removed=true;}};
+  const source={body:{querySelectorAll:selector=>selector==='.tmblr-alt-text-helper'?[badge]:[]}};
+  const base='https://publisher.example/feed/story';
+  const copy=r.run('copyArticleNode'),fragment=new Element();
+  const descriptions=new Map([[logic.articleImageKey(described.getAttribute('src')),r.run('imageDescription')(described)]]);
+  r.run('removeTumblrImageLabels')(source,base);
+  for(const image of [described,extracted,titled,generic])copy(image,fragment,base,source,descriptions);
   assert.equal(badge.removed,true);
-  assert.equal(fragment.children.length,2);
-  assert.equal(fragment.children[0].alt,'A journal and a red bunny.');
-  assert.equal(fragment.children[0].title,'A journal and a red bunny.');
-  assert.equal(fragment.children[1].alt,'');
-  assert.equal(fragment.children[1].title,undefined);
+  assert.deepEqual(fragment.children.map(image=>[image.alt,image.title]),[
+    ['A journal and a red bunny.','A journal and a red bunny.'],
+    ['A journal and a red bunny.','A journal and a red bunny.'],
+    ['A tree in the garden.','A tree in the garden.'],
+    ['',undefined]
+  ]);
 });
 
 test('title tap opens feed training, stages real story tags, and verifies saves before closing',async()=>{
