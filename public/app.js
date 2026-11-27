@@ -767,7 +767,7 @@ function fillStory(target,s){
   trainingButton.dataset.trainStory=s.story_hash;
   trainingButton.setAttribute('aria-label','Train from story');trainingButton.setAttribute('aria-haspopup','dialog');
   trainingButton.setAttribute('aria-controls','training');
-  trainingButton.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H6a2 2 0 0 0-2 2v4h1a2 2 0 0 1 0 4H4v5a2 2 0 0 0 2 2h4v-1a2 2 0 0 1 4 0v1h4a2 2 0 0 0 2-2v-5h-1a2 2 0 0 1 0-4h1V5a2 2 0 0 0-2-2h-2v1a2 2 0 0 1-4 0z"/></svg>';
+  trainingButton.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H6a2 2 0 0 0-2 2v4h1a2 2 0 0 1 0 4H4v5a2 2 0 0 0 2 2h4v-1a2 2 0 0 1 4 0v1h4a2 2 0 0 0 2-2v-5h-1a2 2 0 0 1 0-4h1V5a2 2 0 0 0-2-2h-2v1a2 2 0 0 1-4 0z"/></svg>';
   const trainingControl=document.createElement('span');trainingControl.className='train-story-control';
   const separator=document.createElement('span');separator.textContent=storyDetailsSeparator;separator.setAttribute('aria-hidden','true');
   trainingControl.append(separator,trainingButton);m.append(trainingControl);
