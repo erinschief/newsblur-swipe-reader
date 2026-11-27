@@ -1341,6 +1341,7 @@ for(const type of ['touchstart','pointerdown'])document.addEventListener(type,ev
   const hint=$('edgeOpenHint');if(edgeOpenTimer===null&&edgeAwaitingTap&&event.target!==hint&&!hint.contains?.(event.target))dismissEdgeOpen();
 },{capture:true,passive:true});
 document.addEventListener('keydown',event=>{
+  if(event.key==='Tab'||(event.target===picker&&event.key!=='Escape'))delete picker.dataset.pointerFocus;
   if(event.key==='Escape'){dismissEdgeOpen();edgeSwipe.reset({notify:false});cancelEdgeOpen();}
   if((event.key==='Enter'||event.key===' ')&&openArticleImage(event.target?.closest?.('img[data-viewer-image]'),true))event.preventDefault();
 });
@@ -1459,6 +1460,9 @@ picker.onchange=()=>{
   render();sync({opening:true});
 };
 bindNativePickerHold(picker);
+for(const type of ['pointerdown','touchstart']){
+  picker.addEventListener(type,()=>{picker.dataset.pointerFocus='';},{passive:true});
+}
 $('account').onclick=async()=>{
   undoToast.clear(false);
   if(auth.hasSession()){
