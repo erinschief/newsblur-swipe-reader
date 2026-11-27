@@ -92,7 +92,11 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
 
 .edge-open-hint.awaiting-tap{pointer-events:auto;touch-action:manipulation;cursor:pointer;text-decoration:none}
 .edge-open-hint[data-edge=left]{left:16px;right:auto}
-.body .comic-alt{display:block;margin:8px 0 18px;color:var(--muted)}
+.body figure:has(img[src]){margin:0 0 22px}
+.body figure img[src]:not(figcaption img,.article-caption img),.body img.article-image-preview{display:block;width:100%;height:auto}
+.body :is(figcaption,.article-caption,.comic-alt){display:block;margin-block:8px 0;color:var(--muted);font-size:calc(var(--reading-size)*.82);line-height:1.5}
+.body :is(figcaption,.article-caption) p{margin:0;font-size:inherit}
+.body .comic-alt{margin-bottom:18px}
 .body > .article-lead{display:block;margin:0 0 20px}
 .body > .article-lead img{display:block}
 

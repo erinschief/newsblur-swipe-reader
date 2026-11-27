@@ -227,13 +227,20 @@ function imageDescription(image){
   const alt=image.getAttribute('alt')?.trim(),title=image.getAttribute('title')?.trim();
   return [alt,title].find(text=>text&&!/^(?:image|photo|picture|alt)$/i.test(text))||'';
 }
+function isImageCaption(node){
+  if(!['DIV','P','SPAN'].includes(node.tagName)||node.querySelector?.('img,figure'))return false;
+  return (node.getAttribute('itemprop')||'').split(/\s+/).includes('caption')||
+    /(?:^|\s)(?:caption|(?:image|photo|figure|media)-?caption|wp-caption-text)(?=\s|$)/i.test(node.getAttribute('class')||'');
+}
 function copyArticleNode(node,parent,base,source,descriptions){
   if(node.nodeType===3){parent.append(document.createTextNode(node.textContent));return;}
   if(node.nodeType!==1||droppedTags.has(node.tagName))return;
   if(!source&&node.tagName==='A'&&(node.getAttribute('role')==='doc-backlink'||
     /^#(?:fnref|footnote-ref|cite_ref)/i.test(node.getAttribute('href')||'')))return;
   let el=parent;
-  if(articleTags.has(node.tagName)){
+  if(source&&isImageCaption(node)){
+    el=document.createElement('span');el.className='article-caption';parent.append(el);
+  }else if(articleTags.has(node.tagName)){
     el=document.createElement(node.tagName);
     if(node.tagName==='A'||node.tagName==='IMG'){
       const attribute=node.tagName==='A'?'href':'src';
@@ -284,6 +291,10 @@ function clean(html,base=stories[0]?.story_permalink||location.href,descriptions
   removeTumblrImageLabels(source,base);
   const out=document.createDocumentFragment();
   for(const node of source.body.childNodes)copyArticleNode(node,out,base,source,descriptions);
+  for(const image of out.querySelectorAll?.('img[src]')||[]){
+    const block=articleImageBlock(out,image);
+    if(block&&!block.textContent.trim())image.classList.add('article-image-preview');
+  }
   return out;
 }
 
@@ -756,14 +767,19 @@ function renderLinkedStory(body,story,state){
   heading.replaceChildren(storyTitleLink(title,post.targetUrl));
   renderedBodies.set(body,{...state,heading,article});
 }
-function promoteTrailingLead(fragment,image){
-  if(comicAltText.has(image))return;
-  // Move the complete image block so its link, caption and alt text travel with it.
+function articleImageBlock(fragment,image){
   let block=image;
   while(block.parentNode!==fragment){
     block=block.parentNode;
-    if(!['A','P','FIGURE'].includes(block?.tagName))return;
+    if(!['A','P','FIGURE'].includes(block?.tagName))return null;
   }
+  return block;
+}
+function promoteTrailingLead(fragment,image){
+  if(comicAltText.has(image))return;
+  // Move the complete image block so its link, caption and alt text travel with it.
+  const block=articleImageBlock(fragment,image);
+  if(!block)return;
   const caption=block.querySelector('figcaption')?.textContent.trim()||'';
   if(block.textContent.trim()!==caption||fragment.textContent.trim().length-caption.length<200)return;
   const spacing=node=>node?.nodeName==='BR'||node?.nodeType===3&&!node.textContent.trim();
