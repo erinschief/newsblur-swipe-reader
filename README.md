@@ -1,4 +1,4 @@
-# Fieldnotes — NewsBlur swipe reader
+# On Deck — NewsBlur swipe reader
 
 A single-user iPhone Home Screen reader. No build step or third-party runtime dependencies. Node 22+.
 
@@ -26,7 +26,7 @@ This is a **project site**, separate from your existing account site. It uses `h
 2. Future pushes to main publish through **Actions → pages build and deployment**. The separate **Validate iPhone web app** workflow checks the tests.
 3. Wait for a successful deployment, then open the Pages URL shown in the workflow on your iPhone in **Safari**.
 4. Wait for **Ready for offline use**, then choose **Share → Add to Home Screen → Open as Web App → Add**.
-5. Launch Fieldnotes from the Home Screen. Wait for **Saved on this device**, turn on Airplane Mode, fully close the app, then reopen it. Sample reading, scrolling, and marking samples read must still work.
+5. Launch On Deck from the Home Screen. Wait for **Saved on this device**, turn on Airplane Mode, fully close the app, then reopen it. Sample reading, scrolling, and marking samples read must still work.
 
 GitHub supports one account site plus a project site per repository. This repository and its Pages website are public. NewsBlur credentials and tokens are not included in either; they remain in device-local website storage. GitHub's limits include a 1 GB published site and a soft 100 GB/month bandwidth limit—this app is far smaller. See https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits and https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages .
 
@@ -34,11 +34,11 @@ The site is live at https://erinschief.github.io/newsblur-swipe-reader/public/. 
 
 ### Offline behavior and updates
 
-The app shell is cached by a service worker. In **Settings → Offline reading**, choose **0**, **Oldest 50** (default), **Oldest 100**, or **All unread**. The selection applies across the connected account. Fieldnotes keeps visible unread articles oldest first in IndexedDB and saves available article images in Cache Storage. OAuth credentials and API responses are kept out of these caches. Choosing **0** clears saved article bodies and images while keeping bookmarks and queued read changes.
+The app shell is cached by a service worker. In **Settings → Offline reading**, choose **0**, **Oldest 50** (default), **Oldest 100**, or **All unread**. The selection applies across the connected account. On Deck keeps visible unread articles oldest first in IndexedDB and saves available article images in Cache Storage. OAuth credentials and API responses are kept out of these caches. Choosing **0** clears saved article bodies and images while keeping bookmarks and queued read changes.
 
 On launch, cached stories can appear immediately. Online startup sends any queued offline read/unread changes first, then reconciles against NewsBlur's authoritative oldest unread window, removing stories read elsewhere and respecting muted feeds/training. Read actions refill the cache in the background. Recently read articles and their images are retained separately through the five-second undo window, then removed. Offline read/undo changes survive reload and are sent on reconnect; share cancellation still keeps the story unread. Disconnecting clears the article cache, queued changes, and approved images along with the local account session.
 
-**Offline reading** shows download progress, queued changes, storage errors, and estimated article storage. **All unread** includes separate estimates for the oldest 50 and 100 saved articles. The estimates count serialized article data and cached images the browser can measure. Some cross-origin images hide their sizes. Downloads run while Fieldnotes is open. Publisher failures, extraction limits, and Safari storage limits can affect what is available offline. Reloading forgets the temporary send-to-bottom order. Pending read/unread changes are protected from an authoritative refresh until they have synced.
+**Offline reading** shows download progress, queued changes, storage errors, and estimated article storage. **All unread** includes separate estimates for the oldest 50 and 100 saved articles. The estimates count serialized article data and cached images the browser can measure. Some cross-origin images hide their sizes. Downloads run while On Deck is open. Publisher failures, extraction limits, and Safari storage limits can affect what is available offline. Reloading forgets the temporary send-to-bottom order. Pending read/unread changes are protected from an authoritative refresh until they have synced.
 
 App updates install automatically when the reader is idle. The top card and rotating About arrow show update progress, and article downloads pause during installation. Increment `VERSION` in `public/sw.js` whenever shipping changed app files. An update replaces the app shell but preserves the IndexedDB library and image cache. Removing the Home Screen icon alone may not erase Safari website data; use iPhone Settings → Apps → Safari → Advanced → Website Data to clear it.
 

@@ -1,6 +1,6 @@
 // A device-local release receipt survives update reloads until About is opened.
 const aboutButton=document.getElementById('aboutButton'),releaseVersion=(document.getElementById('versionNote')?.textContent||'').match(/^v[\d.]+/)?.[0]||'';
-let installedUnseen=false,aboutLabel='About Fieldnotes';
+let installedUnseen=false,aboutLabel='About On Deck';
 try{
   const previous=JSON.parse(localStorage.getItem('fieldnotes.releaseNotice')||'null');
   installedUnseen=Boolean(releaseVersion&&(previous?.version?previous.version!==releaseVersion||previous.unseen===true:navigator.serviceWorker?.controller));
@@ -39,7 +39,7 @@ if(!('serviceWorker'in navigator)||!isSecureContext){
       const updating=requested||available||downloading,about=document.getElementById('aboutButton');
       about.classList.toggle('is-updating',updating);
       about.setAttribute('aria-busy',String(updating));
-      labelAbout(requested?'About Fieldnotes · installing app update':available?'About Fieldnotes · app update ready; waiting for reader':downloading?'About Fieldnotes · downloading app update':'About Fieldnotes');
+      labelAbout(requested?'About On Deck · installing app update':available?'About On Deck · app update ready; waiting for reader':downloading?'About On Deck · downloading app update':'About On Deck');
       if(downloading&&!available&&!requested)checkStatus.textContent='Downloading an app update…';
     }
     async function checkForUpdates(){

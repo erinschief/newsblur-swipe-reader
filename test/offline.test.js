@@ -15,8 +15,8 @@ test('project-path installation precaches every shipped asset and relaunches off
   let install;handlers.install({waitUntil:promise=>install=promise});await install;
   assert.equal(skipped,false,'updates must wait for the reader to accept');
   let activate;handlers.activate({waitUntil:promise=>activate=promise});await activate;
-  for(const path of ['', 'app.js','pwa.js','newsblur.js','styles.css','manifest.webmanifest','icon-180.png']){
-    let result;const request=new Request(scope+path);if(path.endsWith('.png'))Object.defineProperty(request,'destination',{value:'image'});handlers.fetch({request,respondWith:promise=>result=promise});assert.ok(result,path+' must be intercepted');assert.equal((await result).status,200);
+  for(const path of ['', 'app.js','pwa.js','newsblur.js','styles.css','manifest.webmanifest','on-deck.svg','on-deck-180.png','on-deck-192.png','on-deck-512.png']){
+    let result;const request=new Request(scope+path);if(/\.(png|svg)$/.test(path))Object.defineProperty(request,'destination',{value:'image'});handlers.fetch({request,respondWith:promise=>result=promise});assert.ok(result,path+' must be intercepted');assert.equal((await result).status,200);
   }
   assert.equal(networkCalls,0);
   for(const [url,method]of [['https://www.newsblur.com/api/login','POST'],['https://www.newsblur.com/reader/feeds','GET'],[scope+'api/login','POST'],[scope+'?password=secret','GET'],['https://erinschief.github.io/other-site/','GET'],['https://publisher.example/image.png','GET']]){
@@ -26,9 +26,13 @@ test('project-path installation precaches every shipped asset and relaunches off
 });
 test('manifest and HTML keep installation within the project site',async()=>{
   const manifest=JSON.parse(await readFile(new URL('../public/manifest.webmanifest',import.meta.url),'utf8'));
-  assert.equal(manifest.scope,'./');assert.equal(manifest.start_url,'./');
+  assert.equal(manifest.id,'./');assert.equal(manifest.scope,'./');assert.equal(manifest.start_url,'./');
+  assert.equal(manifest.name,'On Deck');assert.equal(manifest.short_name,'On Deck');
+  assert.deepEqual(manifest.icons.map(icon=>icon.src),['./on-deck-192.png','./on-deck-512.png']);
   const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
-  assert.doesNotMatch(html,/(?:src|href)="\//);assert.match(html,/apple-touch-icon/);
+  assert.doesNotMatch(html,/(?:src|href)="\//);assert.match(html,/rel="apple-touch-icon" href="\.\/on-deck-180\.png"/);
+  assert.match(html,/name="apple-mobile-web-app-title" content="On Deck"/);
+  assert.match(html,/rel="icon" href="\.\/on-deck\.svg"/);assert.match(html,/class="mark" src="\.\/on-deck\.svg"/);
   assert.match(html,/Content-Security-Policy/);
 });
 

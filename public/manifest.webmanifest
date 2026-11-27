@@ -1,19 +1,19 @@
 {
-  "name": "Fieldnotes \u00b7 NewsBlur Reader",
-  "short_name": "Fieldnotes",
+  "name": "On Deck",
+  "short_name": "On Deck",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#f6f3eb",
   "theme_color": "#f6f3eb",
   "icons": [
     {
-      "src": "./icon-192.png",
+      "src": "./on-deck-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./icon-512.png",
+      "src": "./on-deck-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"

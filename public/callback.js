@@ -11,6 +11,6 @@ try{
   }else{
     document.getElementById('returnCode').value=new URLSearchParams(response).toString();
     document.getElementById('handoff').hidden=false;status.textContent='Complete sign-in in the app where you started.';
-    document.getElementById('copyCode').onclick=async()=>{try{await navigator.clipboard.writeText(document.getElementById('returnCode').value);status.textContent='Copied. Return to the installed Fieldnotes app.';}catch{status.textContent='Select and copy the return code, then return to Fieldnotes.';}};
+    document.getElementById('copyCode').onclick=async()=>{try{await navigator.clipboard.writeText(document.getElementById('returnCode').value);status.textContent='Copied. Return to the installed On Deck app.';}catch{status.textContent='Select and copy the return code, then return to On Deck.';}};
   }
 }catch(error){status.textContent=error.message;}

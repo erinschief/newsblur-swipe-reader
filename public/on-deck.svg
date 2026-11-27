@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="blue" x1="0" y1="0" x2=".2" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#59c7f1"/>
+      <stop offset=".46" stop-color="#348fe8"/>
+      <stop offset="1" stop-color="#234fcd"/>
+    </linearGradient>
+    <radialGradient id="light" cx="37%" cy="20%" r="76%">
+      <stop stop-color="#b1f8ff" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#69dcff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="outline" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#d5f3ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" fill="url(#blue)"/>
+  <rect width="256" height="256" fill="url(#light)"/>
+  <path d="M64 0v256m64-256v256m64-256v256M0 64h256M0 128h256M0 192h256"
+        fill="none" stroke="#b4fbff" stroke-width="2" opacity=".35"/>
+  <g transform="rotate(-12 128 128)">
+    <rect x="77" y="52" width="102" height="156" rx="15" fill="none" stroke="#163d9a" stroke-opacity=".22" stroke-width="10"/>
+    <rect x="77" y="48" width="102" height="156" rx="15" fill="#cff5ff" fill-opacity=".08" stroke="url(#outline)" stroke-width="9"/>
+    <path d="m128 107 15 19-15 19-15-19z" fill="none" stroke="url(#outline)" stroke-width="7" stroke-linejoin="round"/>
+  </g>
+</svg>
