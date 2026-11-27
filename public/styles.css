@@ -95,7 +95,11 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
 .body .comic-alt{display:block;margin:8px 0 18px;color:var(--muted)}
 
 /* Keep the native menu and its counts, with a count-free closed title. */
-.picker-row{--scope-title-size:30px;align-items:flex-start;gap:16px}.picker-row .scope-picker{display:flex;align-items:center;gap:8px;flex:1 1 0;width:auto}.picker-row .picker-chevron{position:static;transform:none;flex:none}.scope-title{display:block;min-width:0;padding:3px 0;font:normal var(--scope-title-size)/1.2 Georgia,serif;color:var(--picker-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}.picker-row .scope-picker select,.picker-row .scope-picker select:disabled{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.scope-picker:focus-within{outline:1px solid var(--line);outline-offset:3px;border-radius:4px}.stack-count{flex:none;display:flex;flex-direction:column;align-items:center;padding-top:3px;margin-right:10px}.picker-row #count{font:normal var(--scope-title-size)/1.2 Georgia,serif;color:var(--picker-ink);font-variant-numeric:tabular-nums}.stack-count-label{font-size:12px;line-height:1.3;color:var(--muted);margin-top:2px;white-space:nowrap}@media(max-width:600px){.picker-row{--scope-title-size:28px}}
+.picker-row{--scope-title-size:30px;align-items:center;gap:16px}.picker-row .scope-picker{display:flex;align-items:center;gap:8px;flex:1 1 0;width:auto}.picker-row .picker-chevron{position:static;transform:none;flex:none}.scope-title{display:block;min-width:0;padding:3px 0;font:normal var(--scope-title-size)/1.2 Georgia,serif;color:var(--picker-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}.picker-row .scope-picker select,.picker-row .scope-picker select:disabled{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.scope-picker:focus-within{outline:1px solid var(--line);outline-offset:3px;border-radius:4px}
+.stack-count{flex:none;display:flex;flex-direction:column;align-items:center;gap:1px;margin-right:10px}
+.picker-row #count{font:normal calc(var(--scope-title-size)*.76)/1 Georgia,serif;color:var(--picker-ink);font-variant-numeric:tabular-nums}
+.stack-count-label{font-size:11px;line-height:1;color:var(--muted);white-space:nowrap}
+@media(max-width:600px){.picker-row{--scope-title-size:28px}}
 
 .resume-banner {
   position: fixed;
