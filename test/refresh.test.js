@@ -1089,6 +1089,35 @@ test('the puzzle button opens feed training, stages real story tags, and verifie
   assert.equal(r.requests.some(request=>request.path==='read'),false);
 });
 
+test('tapping the training backdrop dismisses a clean sheet and protects edits',async()=>{
+  const r=await reader({demo:true});
+  const dialog=r.get('training'),input=r.get('trainingPhrase'),prompt=r.get('trainingDiscard');
+  dialog.getBoundingClientRect=()=>({left:0,right:390,top:180,bottom:800});
+  dialog.closest=()=>null;
+  const open=()=>r.run("training.open({story_feed_id:1,story_title:'Sample title'},null,{demo:true})");
+  const fire=(type,y)=>dialog.handlers[type]({target:dialog,clientX:200,clientY:y,pointerId:1,pointerType:'touch',button:0,isPrimary:true});
+  const tap=y=>{fire('pointerdown',y);fire('pointerup',y);fire('click',y);};
+  r.run('window.scrollY=530');
+  open();
+  tap(200);
+  fire('pointerdown',200);fire('pointerup',100);fire('click',100);
+  fire('pointerdown',100);fire('pointermove',50);fire('pointerup',100);fire('click',100);
+  fire('pointerdown',100);fire('pointercancel',100);fire('click',100);
+  assert.equal(dialog.open,true);
+  input.value='unfinished phrase';input.oninput();
+  tap(100);
+  assert.equal(prompt.hidden,false);
+  tap(100);
+  assert.equal(prompt.hidden,false,'a second backdrop tap must leave the choice open');
+  r.get('keepTraining').onclick();
+  assert.equal(input.value,'unfinished phrase');
+  tap(100);r.get('discardTraining').onclick();
+  assert.equal(dialog.open,false);
+  open();tap(100);
+  assert.equal(dialog.open,false);
+  assert.equal(r.run('window.scrollY'),530);
+});
+
 test('training dismisses only from the sheet background and protects unfinished edits',async()=>{
   const r=await reader({demo:true});
   const dialog=r.get('training'),input=r.get('trainingPhrase');

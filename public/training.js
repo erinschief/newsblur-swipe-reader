@@ -3,7 +3,7 @@ import {tokenizeTitle,composePhrase,readFeedRules,ruleKey,trainingChanges,traini
 export function bindTraining({document,request,canSave,onSaved,reducedMotion}){
   const $=id=>document.getElementById(id),dialog=$('training'),input=$('trainingPhrase');
   const sections={title:$('trainingTitleRules'),author:$('trainingAuthorRules'),tag:$('trainingTagRules')};
-  let panel=null,drag=null,departure=null;
+  let panel=null,drag=null,departure=null,backdropTap=null;
 
   function say(message='',error=false){
     const status=$('trainingStatus');
@@ -193,6 +193,7 @@ export function bindTraining({document,request,canSave,onSaved,reducedMotion}){
   function close(){
     panel?.controller.abort();
     panel=null;
+    backdropTap=null;
     if(dialog.open)dialog.close();
     departure?.cancel();
     departure=null;
@@ -264,14 +265,15 @@ export function bindTraining({document,request,canSave,onSaved,reducedMotion}){
     dialog.style.transition='';
     dialog.style.transform='';
   }
+  function isBackdrop(target,point){
+    // The native backdrop retargets its pointer events to the dialog itself.
+    if(target!==dialog)return false;
+    const {left,right,top,bottom}=dialog.getBoundingClientRect();
+    return point.clientX<left||point.clientX>right||point.clientY<top||point.clientY>bottom;
+  }
   function startDrag(target,point,id,kind){
     if(!panel||panel.saving||panel.discarding||departure||drag||
-      target.closest('.training-surface, button, input, textarea, select, a, label, [contenteditable]'))return;
-    // The native backdrop also dispatches events to the dialog element.
-    if(target===dialog){
-      const box=dialog.getBoundingClientRect();
-      if(point.clientX<box.left||point.clientX>box.right||point.clientY<box.top||point.clientY>box.bottom)return;
-    }
+      isBackdrop(target,point)||target.closest('.training-surface, button, input, textarea, select, a, label, [contenteditable]'))return;
     drag={id,kind,x:point.clientX,y:point.clientY,active:false};
   }
   function moveDrag(point,id,kind,event){
@@ -312,12 +314,28 @@ export function bindTraining({document,request,canSave,onSaved,reducedMotion}){
     for(const point of event.changedTouches)endDrag(null,point.identifier,'touch');
   });
   dialog.addEventListener('pointerdown',event=>{
-    if(event.pointerType!=='touch'&&event.isPrimary&&event.button===0)startDrag(event.target,event,event.pointerId,'pointer');
+    backdropTap=null;
+    if(!event.isPrimary||event.button!==0)return;
+    if(isBackdrop(event.target,event)){
+      backdropTap={id:event.pointerId,x:event.clientX,y:event.clientY};
+    }else if(event.pointerType!=='touch')startDrag(event.target,event,event.pointerId,'pointer');
   });
-  dialog.addEventListener('pointermove',event=>moveDrag(event,event.pointerId,'pointer',event));
+  function movedFromBackdrop(event){
+    return Math.hypot(event.clientX-backdropTap.x,event.clientY-backdropTap.y)>10;
+  }
+  dialog.addEventListener('pointermove',event=>{
+    if(backdropTap?.id===event.pointerId&&movedFromBackdrop(event))backdropTap=null;
+    moveDrag(event,event.pointerId,'pointer',event);
+  });
+  dialog.addEventListener('click',event=>{
+    const tapped=backdropTap&&!movedFromBackdrop(event)&&isBackdrop(event.target,event);
+    backdropTap=null;
+    if(tapped&&!panel?.discarding)requestClose();
+  });
   dialog.addEventListener('pointerup',event=>endDrag(event,event.pointerId,'pointer'));
   for(const type of ['pointercancel','lostpointercapture','pointerleave']){
     dialog.addEventListener(type,event=>{
+      if(type==='pointercancel'&&backdropTap?.id===event.pointerId)backdropTap=null;
       if(type!=='pointerleave'||!drag?.active)endDrag(null,event.pointerId,'pointer');
     });
   }
