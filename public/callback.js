@@ -1,4 +1,6 @@
 import {createAuth,parseReturn} from './auth.js';
+import {bindFocusInput} from './gestures.js';
+bindFocusInput(document);
 const fragment=location.hash,query=location.search;
 // Remove callback data from the visible URL/history before any asynchronous work.
 history.replaceState(null,'',location.pathname);

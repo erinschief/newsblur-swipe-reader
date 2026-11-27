@@ -1,5 +1,22 @@
 import {direction,releaseAction,threshold} from './logic.js';
 
+export function bindFocusInput(document){
+  const root=document.documentElement;
+  if(!root)return ()=>{};
+  const pointer=()=>{root.dataset.focusInput='pointer';};
+  for(const type of ['pointerdown','touchstart'])document.addEventListener(type,pointer,{capture:true,passive:true});
+  document.addEventListener('click',event=>{if(event.detail>0)pointer();},true);
+  document.addEventListener('keydown',event=>{
+    if(event.altKey||event.ctrlKey||event.metaKey)return;
+    const editing=event.target?.isContentEditable||event.target?.matches?.('textarea,input:not([type=radio],[type=checkbox],[type=range],[type=button],[type=submit])');
+    if(event.key==='Tab'||(!editing&&/^(?:Enter| |Arrow(?:Up|Down|Left|Right))$/.test(event.key)))delete root.dataset.focusInput;
+  },true);
+  return ()=>{
+    if(root.dataset.focusInput==='pointer'&&
+       !document.defaultView?.matchMedia?.('(forced-colors: active), (prefers-contrast: more)').matches)document.activeElement?.blur?.();
+  };
+}
+
 export function bindNativePickerHold(picker){
   let hold=null;
   const passive={passive:true};

@@ -5,7 +5,7 @@ import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
-import {bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
+import {bindFocusInput,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
 import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isXkcdComicImage,isNewsletter,newsletterImageSource} from './logic.js';
 import {appendUnread,libraryOptions,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
@@ -13,6 +13,7 @@ import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPositio
 import {initSettings} from './preferences.js';
 import {createUndoToast,restoreUndoQueue,createUnreadWrites} from './undo.js';
 const $=id=>document.getElementById(id),card=$('card'),content=$('cardContent'),paper=$('cardPaper'),stage=$('stage'),picker=$('picker'),status=$('status'),nextCard=$('nextCard'),nextContent=$('nextContent'),nextPaper=$('nextPaper');
+const clearPointerFocus=bindFocusInput(document);
 function readerStatus(message,announceOnly=false){status.classList.toggle('sr-only',announceOnly);status.textContent=message;}
 const imageViewer=bindImageViewer({
   dialog:$('imageViewer'),image:$('viewerImage'),closeButton:$('closeImageViewer'),page:window,
@@ -1562,7 +1563,7 @@ function cancelEdgeOpen(){
 function followReaderUrl(url){
   try{if(!['http:','https:'].includes(new URL(url).protocol))return false;}catch{return false;}
   if(navigationInProgress)return true;
-  saveReaderNavigation();resetTransientInteractions({leaving:true});navigationInProgress=true;
+  saveReaderNavigation();clearPointerFocus();resetTransientInteractions({leaving:true});navigationInProgress=true;
   try{location.assign(url);}catch{navigationInProgress=false;readerStatus('Unable to open this link. Try touching and holding its title.');}
   return true;
 }
@@ -1658,10 +1659,10 @@ function finishNavigationReturn(){
   const returned=navigationInProgress||navigationSaved;
   navigationInProgress=false;
   if(navigationSaved){takeUpdateResume(updateStorage);navigationSaved=false;}
-  if(returned)requestAnimationFrame(refreshReaderViewport);
+  if(returned){clearPointerFocus();requestAnimationFrame(refreshReaderViewport);}
 }
 window.addEventListener('focus',()=>{resetTransientInteractions();finishNavigationReturn();});
-window.addEventListener('pageshow',event=>{resetTransientInteractions();finishNavigationReturn();if(event.persisted){restoreLiveReadingPosition();requestAnimationFrame(refreshReaderViewport);}});
+window.addEventListener('pageshow',event=>{resetTransientInteractions();finishNavigationReturn();if(event.persisted){clearPointerFocus();restoreLiveReadingPosition();requestAnimationFrame(refreshReaderViewport);}});
 document.addEventListener('visibilitychange',()=>{const leaving=document.visibilityState==='hidden';if(leaving){dismissResumeBanner();rememberReadingPosition();}resetTransientInteractions({leaving});if(!leaving){finishNavigationReturn();restoreLiveReadingPosition();playColdTidy();}});
 document.addEventListener('click',event=>{
   if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
@@ -1682,7 +1683,6 @@ for(const type of ['touchstart','pointerdown'])document.addEventListener(type,ev
   const hint=$('edgeOpenHint');if(edgeOpenTimer===null&&edgeAwaitingTap&&event.target!==hint&&!hint.contains?.(event.target))dismissEdgeOpen();
 },{capture:true,passive:true});
 document.addEventListener('keydown',event=>{
-  if(event.key==='Tab'||(event.target===picker&&event.key!=='Escape'))delete picker.dataset.pointerFocus;
   if(event.key==='Escape'){dismissEdgeOpen();edgeSwipe.reset({notify:false});cancelEdgeOpen();}
   if((event.key==='Enter'||event.key===' ')&&openArticleImage(event.target?.closest?.('img[data-viewer-image]'),true))event.preventDefault();
 });
@@ -1801,9 +1801,6 @@ picker.onchange=()=>{
   render();sync({opening:true});
 };
 bindNativePickerHold(picker);
-for(const type of ['pointerdown','touchstart']){
-  picker.addEventListener(type,()=>{picker.dataset.pointerFocus='';},{passive:true});
-}
 $('account').onclick=async()=>{
   undoToast.clear(false);
   if(auth.hasSession()){

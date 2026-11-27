@@ -1,7 +1,25 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {bindSwipe,bindEdgeOpen,bindNativePickerHold,atArticleEnd,atArticleTop} from '../public/gestures.js';
+import {bindFocusInput,bindSwipe,bindEdgeOpen,bindNativePickerHold,atArticleEnd,atArticleTop} from '../public/gestures.js';
 import {direction} from '../public/logic.js';
+test('touch and mouse suppress focus rings without blurring keyboard or accessibility focus on return',()=>{
+  const document=new EventTarget(),dataset={};
+  let blurred=0,contrast=false;
+  document.documentElement={dataset};
+  document.defaultView={matchMedia:()=>({matches:contrast})};
+  document.activeElement={blur:()=>blurred++};
+  const clear=bindFocusInput(document);
+  const fire=(type,properties={})=>document.dispatchEvent(Object.assign(new Event(type),properties));
+  fire('touchstart');assert.equal(dataset.focusInput,'pointer');
+  clear();assert.equal(blurred,1);
+  fire('keydown',{key:'Tab'});assert.equal(dataset.focusInput,undefined);
+  clear();assert.equal(blurred,1);
+  fire('click',{detail:0});assert.equal(dataset.focusInput,undefined);
+  fire('pointerdown');assert.equal(dataset.focusInput,'pointer');
+  contrast=true;clear();assert.equal(blurred,1);
+  fire('keydown',{key:'ArrowDown'});assert.equal(dataset.focusInput,undefined);
+});
+
 function pickerHold(){
   const focus=[],picker=new EventTarget(),document=new EventTarget();
   picker.ownerDocument=document;picker.focus=options=>focus.push(options);
