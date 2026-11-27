@@ -51,18 +51,22 @@ const offline=createOfflineLibrary({limit:savedOfflineLimit,onChange:()=>{
   if(imageTimer===null)imageTimer=setTimeout(()=>{imageTimer=null;updateOfflineStorage();syncOfflineImages().then(updateOfflineStorage);},500);
 }});
 offlinePicker.value=Number.isFinite(offline.limit)?String(offline.limit):'all';
-offlinePicker.onchange=()=>{
-  const choice=offlinePicker.value;
+function applyOfflineLimit(choice){
+  offlinePicker.value=choice;
+  let stored=true;
+  try{deviceStorage.setItem(offlinePreferenceKey,choice);$('offlinePreferenceStatus').textContent='';}
+  catch{stored=false;$('offlinePreferenceStatus').textContent='This setting applies until the app closes.';}
+  if(offlineLimit(choice)===offline.limit)return stored;
   stopOfflineScan();offlineScanError='';
   checkpointStory=null;
   const saving=offline.setLimit(choice);
-  try{deviceStorage.setItem(offlinePreferenceKey,choice);$('offlinePreferenceStatus').textContent='';}
-  catch{$('offlinePreferenceStatus').textContent='This setting applies until the app closes.';}
   updateOfflineStorage();
   syncOfflineImages().then(updateOfflineStorage);
   saving.catch(()=>{});
   if(!demo&&navigator.onLine&&offline.limit)sync();
-};
+  return stored;
+}
+offlinePicker.onchange=()=>applyOfflineLimit(offlinePicker.value);
 function storageAmount(bytes){
   const [scale,unit]=bytes>=1000000000?[1000000000,'GB']:bytes>=1000000?[1000000,'MB']:bytes>=1000?[1000,'KB']:[1,'B'];
   return (bytes/scale).toLocaleString(undefined,{maximumFractionDigits:1})+' '+unit;
@@ -137,7 +141,8 @@ const unreadWrites=createUnreadWrites({send:async hash=>{if(offline.enabled){awa
   onChange:()=>{if(!unreadWrites.active&&status.textContent==='Action undone · syncing with NewsBlur…')status.textContent='Action undone · saved to NewsBlur.';updateConnection();window.dispatchEvent(new Event('fieldnotes:idle'));if(!unreadWrites.active&&!demo&&!busy)sync();}
 });
 function retryUnread(){if(!unreadWrites.active)return sync();return unreadWrites.retry();}
-const settings=initSettings({storage:deviceStorage,onRetry:retryUnread,onArrowDirectionChange:updateCompletionLabels});
+const settings=initSettings({storage:deviceStorage,onRetry:retryUnread,onArrowDirectionChange:updateCompletionLabels,
+  backup:{auth,getOfflineLimit:()=>offlinePicker.value,setOfflineLimit:applyOfflineLimit}});
 const training=bindTraining({document,request:api,canSave:()=>!demo&&auth.hasSession(),onSaved:refreshTrainedFeed,
   reducedMotion:()=>matchMedia('(prefers-reduced-motion: reduce)').matches});
 $('training').addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));

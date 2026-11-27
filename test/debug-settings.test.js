@@ -4,17 +4,17 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {debugPreferences} from '../public/preferences.js';
 
-async function settings(storage,{dark=false}={}){
-  const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,{value:'',checked:false,dataset:{},focus(){this.focused=true;},showModal(){this.open=true;},setAttribute:()=>{},classList:{toggle:()=>{}}});return nodes.get(id);};
+async function settings(storage,{dark=false,backup,clipboard}={}){
+  const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,{value:'',checked:false,dataset:{},focus(){this.focused=true;},select(){this.selected=true;},showModal(){this.open=true;},setAttribute:()=>{},classList:{toggle:()=>{}}});return nodes.get(id);};
   const footer=get('readerActions');
   footer.children=[get('share'),get('footerHint'),get('read')];
   Object.defineProperty(footer,'firstElementChild',{get:()=>footer.children[0]});
   footer.prepend=node=>{footer.children=[node,...footer.children.filter(child=>child!==node)];};
   footer.append=node=>{footer.children=[...footer.children.filter(child=>child!==node),node];};
   let onAppearanceChange=()=>{};const media={matches:dark,addEventListener:(name,fn)=>{onAppearanceChange=fn;}},chrome={setAttribute:(name,value)=>{chrome[name]=value;}};
-  const properties={};const context={storage,document:{getElementById:get,documentElement:{dataset:{},style:{setProperty:(name,value)=>{properties[name]=value;}}},querySelector:()=>chrome,addEventListener:()=>{}},matchMedia:()=>media};
+  const properties={};const context={storage,backup,navigator:{clipboard},document:{getElementById:get,documentElement:{dataset:{},style:{setProperty:(name,value)=>{properties[name]=value;}}},querySelector:()=>chrome,addEventListener:()=>{}},matchMedia:()=>media};
   const source=(await readFile(new URL('../public/preferences.js',import.meta.url),'utf8')).replace(/^export /gm,'');
-  const api=vm.runInNewContext(source+'\ninitSettings({storage,onRetry:()=>{}})',context);
+  const api=vm.runInNewContext(source+'\ninitSettings({storage,onRetry:()=>{},backup})',context);
   return {api,get,properties,root:context.document.documentElement,chrome,setDark:value=>{media.matches=value;onAppearanceChange();}};
 }
 
@@ -87,4 +87,52 @@ test('arrow direction defaults to swipe and persists spatial placement with the 
   assert.equal(reopened.get('pref-size').value,'22');
   reopened.get('arrows-swipe').onchange({target:{checked:true}});
   assert.equal(reopened.get('readerActions').firstElementChild,reopened.get('share'));
+});
+
+test('manual backup round-trips settings and the public client ID without exporting session data',async()=>{
+  const source=new Map([['fieldnotes.oauth.tokens','private-session'],['fieldnotes.readingPosition','private-reading-position']]);
+  const store=map=>({getItem:key=>map.get(key)||null,setItem:(key,value)=>map.set(key,value)});
+  let copied;
+  const first=await settings(store(source),{
+    clipboard:{writeText:async value=>{copied=value;}},
+    backup:{auth:{getClientId:()=> 'public-client'},getOfflineLimit:()=> 'all'}
+  });
+  first.get('pref-palette').onchange({target:{value:'lire'}});
+  first.get('arrows-spatial').onchange({target:{checked:true}});
+  first.get('debugTidyReturns').onchange({target:{checked:true}});
+  await first.get('copyBackup').onclick();
+  assert.match(copied,/^ONDECK1:/);
+  assert.doesNotMatch(copied,/private-session|private-reading-position|oauth.tokens/);
+  const saved=new Map();let activeId='',offline='50';
+  const restored=await settings(store(saved),{backup:{
+    auth:{getClientId:()=>activeId,hasSession:()=>false,setClientId:id=>{activeId=id;}},
+    setOfflineLimit:value=>{offline=value;return true;}
+  }});
+  const field=restored.get('settingsBackup');
+  field.value='  '+copied+'\n';field.oninput();restored.get('restoreBackup').onclick();
+  assert.equal(restored.root.dataset.palette,'lire');
+  assert.equal(restored.api.arrowDirection(),'spatial');
+  assert.equal(restored.get('debugTidyReturns').checked,true);
+  assert.equal(JSON.parse(saved.get('fieldnotes.preferences')).palette,'lire');
+  assert.equal(JSON.parse(saved.get('fieldnotes.debug')).tidyEveryReturn,true);
+  assert.equal(offline,'all');
+  assert.equal(activeId,'public-client');
+  assert.equal(field.value,'');
+});
+
+test('invalid backups leave settings alone and restoring a foreign public ID preserves an active session',async()=>{
+  const s=await settings({getItem:()=>null,setItem:()=>{}},{backup:{
+    auth:{hasSession:()=>true,getClientId:()=> 'existing-client',setClientId(){assert.fail('A connected account must be preserved');}},
+    getOfflineLimit:()=> '50',setOfflineLimit:()=>true
+  }});
+  await s.get('copyBackup').onclick();
+  const field=s.get('settingsBackup'),code=field.value;
+  assert.equal(field.selected,true,'the backup stays available if clipboard access is blocked');
+  field.value='ONDECK1:{';field.oninput();s.get('restoreBackup').onclick();
+  assert.match(s.get('backupStatus').textContent,/complete On Deck/);
+  assert.equal(s.root.dataset.palette,'green');
+  field.value=code.replace('existing-client','other-client').replace('green','lire');
+  field.oninput();s.get('restoreBackup').onclick();
+  assert.equal(s.root.dataset.palette,'lire');
+  assert.match(s.get('backupStatus').textContent,/Disconnect the current NewsBlur account/);
 });

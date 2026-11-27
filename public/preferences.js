@@ -3,16 +3,35 @@ export function preferences(value={}){
   return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable',arrowDirection:value.arrowDirection==='spatial'?'spatial':'swipe'};
 }
 export function debugPreferences(value={}){return {tidyEveryReturn:value?.tidyEveryReturn===true};}
-export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{}}){
+const backupPrefix='ONDECK1:';
+const offlineChoices=['0','50','100','all'];
+
+function readBackup(text){
+  const code=text.trim();
+  if(!code.startsWith(backupPrefix)||code.length>4096)throw new Error('Paste a complete On Deck settings backup.');
+  let data;
+  try{data=JSON.parse(code.slice(backupPrefix.length));}catch{throw new Error('Paste a complete On Deck settings backup.');}
+  const error='This backup contains invalid On Deck settings.';
+  if(!data?.preferences||typeof data.debug?.tidyEveryReturn!=='boolean'||!offlineChoices.includes(data.offlineLimit)||
+    typeof data.clientId!=='string'||data.clientId.length>512||/[\s<>]/.test(data.clientId))throw new Error(error);
+  const prefs=preferences(data.preferences);
+  if(Object.keys(prefs).some(key=>prefs[key]!==data.preferences[key]))throw new Error(error);
+  return {prefs,debug:debugPreferences(data.debug),offlineLimit:data.offlineLimit,clientId:data.clientId};
+}
+
+export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},backup}){
   const $=id=>document.getElementById(id);let saved;
   try{saved=JSON.parse(storage.getItem('fieldnotes.preferences')||'{}');}catch{saved={};}
   let prefs=preferences(saved);
   let debug;
   try{debug=debugPreferences(JSON.parse(storage.getItem('fieldnotes.debug')||'{}'));}catch{debug=debugPreferences();}
   $('debugTidyReturns').checked=debug.tidyEveryReturn;
+  function saveDebug(){
+    try{storage.setItem('fieldnotes.debug',JSON.stringify(debug));$('debugStatus').textContent='';return true;}
+    catch{$('debugStatus').textContent='Applied for this session; this browser could not save the debug setting.';return false;}
+  }
   $('debugTidyReturns').onchange=event=>{
-    debug=debugPreferences({tidyEveryReturn:event.target.checked});
-    try{storage.setItem('fieldnotes.debug',JSON.stringify(debug));$('debugStatus').textContent='';}catch{$('debugStatus').textContent='Applied for this session; this browser could not save the debug setting.';}
+    debug=debugPreferences({tidyEveryReturn:event.target.checked});saveDebug();
   };
   const dark=matchMedia('(prefers-color-scheme: dark)');
   function apply(){
@@ -35,8 +54,10 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{}}){
     try{
       storage.setItem('fieldnotes.preferences',JSON.stringify(prefs));
       $('preferenceStatus').textContent='';
+      return true;
     }catch{
       $('preferenceStatus').textContent='Changes apply now, but this browser could not save them.';
+      return false;
     }
   }
   for(const key of ['palette','theme','font','size','spacing','width'])$('pref-'+key).onchange=event=>{
@@ -73,6 +94,39 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{}}){
   $('settingsButton').onclick=()=>{hideAbout();$('settings').showModal();$('settingsTitle').focus({preventScroll:true});};
   $('closeSettings').onclick=()=>$('settings').close();
   $('retrySync').onclick=onRetry;
+  if(backup){
+    const {auth,getOfflineLimit,setOfflineLimit}=backup;
+    const field=$('settingsBackup'),status=$('backupStatus'),restore=$('restoreBackup');
+    field.oninput=()=>{restore.disabled=!field.value.trim();status.textContent='';};
+    $('copyBackup').onclick=async()=>{
+      // Construct from explicit preferences and the public ID, never from a storage dump.
+      const code=backupPrefix+JSON.stringify({preferences:prefs,debug,offlineLimit:getOfflineLimit(),clientId:auth.getClientId()});
+      try{await navigator.clipboard.writeText(code);status.textContent='Settings backup copied.';}
+      catch{
+        field.value=code;field.oninput();field.focus();field.select();
+        status.textContent='Copy the selected backup text.';
+      }
+    };
+    restore.onclick=()=>{
+      let imported;
+      let otherClient=false;
+      try{
+        imported=readBackup(field.value);
+        if(imported.clientId){
+          if(auth.hasSession())otherClient=imported.clientId!==auth.getClientId();
+          else auth.setClientId(imported.clientId);
+        }
+      }catch(error){status.textContent=error.message;return;}
+      prefs=imported.prefs;apply();applyArrowDirection();onArrowDirectionChange();
+      debug=imported.debug;$('debugTidyReturns').checked=debug.tidyEveryReturn;
+      const preferencesSaved=savePreferences(),debugSaved=saveDebug(),offlineSaved=setOfflineLimit(imported.offlineLimit);
+      field.value='';field.oninput();
+      const messages=[preferencesSaved&&debugSaved&&offlineSaved?'Settings restored.':'Settings applied. Some changes could only be saved for this session.'];
+      if(otherClient)messages.push('Disconnect the current NewsBlur account before restoring a different client ID.');
+      else if(imported.clientId&&!auth.hasSession())messages.push('Your client ID is ready in Connect NewsBlur.');
+      status.textContent=messages.join(' ');
+    };
+  }
   return {arrowDirection:()=>prefs.arrowDirection,tidyEveryReturn:()=>debug.tidyEveryReturn,connection({connected,issue,lastSync,syncing,pending=false}){
     const incomplete=syncing||pending||!lastSync;
     const state=!connected?'disconnected':issue||incomplete?'issue':'connected';
