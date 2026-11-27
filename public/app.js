@@ -6,7 +6,7 @@ import {createAuth} from './auth.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
-import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isXkcdComicImage,isNewsletter} from './logic.js';
+import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isXkcdComicImage,isNewsletter,newsletterImageSource} from './logic.js';
 import {appendUnread,libraryOptions,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
@@ -113,6 +113,7 @@ function offlineImageUrls(s){
     const doc=new DOMParser().parseFromString(html,'text/html');
     if(post&&base===post.targetUrl)normalizeLinkedMedia(doc,base);
     cleanArticleControls(doc,base,email);
+    if(email)normalizeNewsletterImages(doc,base,s.secure_image_urls);
     for(const image of doc.querySelectorAll?.('img[src]')||[]){const url=webUrl(image.getAttribute('src'),base);if(url)urls.push(url.href);}
   }
   return [...new Set(urls)].filter(url=>{try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password;}catch{return false;}});
@@ -294,7 +295,10 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter){
   if(source&&newsletter!=='html'&&isImageCaption(node)){
     el=document.createElement('span');el.className='article-caption';parent.append(el);
   }else if(articleTags.has(node.tagName)||newsletter==='html'&&newsletterLayoutTags.has(node.tagName)||newsletter&&node.tagName==='DIV'){
-    if(node.tagName==='IMG'&&!webUrl(node.getAttribute('src'),base))return;
+    const imageSrc=node.tagName==='IMG'
+      ?newsletter?newsletterImageSource(node.getAttribute('src'),base):webUrl(node.getAttribute('src'),base)?.href
+      :null;
+    if(node.tagName==='IMG'&&!imageSrc)return;
     el=document.createElement(node.tagName);
     if(newsletter==='html')applyEmailPresentation(node,el);
     if(newsletter==='html'&&['TD','TH'].includes(node.tagName)){
@@ -303,10 +307,10 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter){
     }
     if(node.tagName==='A'||node.tagName==='IMG'){
       const attribute=node.tagName==='A'?'href':'src';
-      const raw=node.getAttribute(attribute);
+      const raw=node.tagName==='IMG'?imageSrc:node.getAttribute(attribute);
       if(raw)try{
         const url=new URL(raw,base);
-        if(url.protocol==='https:'||url.protocol==='http:'){
+        if(url.protocol==='https:'||url.protocol==='http:'||node.tagName==='IMG'&&newsletter&&url.protocol==='data:'){
           if(node.tagName==='A'){
             el.href=url.href;el.target='_self';el.rel='noopener noreferrer';
             const note=findFootnote(node,url,base,source);
@@ -353,12 +357,12 @@ function removeTumblrImageLabels(source,base){
   for(const label of labels)if(label.textContent.trim()==='ALT')label.remove();
   return labels.size>0;
 }
-function clean(html,base=stories[0]?.story_permalink||location.href,descriptions,edit,newsletter){
+function clean(html,base=stories[0]?.story_permalink||location.href,descriptions,edit,newsletter,secureImages){
   const source=new DOMParser().parseFromString(html||'','text/html');
   edit?.(source);
   removeTumblrImageLabels(source,base);
   cleanArticleControls(source,base,newsletter);
-  if(newsletter)labelNewsletterImageLinks(source,base);
+  if(newsletter){normalizeNewsletterImages(source,base,secureImages);labelNewsletterImageLinks(source,base);}
   const out=document.createDocumentFragment();
   if(newsletter==='html'){
     const email=document.createElement('div');email.className='newsletter-email';
@@ -560,6 +564,19 @@ function cleanArticleControls(doc,base,newsletter){
     if(divider||border.test(node.getAttribute('style')||''))node.replaceWith(doc.createElement('hr'));
   }
 }
+function normalizeNewsletterImages(doc,base,secureImages){
+  for(const image of doc.body.querySelectorAll?.('img')||[]){
+    const firstSource=value=>value?.trim().match(/^\S+/)?.[0].replace(/,$/,'');
+    const picture=Array.from(image.closest('picture')?.querySelectorAll('source[srcset]')||[],
+      source=>firstSource(source.getAttribute('srcset')));
+    const candidates=[image.getAttribute('data-src'),image.getAttribute('src'),
+      firstSource(image.getAttribute('srcset')),firstSource(image.getAttribute('data-srcset')),...picture];
+    const url=candidates.map(value=>newsletterImageSource(value,base,secureImages)).find(Boolean);
+    if(url)image.setAttribute('src',url);
+    else image.removeAttribute('src');
+  }
+}
+
 function labelNewsletterImageLinks(doc,base){
   for(const link of doc.body.querySelectorAll?.('a[href]')||[]){
     if(link.textContent.trim())continue;
@@ -570,7 +587,7 @@ function labelNewsletterImageLinks(doc,base){
       images.map(imageDescription).find(Boolean)||'Open link to '+target.hostname;
     const section=link.closest('tr,section,figure');
     const heading=section&&Array.from(section.querySelectorAll('h2,h3,h4')).find(node=>captionKey(node.textContent).toLowerCase()===captionKey(label).toLowerCase()&&!node.querySelector('a'));
-    const usable=images.some(image=>webUrl(image.getAttribute('src'),base));
+    const usable=images.some(image=>newsletterImageSource(image.getAttribute('src'),base));
     if(heading){
       const title=doc.createElement('a');title.href=target.href;title.append(...heading.childNodes);heading.append(title);
       for(const other of section.querySelectorAll('a[href]')){
@@ -961,7 +978,7 @@ function renderStoryBody(body,story){
   const state=storyBodyState(story);
   if(state.post){renderLinkedStory(body,story,state);updateReadingTime(body);return;}
   const base=story.story_permalink||location.href;
-  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,undefined,state.view);
+  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,undefined,state.view,story.secure_image_urls);
   const viewButton=newsletterButtons.get(body);
   if(viewButton){
     const label=state.view==='html'?'Switch sender to plain text':'Switch sender to HTML';

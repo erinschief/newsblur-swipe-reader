@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl,feedHomepage,articleImageKey,isXkcdComicImage} from '../public/logic.js';
+import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl,feedHomepage,articleImageKey,isXkcdComicImage,newsletterImageSource} from '../public/logic.js';
 import {api,requestFor} from '../public/newsblur.js';
 import {createApp} from '../server.js';
 test('direction lock protects native scrolling and threshold requires release distance',()=>{assert.equal(direction(4,2),null);assert.equal(direction(20,80),'vertical');assert.equal(direction(80,20),'horizontal');assert.equal(releaseAction(107,'horizontal'),null);assert.equal(releaseAction(-108,'horizontal'),'share');assert.equal(releaseAction(108,'horizontal'),'read');assert.equal(releaseAction(180,'vertical'),null);});
@@ -17,6 +17,18 @@ test('article image matching recognizes resize variants without merging distinct
   assert.notEqual(articleImageKey('https://site.example/comic.png?id=9'),articleImageKey('https://site.example/comic.png?id=10'));
   assert.equal(isXkcdComicImage('//imgs.xkcd.com/comics/sample.png','https://xkcd.com/123/'),true);
   assert.equal(isXkcdComicImage('https://imgs.xkcd.com.example/comics/sample.png'),false);
+});
+test('newsletter images can use inline raster data and real NewsBlur attachment URLs',()=>{
+  const base='https://www.newsblur.com/newsletters/story/1:example';
+  const raster='data:image/png;base64,iVBORw0KGgo=';
+  const attachment='https://images.example/puzzle.png';
+  const original='http://images.example/header.png';
+  assert.equal(newsletterImageSource(raster,base),raster);
+  assert.equal(newsletterImageSource('data:image/svg+xml;base64,abcd',base),'');
+  assert.equal(newsletterImageSource('cid:puzzle',base,{'http://cid:puzzle':attachment}),attachment);
+  assert.equal(newsletterImageSource('http://cid:puzzle',base,{'http://cid:puzzle':'https://imageproxy.newsblur.com/signed/http://cid:puzzle'}),'');
+  assert.equal(newsletterImageSource(original,base,{[original]:attachment}),attachment);
+  assert.equal(newsletterImageSource('/img/header.png',base),'https://www.newsblur.com/img/header.png');
 });
 test('folders include descendants and excerpt heuristic requests short text',()=>{assert.deepEqual(folderOptions([{Design:[1,{Cities:[2]}]}]),[{label:'Design',feeds:['1','2']},{label:'Design / Cities',feeds:['2']}]);assert.equal(excerpt({story_content:'<p>Short excerpt</p>'}),true);});
 test('static server rejects all former authentication routes',async()=>{const server=createApp();await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;try{assert.equal((await fetch(base+'/api/feeds')).status,410);assert.equal((await fetch(base+'/.env')).status,404);assert.equal((await fetch(base+'/api/login',{method:'POST',headers:{Origin:'https://evil.example'},body:'{}'})).status,410);const home=await fetch(base);assert.equal(home.status,200);assert.equal((await fetch(base+'/index.html')).status,200);for(const name of ['library.js','image-viewer.js','training.js','training-rules.js'])assert.equal((await fetch(base+'/'+name)).status,200,name);assert.match(home.headers.get('content-security-policy'),/frame-ancestors 'none'/);assert.match(await home.text(),/On Deck/);}finally{await new Promise(r=>server.close(r));}});

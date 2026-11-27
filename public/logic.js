@@ -47,6 +47,33 @@ export function articleImageKey(value){
   }catch{return '';}
 }
 
+export function newsletterImageSource(value,base,secureImages){
+  const source=typeof value==='string'?value.trim():'';
+  if(!source)return '';
+  const raster=/^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon);base64,[a-z\d+/\s]+={0,2}$/i;
+  if(/^data:/i.test(source))return source.length<=12_000_000&&raster.test(source)?source.replace(/\s/g,''):'';
+  const web=value=>{
+    try{
+      const url=new URL(value,base);
+      return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password?url:null;
+    }catch{return null;}
+  };
+  const direct=web(source);
+  if(direct?.protocol==='https:')return direct.href;
+  const cid=/^(?:https?:\/\/)?cid:(.+)$/i.exec(source)?.[1];
+  const keys=cid?[source,'cid:'+cid,'http://cid:'+cid]:[source,direct?.href];
+  for(const key of keys){
+    if(!key||!secureImages||!Object.hasOwn(secureImages,key))continue;
+    const resolved=secureImages[key];
+    if(typeof resolved!=='string')continue;
+    const proxy=web(resolved);
+    // NewsBlur can return a signed proxy URL whose upstream is still a CID.
+    // The proxy cannot load that reference without an actual attachment URL.
+    if(proxy?.protocol==='https:'&&!/\bcid(?::|%3a)/i.test(proxy.pathname))return proxy.href;
+  }
+  return direct?.href||'';
+}
+
 export function isXkcdComicImage(value,base){
   try{
     const url=new URL(value,base);
