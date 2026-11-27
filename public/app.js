@@ -5,7 +5,7 @@ import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
 import {swipeAway,swipeTransform,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
-import {bindSwipe,bindEdgeOpen,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
+import {bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
 import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isXkcdComicImage,isNewsletter} from './logic.js';
 import {appendUnread,libraryOptions,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
@@ -1458,6 +1458,7 @@ picker.onchange=()=>{
   stories=pendingScopeEnter?.stories.length?pendingScopeEnter.stories:localScopeStart(selected,selectedFeeds());
   render();sync({opening:true});
 };
+bindNativePickerHold(picker);
 $('account').onclick=async()=>{
   undoToast.clear(false);
   if(auth.hasSession()){

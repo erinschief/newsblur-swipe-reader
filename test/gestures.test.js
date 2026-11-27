@@ -1,7 +1,41 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {bindSwipe,bindEdgeOpen,atArticleEnd,atArticleTop} from '../public/gestures.js';
+import {bindSwipe,bindEdgeOpen,bindNativePickerHold,atArticleEnd,atArticleTop} from '../public/gestures.js';
 import {direction} from '../public/logic.js';
+function pickerHold(){
+  const focus=[],picker=new EventTarget(),document=new EventTarget();
+  picker.ownerDocument=document;picker.focus=options=>focus.push(options);
+  bindNativePickerHold(picker);
+  const at=(x=100,id=1)=>({identifier:id,clientX:x,clientY:80});
+  function send(type,timeStamp,touch=at(),details={},target=picker){
+    const event=new Event(type,{cancelable:true});
+    for(const [key,value] of Object.entries({isTrusted:true,timeStamp,touches:type==='touchend'?[]:[touch],changedTouches:[touch],...details})){
+      Object.defineProperty(event,key,{value});
+    }
+    return target.dispatchEvent(event);
+  }
+  return {picker,document,focus,at,send};
+}
+test('a native picker hold focuses the existing select only on a trusted stationary release',()=>{
+  const {at,focus,send}=pickerHold();
+  send('touchstart',100);assert.deepEqual(focus,[]);
+  assert.equal(send('touchend',160),true,'a short tap keeps the native default');
+  send('touchstart',200);send('touchmove',360,at(103));assert.deepEqual(focus,[]);
+  assert.equal(send('touchend',650,at(103)),true,'hold activation also leaves the native default available');
+  assert.deepEqual(focus,[{preventScroll:true}]);
+  send('touchstart',700);send('touchend',1200,at(),{isTrusted:false});
+  assert.equal(focus.length,1);
+});
+test('native picker holds leave scroll, interruptions, multitouch, and disabled controls alone',()=>{
+  const {at,focus,send,picker,document}=pickerHold();
+  send('touchstart',100);assert.equal(send('touchmove',180,at(130)),true);
+  send('touchend',650);
+  send('touchstart',700);send('touchcancel',900);send('touchend',1300);
+  send('touchstart',1400);send('touchstart',1450,at(250,2),{touches:[at(),at(250,2)]},document);send('touchend',1950);
+  send('touchstart',2000);picker.disabled=true;send('touchend',2500);
+  assert.deepEqual(focus,[]);
+});
+
 function setup({atEnd=false,atTop=false,safeTop,allowLinkStart=false,onTap=null}={}){
   const handlers={},moves=[],actions=[],pulls=[],downPulls=[],releases=[];let resets=0,captures=0,released=0,allowed=true,selection=null;const documentHandlers={};
   const card={ownerDocument:{getSelection:()=>selection,addEventListener:(name,fn)=>documentHandlers[name]=fn,getElementById:()=>safeTop===undefined?null:{getBoundingClientRect:()=>({top:safeTop,bottom:844})}},addEventListener:(name,fn,options)=>handlers[name]={fn,options},setPointerCapture:()=>{captures++;},releasePointerCapture:()=>{released++;}};

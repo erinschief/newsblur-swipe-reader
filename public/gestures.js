@@ -1,5 +1,38 @@
 import {direction,releaseAction,threshold} from './logic.js';
 
+export function bindNativePickerHold(picker){
+  let hold=null;
+  const passive={passive:true};
+  const reset=()=>{hold=null;};
+  function stayedNear(touch){
+    return Math.hypot(touch.clientX-hold.x,touch.clientY-hold.y)<=10;
+  }
+  picker.ownerDocument?.addEventListener('touchstart',event=>{
+    if(event.touches.length>1)reset();
+  },{capture:true,passive:true});
+  picker.addEventListener('touchstart',event=>{
+    reset();
+    if(!event.isTrusted||picker.disabled||event.touches.length!==1)return;
+    const touch=event.changedTouches[0];
+    hold={id:touch.identifier,x:touch.clientX,y:touch.clientY,startedAt:event.timeStamp};
+  },passive);
+  picker.addEventListener('touchmove',event=>{
+    if(!hold)return;
+    const touch=event.touches[0];
+    if(event.touches.length!==1||touch.identifier!==hold.id||!stayedNear(touch))reset();
+  },passive);
+  picker.addEventListener('touchcancel',reset,passive);
+  picker.addEventListener('touchend',event=>{
+    if(!hold)return;
+    const touch=Array.from(event.changedTouches).find(touch=>touch.identifier===hold.id);
+    const held=touch&&stayedNear(touch)&&event.timeStamp-hold.startedAt>=400;
+    reset();
+    // iOS WebKit can present its native form input when focus changes during
+    // a trusted touch event. Keep default tap activation and scrolling available.
+    if(held&&event.isTrusted&&!picker.disabled&&!event.touches.length)picker.focus({preventScroll:true});
+  },passive);
+}
+
 export function atArticleEnd(rect,viewportHeight,translationY=0){return Boolean(rect&&Number.isFinite(rect.bottom)&&rect.bottom-translationY<=viewportHeight-12&&rect.bottom-translationY>=0&&rect.top-translationY<viewportHeight);}
 
 export function atArticleTop(rect,viewportHeight,translationY=0){return Boolean(rect&&Number.isFinite(rect.top)&&rect.top-translationY>=-2&&rect.top-translationY<viewportHeight-80);}
