@@ -43,6 +43,14 @@ test('protected request routes exclude password login and never rely on cross-si
   assert.throws(()=>requestFor('https://evil.example/steal'),/Unsupported/);
 });
 
+test('only extraction retries request a fresh NewsBlur parse',()=>{
+  const normal=new URL(requestFor('text?hash=1%3Aabc').url);
+  const retry=new URL(requestFor('text?hash=1%3Aabc&force=true').url);
+  assert.equal(normal.searchParams.has('force'),false);
+  assert.equal(retry.searchParams.get('story_hash'),'1:abc');
+  assert.equal(retry.searchParams.get('force'),'true');
+});
+
 test('reading estimates use 225 words per minute, round up and omit empty bodies',()=>{
   assert.equal(readingTimeLabel(''), '');assert.equal(readingTimeLabel(' \n\t '), '');
   assert.equal(readingTimeLabel('A short article.'), '1 min read');

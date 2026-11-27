@@ -14,8 +14,11 @@ export function requestFor(path,body){
     const q=new URLSearchParams({read_filter:'unread',order:'oldest',include_hidden:'false',page:String(Number.isSafeInteger(page)&&page>0?page:1),limit:'100'});
     if(feeds.length===1)remote='/reader/feed/'+encodeURIComponent(feeds[0])+'?'+q;
     else{feeds.forEach(f=>q.append('feeds',f));remote='/reader/river_stories?'+q;}
-  }else if(operation==='text')remote='/rss_feeds/original_text?'+new URLSearchParams({story_hash:local.searchParams.get('hash')||''});
-  else if(operation==='story')remote='/reader/river_stories?'+new URLSearchParams({h:local.searchParams.get('hash')||'',read_filter:'unread',include_hidden:'false',order:'oldest'});
+  }else if(operation==='text'){
+    const query=new URLSearchParams({story_hash:local.searchParams.get('hash')||''});
+    if(local.searchParams.get('force')==='true')query.set('force','true');
+    remote='/rss_feeds/original_text?'+query;
+  }else if(operation==='story')remote='/reader/river_stories?'+new URLSearchParams({h:local.searchParams.get('hash')||'',read_filter:'unread',include_hidden:'false',order:'oldest'});
   else if(operation==='classifiers'){
     const feed=local.searchParams.get('feed')||'';
     if(!/^[1-9]\d*$/.test(feed))throw new Error('This feed cannot be trained.');

@@ -1,5 +1,5 @@
 // App shell and explicitly approved article images only. Never cache NewsBlur API/auth traffic.
-const VERSION='fieldnotes-shell-v109';
+const VERSION='fieldnotes-shell-v110';
 // Real backing-card pocket shuffle and timed three-second return tidy.
 const base=new URL('./',self.location.href);
 const assets=['./','index.html','app.js','logic.js','gestures.js','image-viewer.js','motion.js','undo.js','offline.js','deck.js','resume.js','library.js','visibility.js','preferences.js','icon-license.txt','newsblur.js','training.js','training-rules.js','auth.js','callback.js','oauth-callback.html','oauth-setup.html','pwa.js','styles.css','manifest.webmanifest','on-deck.svg','on-deck-180.png','on-deck-192.png','on-deck-512.png'];

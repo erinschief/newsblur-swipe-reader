@@ -317,6 +317,49 @@ test('late extracted text for a quickly promoted preview is applied without losi
 });
 
 
+test('missing full text retries in place without a button and replaces the excerpt after success',async()=>{
+  const r=await reader();
+  r.requests[0].resolve(metadata(2));await flush();
+  const article={...story('B'),story_content:'<p>Brief excerpt.</p>'};
+  r.requests[1].resolve({stories:[story('A'),article],has_more:false});await flush();
+  const earlier=r.requests[2];assert.equal(earlier.path,'text?hash=B');
+  earlier.resolve({original_text:'<p>Short error page</p>',failed:true});await flush();
+  assert.equal(r.run('stories[1].body'),article.story_content);
+  assert.equal(r.run('stories[1].offlineReady'),false);
+  r.run('prepared.get("B").retryAt=Date.now()');r.timers[r.run('textRetryTimer')-1]();await flush();
+  assert.equal(r.requests[3].path,'text?hash=B&force=true');
+  r.requests[3].reject(new Error('Temporary connection error'));await flush();
+  assert.equal(r.run('issue'),'','article extraction does not become a sync problem');
+  const advance=r.run("act('read',150)");r.requests[4].resolve({code:1});await advance;await flush();
+  assert.equal(r.title(),'Story B');
+  assert.equal(r.get('cardContent').children.some(node=>node.textContent==='Retry full text'),false);
+  const title=r.get('cardContent').children[0];r.run('window.scrollY=120');
+  r.run('prepared.get("B").retryAt=Date.now()');r.timers[r.run('textRetryTimer')-1]();await flush();
+  const finalAttempt=r.requests.at(-1);
+  assert.equal(finalAttempt.path,'text?hash=B&force=true');
+  finalAttempt.resolve({original_text:'<p>The complete article is now available.</p>'});await flush();
+  assert.equal(r.run('stories[0].body'),'<p>The complete article is now available.</p>');
+  assert.equal(r.run('stories[0].offlineReady'),true);
+  assert.equal(r.get('cardContent').children[0],title);
+  assert.equal(r.run('window.scrollY'),120);
+  assert.equal(r.run('textRetryTimer'),null);
+});
+
+test('automatic extraction stops after its retry budget if NewsBlur keeps returning a blank result',async()=>{
+  const r=await reader();
+  r.requests[0].resolve(metadata(2));await flush();
+  r.requests[1].resolve({stories:[story('A'),{...story('B'),story_content:'Short excerpt'}],has_more:false});await flush();
+  for(const index of [2,3,4]){
+    assert.ok(r.requests[index].path.startsWith('text?hash=B'));
+    r.requests[index].resolve({original_text:'<p>&nbsp;</p>'});await flush();
+    if(index<4){r.run('prepared.get("B").retryAt=Date.now()');r.timers[r.run('textRetryTimer')-1]();await flush();}
+  }
+  await r.run('prepare(stories[1])');
+  assert.equal(r.requests.length,5);
+  assert.equal(r.run('textRetryTimer'),null);
+  assert.equal(r.run('stories[1].body'),'Short excerpt');
+});
+
 test('vertical drags follow the full thumb distance and retreat freely before release',async()=>{
   for(const [axis,sign,action] of [['down',1,'defer'],['up',-1,'read']]){
     const r=await reader({demo:true});await flush();const current=r.title(),surface=r.get('card');
