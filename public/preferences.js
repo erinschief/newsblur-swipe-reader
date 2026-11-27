@@ -1,6 +1,6 @@
 export function preferences(value={}){
   const width=Number(value.width);
-  return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable',arrowDirection:value.arrowDirection==='spatial'?'spatial':'swipe'};
+  return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable',arrowDirection:value.arrowDirection==='spatial'?'spatial':'swipe',newsletterView:value.newsletterView==='plain'?'plain':'html'};
 }
 export function debugPreferences(value={}){return {tidyEveryReturn:value?.tidyEveryReturn===true};}
 const backupPrefix='ONDECK1:';
@@ -15,14 +15,15 @@ function readBackup(text){
   if(!data?.preferences||typeof data.debug?.tidyEveryReturn!=='boolean'||!offlineChoices.includes(data.offlineLimit)||
     typeof data.clientId!=='string'||data.clientId.length>512||/[\s<>]/.test(data.clientId))throw new Error(error);
   const prefs=preferences(data.preferences);
-  if(Object.keys(prefs).some(key=>prefs[key]!==data.preferences[key]))throw new Error(error);
+  if(Object.keys(prefs).some(key=>prefs[key]!==data.preferences[key]&&!(key==='newsletterView'&&data.preferences[key]===undefined)))throw new Error(error);
   return {prefs,debug:debugPreferences(data.debug),offlineLimit:data.offlineLimit,clientId:data.clientId};
 }
 
-export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},backup}){
+export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNewsletterViewChange=()=>{},backup}){
   const $=id=>document.getElementById(id);let saved;
   try{saved=JSON.parse(storage.getItem('fieldnotes.preferences')||'{}');}catch{saved={};}
   let prefs=preferences(saved);
+  const readingKeys=['palette','theme','font','size','spacing','width','newsletterView'];
   let debug;
   try{debug=debugPreferences(JSON.parse(storage.getItem('fieldnotes.debug')||'{}'));}catch{debug=debugPreferences();}
   $('debugTidyReturns').checked=debug.tidyEveryReturn;
@@ -48,7 +49,7 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},back
     document.documentElement.style.setProperty('--reader-max',(640+prefs.width*3.6)+'px');
     $('widthValue').textContent=prefs.width+'%';
     $('themeSummary').textContent=(prefs.palette==='lire'?'lire':'Green')+' · '+(prefs.theme==='system'?'System · ':'')+(theme==='dark'?'Dark':'Light');
-    for(const key of ['palette','theme','font','size','spacing','width'])$('pref-'+key).value=String(prefs[key]);
+    for(const key of readingKeys)$('pref-'+key).value=String(prefs[key]);
   }
   function savePreferences(){
     try{
@@ -60,8 +61,9 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},back
       return false;
     }
   }
-  for(const key of ['palette','theme','font','size','spacing','width'])$('pref-'+key).onchange=event=>{
+  for(const key of readingKeys)$('pref-'+key).onchange=event=>{
     prefs=preferences({...prefs,[key]:event.target.value});apply();savePreferences();
+    if(key==='newsletterView')onNewsletterViewChange();
   };
   const footer=$('readerActions');
   function applyArrowDirection(){
@@ -117,7 +119,7 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},back
           else auth.setClientId(imported.clientId);
         }
       }catch(error){status.textContent=error.message;return;}
-      prefs=imported.prefs;apply();applyArrowDirection();onArrowDirectionChange();
+      prefs=imported.prefs;apply();applyArrowDirection();onArrowDirectionChange();onNewsletterViewChange();
       debug=imported.debug;$('debugTidyReturns').checked=debug.tidyEveryReturn;
       const preferencesSaved=savePreferences(),debugSaved=saveDebug(),offlineSaved=setOfflineLimit(imported.offlineLimit);
       field.value='';field.oninput();
@@ -127,7 +129,7 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},back
       status.textContent=messages.join(' ');
     };
   }
-  return {arrowDirection:()=>prefs.arrowDirection,tidyEveryReturn:()=>debug.tidyEveryReturn,connection({connected,issue,lastSync,syncing,pending=false}){
+  return {arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,tidyEveryReturn:()=>debug.tidyEveryReturn,connection({connected,issue,lastSync,syncing,pending=false}){
     const incomplete=syncing||pending||!lastSync;
     const state=!connected?'disconnected':issue||incomplete?'issue':'connected';
     $('settingsButton').dataset.connection=state;

@@ -262,8 +262,8 @@ test('successful sharing can undo its read state without sharing twice; cancella
   const cancelled=await reader({demo:true,share:async()=>{throw Object.assign(new Error('Cancelled'),{name:'AbortError'});}}),before=cancelled.title();cancelled.run('dragging=gestureActive=true;');await cancelled.run("act('share',-130)");assert.equal(cancelled.title(),before);assert.equal(cancelled.get('undoToast').hidden,true);
 });
 
-test('footer-button actions and failed marks do not create drag-undo notifications',async()=>{
-  const r=await reader({demo:true});await r.run("act('read')");assert.equal(r.get('undoToast').hidden,true);
+test('footer-button reads offer Undo and failed marks leave the story in place',async()=>{
+  const r=await reader({demo:true});await r.run("act('read')");assert.equal(r.get('undoToast').hidden,false);
   const failure=await reader();failure.requests[0].resolve(metadata(2));await flush();failure.requests[1].resolve({stories:[story('A')],has_more:false});await flush();failure.run('dragging=gestureActive=true;');const action=failure.run("act('read',130)");failure.requests[2].reject(new Error('Offline'));await action;assert.equal(failure.title(),'Story A');assert.equal(failure.get('undoToast').hidden,true);
 });
 
@@ -546,7 +546,7 @@ test('layered post titles use distinct URLs and an edge swipe keeps the section 
   const r=await reader({demo:true});await flush();
   const source='https://publisher.example/quote',destination='https://linked.example/full/';
   const item={...story('link'),id:source,story_permalink:destination,story_content:'<blockquote>Quotation.</blockquote>'};
-  const anchors=[[source,'Permalink'],[destination,'Read it there']].map(([href,textContent])=>({textContent,getAttribute:attribute=>attribute==='href'?href:null}));
+  const anchors=[[source,'Permalink'],[destination,'Read it there']].map(([href,textContent])=>({textContent,querySelector:()=>null,getAttribute:attribute=>attribute==='href'?href:null}));
   r.get('linkPostParsed').body={childNodes:[],querySelectorAll:selector=>selector==='a[href]'?anchors:[]};
   r.run(`DOMParser=class{parseFromString(){return document.getElementById('linkPostParsed');}};
     feeds['1'].feed_link='https://publisher.example/';
@@ -602,7 +602,7 @@ test('edge open, Back, and title navigation preserve the current story and scrol
     const link=r.get('cardContent').children[0].children[0],target={closest:selector=>selector==='a'?link:null};
     const fire=(type,x)=>r.documentHandlers[type]({target,cancelable:true,preventDefault:()=>{},touches:type==='touchend'?[]:[point(x)],changedTouches:[point(x)]});
     fire('touchstart',385);fire('touchmove',245);fire('touchend',245);r.timers.at(-1)();assert.ok(r.run("sessionStorage.getItem('fieldnotes.updateResume')"));pageEvent('pagehide');pageEvent('pageshow');
-    assert.equal(r.run("sessionStorage.getItem('fieldnotes.updateResume')"),null);assert.equal(r.run('gestureActive||dragging||edgeAwaitingTap'),false);assert.equal(r.get('edgeOpenHint').hidden,true);assert.equal(r.get('stage').classList.contains('engaged'),false);assert.equal(r.get('card').style.transform,'translate3d(0px,0px,0) rotate(0deg)');
+    assert.equal(r.run("sessionStorage.getItem('fieldnotes.updateResume')"),null);assert.equal(r.run('gestureActive||dragging||edgeAwaitingTap'),false);assert.equal(r.get('edgeOpenHint').hidden,true);assert.equal(r.get('stage').classList.contains('engaged'),false);assert.equal(r.get('card').style.transform,'none');
     const click={target,button:0,detail:1,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopImmediatePropagation:()=>{}};r.documentHandlers.click(click);assert.equal(click.defaultPrevented,true);assert.equal(link.target,'_self');
     assert.equal(r.run('window.opened.at(-1)[0]'),link.href);assert.ok(!r.get('training').open);pageEvent('pagehide');pageEvent('pageshow');
     assert.equal(r.title(),original);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('window.scrollY'),1260);assert.equal(r.run("sessionStorage.getItem('fieldnotes.updateResume')"),null);
