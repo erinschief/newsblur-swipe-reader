@@ -919,7 +919,7 @@ test('pulling down keeps the ready All Unread cards hidden until release',async(
   animations.forEach(item=>item.finish());
 });
 
-test('a short touch on a linked article image opens the viewer and leaves the article and unread state in place',async()=>{
+test('a hold on a linked article image leaves the native menu available and a tap opens the viewer',async()=>{
   const r=await reader({demo:true});await flush();
   r.run("stories[0].image_urls=['https://publisher.example/photo.jpg'];render();window.scrollY=640;window.opened=[]");
   const image=r.get('cardContent').children.find(node=>node.className==='thumbnail');
@@ -931,6 +931,15 @@ test('a short touch on a linked article image opens the viewer and leaves the ar
   dialog.showModal=()=>{dialog.open=true;};
   const point={identifier:1,clientX:200,clientY:300};
   const card=r.get('card');
+  card.handlers.touchstart({target:image,touches:[point],changedTouches:[point]});
+  let menuPrevented=false;
+  card.handlers.contextmenu({target:image,preventDefault:()=>{menuPrevented=true;}});
+  card.handlers.touchend({target:image,changedTouches:[point]});
+  assert.equal(menuPrevented,false,'the hold remains available to the native image menu');
+  let heldClickBlocked=false;
+  card.handlers.click({target:image,detail:1,preventDefault:()=>{heldClickBlocked=true;},stopImmediatePropagation(){}});
+  assert.equal(heldClickBlocked,true);
+  assert.equal(Boolean(dialog.open),false);
   card.handlers.touchstart({target:image,touches:[point],changedTouches:[point]});
   let prevented=false;
   card.handlers.touchend({changedTouches:[point],preventDefault:()=>{prevented=true;}});
@@ -955,20 +964,28 @@ test('a comic caption already in the feed is deduplicated by its full text',asyn
   assert.equal(prose.removed,undefined);
 });
 
-test('Tumblr image badges show actual descriptions and omit empty or generic ones',async()=>{
+test('Tumblr image descriptions go to native image metadata and badges leave the article body',async()=>{
   const r=await reader({demo:true});
-  function badge(alt){
-    const figure={querySelector:()=>({getAttribute:()=>alt})};
-    return {textContent:'ALT',parentElement:{closest:selector=>selector==='figure'?figure:null},remove(){this.removed=true;},replaceWith(node){this.replacement=node;}};
+  function picture(name,alt){
+    const attributes={src:`https://64.media.tumblr.com/${name}.png`,alt};
+    return {tagName:'IMG',nodeType:1,childNodes:[],getAttribute:key=>attributes[key]};
   }
-  const described=badge('A journal and a red bunny.'),empty=badge(''),generic=badge('image');
-  const labels=[described,empty,generic];
-  const source={body:{querySelectorAll:selector=>selector==='.tmblr-alt-text-helper'?labels:[]},createElement:tag=>new Element(tag)};
-  r.run('normalizeTumblrImageLabels')(source,'https://mothcub.tumblr.com/post/1',{showDescriptions:true});
-  assert.equal(described.replacement.tagName,'figcaption');
-  assert.equal(described.replacement.textContent,'Alt text: A journal and a red bunny.');
-  assert.equal(empty.removed,true);
-  assert.equal(generic.removed,true);
+  const described=picture('one','A journal and a red bunny.'),extracted=picture('one',''),generic=picture('two','image');
+  const figure={querySelector:()=>described};
+  const badge={textContent:'ALT',parentElement:{closest:()=>figure},remove(){this.removed=true;}};
+  const source=(images,labels=[])=>({body:{querySelectorAll:selector=>selector==='.tmblr-alt-text-helper'?labels:selector==='img[src]'?images:[]}});
+  const base='https://mothcub.tumblr.com/post/1',descriptions=new Map();
+  const normalize=r.run('normalizeTumblrImageLabels'),copy=r.run('copyArticleNode');
+  normalize(source([described],[badge]),base,{collect:true,descriptions});
+  const article=source([extracted,generic]);
+  normalize(article,base,{descriptions});
+  const fragment=new Element();copy(extracted,fragment,base,article);copy(generic,fragment,base,article);
+  assert.equal(badge.removed,true);
+  assert.equal(fragment.children.length,2);
+  assert.equal(fragment.children[0].alt,'A journal and a red bunny.');
+  assert.equal(fragment.children[0].title,'A journal and a red bunny.');
+  assert.equal(fragment.children[1].alt,'');
+  assert.equal(fragment.children[1].title,undefined);
 });
 
 test('title tap opens feed training, stages real story tags, and verifies saves before closing',async()=>{

@@ -34,7 +34,7 @@ let completedScope=null,completionPull=0,completionTarget=null,completionDirecti
 let deckPose=deckLayout(0),previewStory=null,pendingBody=null;
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
 const prepared=new Map(),consumed=new Set(),deferred=new Set(),renderedBodies=new WeakMap(),readingBadges=new WeakMap();
-const storyThumbnails=new WeakMap(),imageFeedBodies=new WeakMap(),comicAltText=new WeakMap();
+const storyThumbnails=new WeakMap(),imageFeedBodies=new WeakMap(),comicAltText=new WeakMap(),tumblrImageCallouts=new WeakMap();
 let allScopeStart=[];
 const recentScopeStarts=new Map();
 const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
@@ -237,7 +237,9 @@ function copyArticleNode(node,parent,base,source){
               el.setAttribute('aria-expanded','false');
             }
           }else{
-            el.src=url.href;el.loading='lazy';el.alt=node.getAttribute('alt')||'';
+            const callout=tumblrImageCallouts.get(node);
+            el.src=url.href;el.loading='lazy';el.alt=callout??(node.getAttribute('alt')||'');
+            if(callout)el.title=callout;
             if(source&&isXkcdComicImage(url.href))comicAltText.set(el,[node.getAttribute('title')?.trim(),el.alt.trim()]);
             if(source)makeArticleImage(el,Boolean(node.closest?.('a')));
           }
@@ -248,7 +250,7 @@ function copyArticleNode(node,parent,base,source){
   }
   for(const child of node.childNodes)copyArticleNode(child,el,base,source);
 }
-function normalizeTumblrImageLabels(source,base,{showDescriptions=false,descriptions}={}){
+function normalizeTumblrImageLabels(source,base,{collect=false,descriptions}={}){
   const labels=new Set(source.body.querySelectorAll?.('.tmblr-alt-text-helper')||[]);
   // Some extracted Tumblr markup has lost the helper's class but retained its label.
   let isTumblr=false;
@@ -258,29 +260,28 @@ function normalizeTumblrImageLabels(source,base,{showDescriptions=false,descript
       if(child.textContent?.trim()==='ALT'&&!child.querySelector?.('.tmblr-alt-text-helper'))labels.add(child);
     }
   }
+  const labeledImages=new Set();
   for(const label of labels){
     if(label.textContent.trim()!=='ALT')continue;
-    const parent=label.parentElement;
-    const image=parent?.closest('figure')?.querySelector('img');
-    const value=image?.getAttribute('alt')?.trim();
+    const image=label.parentElement?.closest('figure')?.querySelector('img');
+    if(image)labeledImages.add(image);
+    label.remove();
+  }
+  for(const image of source.body.querySelectorAll?.('img[src]')||[]){
+    let url;
+    try{url=new URL(image.getAttribute('src'),base);}catch{continue;}
+    if(!isTumblr&&!labeledImages.has(image)&&!/(?:^|\.)media\.tumblr\.com$/.test(url.hostname))continue;
+    const value=image.getAttribute('alt')?.trim();
     const alt=value&&!/^(?:image|photo|picture|alt)$/i.test(value)?value:'';
-    let key='';
-    const src=image?.getAttribute('src');
-    if(src&&descriptions)try{key=articleImageKey(new URL(src,base).href);}catch{/* Skip an invalid image URL. */}
-    if(!showDescriptions&&key&&alt)descriptions.set(key,alt);
-    const description=alt||descriptions?.get(key);
-    if(showDescriptions&&description){
-      const text='Alt text: '+description;
-      if(label.tagName==='FIGCAPTION')label.textContent=text;
-      else if(parent?.closest('figcaption'))label.replaceWith(source.createTextNode(text));
-      else{const caption=source.createElement('figcaption');caption.textContent=text;label.replaceWith(caption);}
-    }else label.remove();
+    const key=descriptions?articleImageKey(url.href):'';
+    if(collect){if(key&&alt)descriptions.set(key,alt);continue;}
+    tumblrImageCallouts.set(image,alt||descriptions?.get(key)||'');
   }
   return labels.size>0;
 }
 function clean(html,base=stories[0]?.story_permalink||location.href,descriptions){
   const source=new DOMParser().parseFromString(html||'','text/html');
-  normalizeTumblrImageLabels(source,base,{showDescriptions:true,descriptions});
+  normalizeTumblrImageLabels(source,base,{descriptions});
   const out=document.createDocumentFragment();
   for(const node of source.body.childNodes)copyArticleNode(node,out,base,source);
   return out;
@@ -298,7 +299,7 @@ function imageFeedInfo(story){
         try{return src?new URL(src,base).href:'';}catch{return '';}
       }).filter(url=>/^https?:/.test(url));
       descriptions=new Map();
-      const hadBadges=normalizeTumblrImageLabels(source,base,{descriptions});
+      const hadBadges=normalizeTumblrImageLabels(source,base,{collect:true,descriptions});
       const text=source.body.textContent?.trim()||'';
       // Keep complete visual posts in their feed format. Their short or empty
       // text would otherwise trigger extraction that can omit the image or hover text.

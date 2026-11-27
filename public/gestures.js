@@ -72,7 +72,11 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
   function cancel(){if(!active)return;clearActive();onCancel();}
   function cancelForSelection(){if(active&&changedSelection(active.selection,selectedRanges(document))){cancel();return true;}return false;}
   document.addEventListener?.('selectionchange',cancelForSelection);
-  surface.addEventListener('contextmenu',cancel);
+  surface.addEventListener('contextmenu',event=>{
+    // Leave the browser's image menu alone, but ignore a follow-up tap from the hold.
+    if(active?.kind==='touch'&&imageTarget(event.target))blockClick();
+    cancel();
+  });
   surface.addEventListener('dragstart',event=>{
     if(selectedRanges(document).length){cancel();return;}
     if(active&&allowLinkStart&&event.target?.closest?.('a,img'))event.preventDefault();
