@@ -43,6 +43,18 @@ test('protected request routes exclude password login and never rely on cross-si
   assert.throws(()=>requestFor('https://evil.example/steal'),/Unsupported/);
 });
 
+test('feed moves use full folder paths, including an empty path for the root',()=>{
+  const {url,options}=requestFor('move-feed',{feed:42,from:[['Work','News'],['Home','News'],[]],to:[]});
+  assert.equal(url,'https://www.newsblur.com/reader/move_feed_to_folders');
+  assert.equal(options.method,'POST');
+  assert.equal(options.credentials,'omit');
+  assert.equal(options.body.get('feed_id'),'42');
+  assert.deepEqual(JSON.parse(options.body.get('in_folder_paths')),[['Work','News'],['Home','News'],[]]);
+  assert.deepEqual(JSON.parse(options.body.get('to_folder_paths')),[[]]);
+  assert.throws(()=>requestFor('move-feed',{feed:'folder',from:[[]],to:[]}),/valid/);
+  assert.throws(()=>requestFor('move-feed',{feed:42,from:[[]],to:['']}),/valid/);
+});
+
 test('only extraction retries request a fresh NewsBlur parse',()=>{
   const normal=new URL(requestFor('text?hash=1%3Aabc').url);
   const retry=new URL(requestFor('text?hash=1%3Aabc&force=true').url);

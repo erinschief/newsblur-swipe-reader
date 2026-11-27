@@ -13,6 +13,14 @@ export function libraryOptions(folders,feeds,{includeEmpty=false}={}){
   }
   return {folders:visit(folders),feeds:Object.entries(feeds).map(([id,f])=>({value:'feed:'+id,title:f.feed_title||'Untitled feed',feeds:[id],count:unreadCount(f)})).filter(f=>(includeEmpty||f.count>0)&&isActive(feeds[f.feeds[0]])).sort((a,b)=>compare(a.title,b.title)),total:Object.values(feeds).reduce((n,f)=>n+unreadCount(f),0)};
 }
+export function feedFolderPaths(folders,feedId,parent=[]){
+  const paths=[];
+  if(folders.some(item=>typeof item!=='object'&&String(item)===String(feedId)))paths.push(parent);
+  for(const item of folders)if(item&&typeof item==='object'){
+    for(const [name,children] of Object.entries(item))paths.push(...feedFolderPaths(children,feedId,[...parent,name]));
+  }
+  return paths;
+}
 export function appendUnread(current,incoming,consumed=new Set(),deferred=new Set(),preserveActive=true){
   current=current.filter(isVisible);
   const seen=new Set([...current.map(s=>s.story_hash),...consumed]);

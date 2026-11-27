@@ -257,3 +257,106 @@ export function bindSelectionDismissal(document){
   for(const type of ['touchcancel','pointercancel','contextmenu','dragstart'])document.addEventListener(type,()=>{pending=null;},observe);
   return {reset(){pending=null;}};
 }
+
+export function bindSheetDismissal({dialog,requestClose,close,canDrag=()=>true,canBackdrop=()=>true,reducedMotion=()=>false}){
+  let drag=null,departure=null,backdropTap=null;
+  function dismiss(offset=0){
+    if(departure)return;
+    if(!dialog.animate||reducedMotion())return close();
+    dialog.classList.add('training-interacting');
+    departure=dialog.animate([{transform:`translateY(${offset}px)`},{transform:'translateY(100%)'}],
+      {duration:190,easing:'ease-in',fill:'forwards'});
+    departure.onfinish=close;
+  }
+  function resetDrag(){
+    drag=null;
+    dialog.style.transition='';
+    dialog.style.transform='';
+  }
+  function isBackdrop(target,point){
+    // The native backdrop retargets its pointer events to the dialog itself.
+    if(target!==dialog)return false;
+    const {left,right,top,bottom}=dialog.getBoundingClientRect();
+    return point.clientX<left||point.clientX>right||point.clientY<top||point.clientY>bottom;
+  }
+  function startDrag(target,point,id,kind){
+    if(!canDrag()||departure||drag||
+      isBackdrop(target,point)||target.closest('.training-surface, button, input, textarea, select, a, label, [contenteditable]'))return;
+    drag={id,kind,x:point.clientX,y:point.clientY,active:false};
+  }
+  function moveDrag(point,id,kind,event){
+    if(drag?.kind!==kind||drag.id!==id)return;
+    const dx=Math.abs(point.clientX-drag.x),dy=point.clientY-drag.y;
+    if(!drag.active){
+      if(dy<=0||dy<=dx*1.25){
+        if(Math.max(dx,Math.abs(dy))>=8)resetDrag();
+        return;
+      }
+      if(kind==='touch'&&!event.cancelable){resetDrag();return;}
+      drag.active=true;
+      dialog.classList.add('training-interacting');
+      dialog.style.transition='none';
+      if(kind==='pointer')dialog.setPointerCapture?.(id);
+    }
+    event.preventDefault();
+    dialog.style.transform=`translateY(${Math.max(0,dy)}px)`;
+  }
+  function endDrag(point,id,kind){
+    if(drag?.kind!==kind||drag.id!==id)return;
+    const offset=drag.active&&point?point.clientY-drag.y:0;
+    resetDrag();
+    if(offset>=90)requestClose(offset);
+  }
+  dialog.addEventListener('touchstart',event=>{
+    if(event.touches.length!==1){if(drag?.kind==='touch')resetDrag();return;}
+    const point=event.changedTouches[0];
+    startDrag(event.target,point,point.identifier,'touch');
+  },{passive:true});
+  dialog.addEventListener('touchmove',event=>{
+    for(const point of event.changedTouches)moveDrag(point,point.identifier,'touch',event);
+  },{passive:false});
+  dialog.addEventListener('touchend',event=>{
+    for(const point of event.changedTouches)endDrag(point,point.identifier,'touch');
+  });
+  dialog.addEventListener('touchcancel',event=>{
+    for(const point of event.changedTouches)endDrag(null,point.identifier,'touch');
+  });
+  dialog.addEventListener('pointerdown',event=>{
+    backdropTap=null;
+    if(!event.isPrimary||event.button!==0)return;
+    if(isBackdrop(event.target,event)){
+      backdropTap={id:event.pointerId,x:event.clientX,y:event.clientY};
+    }else if(event.pointerType!=='touch')startDrag(event.target,event,event.pointerId,'pointer');
+  });
+  function movedFromBackdrop(event){
+    return Math.hypot(event.clientX-backdropTap.x,event.clientY-backdropTap.y)>10;
+  }
+  dialog.addEventListener('pointermove',event=>{
+    if(backdropTap?.id===event.pointerId&&movedFromBackdrop(event))backdropTap=null;
+    moveDrag(event,event.pointerId,'pointer',event);
+  });
+  dialog.addEventListener('click',event=>{
+    const tapped=backdropTap&&!movedFromBackdrop(event)&&isBackdrop(event.target,event);
+    backdropTap=null;
+    if(tapped&&canBackdrop())requestClose();
+  });
+  dialog.addEventListener('pointerup',event=>endDrag(event,event.pointerId,'pointer'));
+  for(const type of ['pointercancel','lostpointercapture','pointerleave']){
+    dialog.addEventListener(type,event=>{
+      if(type==='pointercancel'&&backdropTap?.id===event.pointerId)backdropTap=null;
+      if(type!=='pointerleave'||!drag?.active)endDrag(null,event.pointerId,'pointer');
+    });
+  }
+  dialog.addEventListener('cancel',event=>{event.preventDefault();requestClose();});
+  return {
+    dismiss,
+    get leaving(){return Boolean(departure);},
+    reset(){
+      backdropTap=null;
+      departure?.cancel();
+      departure=null;
+      resetDrag();
+      dialog.classList.remove('training-interacting');
+    }
+  };
+}

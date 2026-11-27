@@ -75,6 +75,31 @@ test('article cleanup keeps styled photos without dimensions and removes explici
   assert.equal(removed,'2,3');
 });
 
+test('Move Feed includes empty nested folders and applies a confirmed root move without advancing All Unread',async()=>{
+  const r=await reader(),dialog=r.get('moveFeed'),select=r.get('moveFeedFolder');
+  dialog.showModal=()=>{dialog.open=true;};dialog.close=()=>{dialog.open=false;};
+  const account={feeds:{1:{feed_title:'Fixture feed',active:true,nt:1}},folders:[{Work:[{News:[1]}]},{Home:[{News:[]}]}]};
+  r.requests[0].resolve(account);await flush();
+  r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();
+  const title=r.get('cardContent').children[0];
+  r.run('window.scrollY=80;openMoveFeed(stories[0])');
+  assert.equal(dialog.open,true);
+  assert.equal(select.value,'["Work","News"]');
+  assert.deepEqual(select.children.map(option=>option.value),['[]','["Home"]','["Home","News"]','["Work"]','["Work","News"]']);
+  select.value='[]';const move=select.onchange();
+  assert.equal(select.disabled,true);
+  const save=r.requests.at(-1);
+  assert.equal(save.path,'move-feed');
+  assert.deepEqual(JSON.parse(JSON.stringify(save.body)),{feed:'1',from:[['Work','News']],to:[]});
+  r.get('closeMoveFeed').onclick();assert.equal(dialog.open,true);
+  save.resolve({code:1,folders:[1,{Work:[{News:[]}]},{Home:[{News:[]}]}]});
+  await move;
+  assert.equal(dialog.open,false);
+  assert.equal(r.get('cardContent').children[0],title);
+  assert.equal(r.run('window.scrollY'),80);
+  assert.equal(r.run('JSON.stringify(feedFolderPaths(rawFolders,1))'),'[[]]');
+});
+
 test('empty-feed copy distinguishes refresh, failure, stale positive counts, and confirmed completion',()=>{
   assert.equal(logic.emptyFeedState().title,'Refreshing feed…');
   assert.equal(logic.emptyFeedState({checked:true,refreshing:true}).kind,'refreshing');

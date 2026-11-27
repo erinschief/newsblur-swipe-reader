@@ -385,8 +385,8 @@ html:has(.image-viewer[open]) { overflow: hidden; }
 /* Training uses the same paper, typography, controls and safe area as the reader. */
 .training-icons { position: absolute; width: 0; height: 0; overflow: hidden; }
 .train-story-control { display: inline-flex; align-items: center; vertical-align: middle; margin-inline-start: .28em; }
-.train-story-button { display: inline-grid; place-items: center; width: 24px; height: 22px; min-height: 0; padding: 0; border: 0; border-radius: 5px; color: inherit; }
-.train-story-button svg { width: 15px; height: 15px; }
+.train-story-button,.move-feed-button { display: inline-grid; place-items: center; width: 24px; height: 22px; min-height: 0; padding: 0; border: 0; border-radius: 5px; color: inherit; }
+.train-story-button svg,.move-feed-button svg { width: 15px; height: 15px; }
 html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 .training-sheet {
   --training-like: light-dark(#386b4a, #90c8a2);
@@ -570,3 +570,17 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 .newsletter-email img[hidden] { display:none !important; }
 .newsletter-email td,.newsletter-email th { overflow-wrap:anywhere; }
 .newsletter-email a { color:#164a91; }
+
+.move-feed-sheet { height:auto; }
+.move-feed-sheet .training-content { padding-block:14px max(18px,env(safe-area-inset-bottom)); }
+.move-feed-field select {
+  width:100%;
+  min-height:44px;
+  padding:8px 12px;
+  border:1px solid var(--line);
+  border-radius:var(--article-radius);
+  background:var(--field);
+  color:var(--ink);
+}
+#moveFeedStatus { margin:10px 0 0; color:var(--muted); }
+#moveFeedStatus:empty { display:none; }

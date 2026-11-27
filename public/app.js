@@ -5,9 +5,9 @@ import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
-import {bindFocusInput,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
+import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
 import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isXkcdComicImage,isNewsletter,newsletterImageSource} from './logic.js';
-import {appendUnread,libraryOptions,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
+import {appendUnread,libraryOptions,feedFolderPaths,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
 import {initSettings} from './preferences.js';
@@ -158,6 +158,95 @@ const settings=initSettings({storage:deviceStorage,onRetry:retryUnread,onArrowDi
 const training=bindTraining({document,request:api,canSave:()=>!demo&&auth.hasSession(),onSaved:refreshTrainedFeed,
   reducedMotion:()=>matchMedia('(prefers-reduced-motion: reduce)').matches});
 $('training').addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
+
+const moveDialog=$('moveFeed'),moveFolder=$('moveFeedFolder'),moveStatus=$('moveFeedStatus');
+let movingFeed=null,moveSaving=false;
+const moveSheet=bindSheetDismissal({dialog:moveDialog,requestClose:requestMoveClose,close:closeMoveFeed,
+  canDrag:()=>movingFeed&&!moveSaving,reducedMotion:()=>matchMedia('(prefers-reduced-motion: reduce)').matches});
+bindNativePickerHold(moveFolder);
+$('closeMoveFeed').onclick=()=>requestMoveClose();
+moveDialog.addEventListener('close',()=>{
+  if(!moveDialog.open&&movingFeed)closeMoveFeed();
+  window.dispatchEvent(new Event('fieldnotes:idle'));
+});
+function closeMoveFeed(){
+  movingFeed=null;
+  if(moveDialog.open)moveDialog.close();
+  moveSheet.reset();
+}
+function requestMoveClose(offset=0){
+  if(movingFeed&&!moveSaving)moveSheet.dismiss(offset);
+}
+function moveChoices(){
+  return libraryOptions(rawFolders,feeds,{includeEmpty:true}).folders;
+}
+function setMoveChoices(){
+  const paths=feedFolderPaths(rawFolders,movingFeed);
+  moveFolder.replaceChildren(new Option('No folder','[]'));
+  for(const folder of moveChoices()){
+    const key=folder.value.slice('folder:'.length);
+    moveFolder.append(new Option(JSON.parse(key).join(' › '),key));
+  }
+  if(paths.length>1){
+    const prompt=new Option('Choose a folder','');prompt.disabled=true;
+    moveFolder.prepend(prompt);moveFolder.value='';
+  }else moveFolder.value=JSON.stringify(paths[0]||[]);
+}
+function openMoveFeed(story){
+  if(!moveDialog.showModal||moveDialog.open||movingFeed)return;
+  movingFeed=String(story.story_feed_id);
+  $('moveFeedName').textContent=feeds[movingFeed]?.feed_title||story.publisher||'NewsBlur';
+  setMoveChoices();
+  moveFolder.disabled=demo;
+  moveStatus.textContent=demo?'Connect NewsBlur in Settings to move feeds.':'';
+  moveDialog.showModal();
+  $('moveFeedTitle').focus({preventScroll:true});
+}
+moveFolder.onchange=async()=>{
+  if(!movingFeed||!moveFolder.value||demo||moveSaving||moveSheet.leaving)return;
+  const feed=movingFeed,key=moveFolder.value,from=feedFolderPaths(rawFolders,feed),to=JSON.parse(key);
+  if(from.length===1&&JSON.stringify(from[0])===key)return;
+  moveSaving=true;moveFolder.disabled=true;
+  moveDialog.dataset.pending='save';moveStatus.textContent='Moving feed…';
+  try{
+    if(!navigator.onLine)throw new Error('Reconnect to move this feed.');
+    if(key!=='[]'&&!moveChoices().some(folder=>folder.value==='folder:'+key))throw new Error('That folder has changed. Choose it again.');
+    const result=await api('move-feed',{feed,from,to});
+    if(movingFeed!==feed)return;
+    const paths=Array.isArray(result.folders)?feedFolderPaths(result.folders,feed):[];
+    if(paths.length!==1||JSON.stringify(paths[0])!==key)throw new Error('NewsBlur did not confirm the move. Check the folder and try again.');
+    closeMoveFeed();
+    applyMovedFolders(result.folders);
+  }catch(error){
+    if(movingFeed===feed){
+      setMoveChoices();
+      moveStatus.textContent=error.message;
+      if(navigator.onLine)sync().then(()=>{if(movingFeed===feed&&!moveSaving)setMoveChoices();});
+    }
+  }finally{
+    moveSaving=false;moveFolder.disabled=false;delete moveDialog.dataset.pending;
+  }
+};
+function applyMovedFolders(folders){
+  version++;syncAgain=false;syncController?.abort();stopOfflineScan();
+  rawFolders=folders;recentScopeStarts.clear();scanningMore=false;
+  scopePreviewToken++;scopePreview=null;$('scopePreview').hidden=true;
+  if(selected.startsWith('folder:')){
+    const previous=scopeFeeds;
+    scopeFeeds=moveChoices().find(folder=>folder.value===selected)?.feeds||[];
+    if(previous.length!==scopeFeeds.length||previous.some(id=>!scopeFeeds.includes(id))){
+      undoToast.clear(false);
+      stories=stories.filter(story=>scopeFeeds.includes(String(story.story_feed_id)));
+      stories=appendUnread(stories,localScopeStart(selected,scopeFeeds),consumed,deferred);
+    }
+  }
+  offline.reconcile([],{feeds,folders,excluded:consumed,complete:false});
+  options();
+  if((stories[0]?.story_hash||'')!==card.dataset.storyHash){
+    scrollReaderTo(0);render();
+  }else applyDeck();
+  sync();
+}
 
 function refreshTrainedFeed(feedId){
   // Keep the open article and its scroll position. Discard affected queued
@@ -1097,7 +1186,12 @@ function fillStory(target,s){
   trainingButton.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H6a2 2 0 0 0-2 2v4h1a2 2 0 0 1 0 4H4v5a2 2 0 0 0 2 2h4v-1a2 2 0 0 1 4 0v1h4a2 2 0 0 0 2-2v-5h-1a2 2 0 0 1 0-4h1V5a2 2 0 0 0-2-2h-2v1a2 2 0 0 1-4 0z"/></svg>';
   const trainingControl=document.createElement('span');trainingControl.className='train-story-control';
   const separator=document.createElement('span');separator.textContent=storyDetailsSeparator;separator.setAttribute('aria-hidden','true');
-  trainingControl.append(separator,trainingButton);m.append(trainingControl);
+  const moveButton=document.createElement('button');moveButton.type='button';moveButton.className='move-feed-button';
+  moveButton.dataset.moveFeed=s.story_hash;
+  moveButton.setAttribute('aria-label','Move feed');moveButton.setAttribute('aria-haspopup','dialog');
+  moveButton.setAttribute('aria-controls','moveFeed');
+  moveButton.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+  trainingControl.append(separator,trainingButton,moveButton);m.append(trainingControl);
   const details=document.createElement('div');
   details.className='publication-row';
   const published=publicationDate(s);
@@ -1668,6 +1762,11 @@ document.addEventListener('click',event=>{
   if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
   const trainingButton=event.target?.closest?.('button[data-train-story]');
   const story=stories[0];
+  const moveButton=event.target?.closest?.('button[data-move-feed]');
+  if(moveButton&&content.contains(moveButton)&&story?.story_hash===moveButton.dataset.moveFeed){
+    if(!busy&&!gestureActive&&!navigationInProgress&&!appUpdating)openMoveFeed(story);
+    return;
+  }
   if(trainingButton&&content.contains(trainingButton)&&story?.story_hash===trainingButton.dataset.trainStory){
     if(!busy&&!gestureActive&&!navigationInProgress){
       if(event.detail!==0)trainingButton.blur?.();
@@ -1691,7 +1790,7 @@ const edgeSwipe=bindEdgeOpen(document,{
   viewportWidth:()=>window.innerWidth,
   canStart:({y,target})=>{
     const hint=$('edgeOpenHint');if(edgeAwaitingTap&&(target===hint||hint.contains?.(target)))return false;
-    if(training.active||imageViewer.active||busy||gestureActive||scopeEntryAnimation||!stories.length||stage.hidden||$('settings').open||$('login').open||$('aboutPopover').hidden===false)return false;
+    if(training.active||moveDialog.open||imageViewer.active||busy||gestureActive||scopeEntryAnimation||!stories.length||stage.hidden||$('settings').open||$('login').open||$('aboutPopover').hidden===false)return false;
     const rect=card.getBoundingClientRect();return card.dataset.storyHash===stories[0].story_hash&&y>=Math.max(0,rect.top)&&y<window.innerHeight;
   },
   onStart:({y,edge})=>{
@@ -1816,7 +1915,7 @@ $('returnForm').onsubmit=async event=>{
   try{await auth.finish(value);demo=false;scopeChecked=false;issue='';version++;consumed.clear();deferred.clear();stories=[];selected='all';render();await sync();$('login').close();}catch(error){$('loginError').textContent=error.message;}finally{button.disabled=false;}
 };
 function startDemo(){
-  training.close();
+  training.close();closeMoveFeed();
   trainingKeepHash=null;
   allScopeStart=[];recentScopeStarts.clear();
   clearScopeDial();
@@ -1837,7 +1936,7 @@ window.addEventListener('fieldnotes:update-state',()=>{
     sync();
   });
 });
-window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=training.active||imageViewer.active||navigationInProgress||!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||undoToast?.active||unreadWrites.active||offline.writing||offline.saving||scopeEntryAnimation||$('login').open||$('settings').open;});
+window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=training.active||moveDialog.open||imageViewer.active||navigationInProgress||!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||undoToast?.active||unreadWrites.active||offline.writing||offline.saving||scopeEntryAnimation||$('login').open||$('settings').open;});
 window.addEventListener('fieldnotes:save-update',()=>saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:stories[0]?.story_hash||'',scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:auth.hasSession(),deckTurn,consumedDemo:demo?[...consumed]:[]}));
 for(const id of ['login','settings'])$(id).addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
 if(auth.hasSession()){
@@ -1881,7 +1980,7 @@ if(auth.hasSession()){
 // iOS suspends PWAs. Refresh when active again; no promise of OS background jobs.
 let returnTurn=0;
 returnTidy=bindReturnTidy({page:window,document,
-  canPlay:()=>!training.active&&!imageViewer.active&&!scopeEntryAnimation&&stories.length>1&&card.dataset.storyHash===stories[0]?.story_hash&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&$('aboutPopover').hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&(window.visualViewport?.scale||1)===1,
+  canPlay:()=>!training.active&&!moveDialog.open&&!imageViewer.active&&!scopeEntryAnimation&&stories.length>1&&card.dataset.storyHash===stories[0]?.story_hash&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&$('aboutPopover').hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&(window.visualViewport?.scale||1)===1,
   everyReturn:()=>settings.tidyEveryReturn(),
   createEffect:({awayMs})=>scatterDeck(document.body,{stage,feeds,stories:stories.filter(story=>story.story_hash!==card.dataset.storyHash).slice(0,8),width:window.visualViewport?.width||window.innerWidth,height:window.visualViewport?.height||window.innerHeight,turn:++returnTurn,awayMs,target:()=>card.getBoundingClientRect()}),
   onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle'))

@@ -27,6 +27,14 @@ export function requestFor(path,body){
     remote='/classifier/save';
     fields=trainingFields(body?.feed,body?.changes);
   }
+  else if(operation==='move-feed'){
+    const feed=String(body?.feed??''),validPath=path=>Array.isArray(path)&&path.every(part=>typeof part==='string'&&part.length);
+    if(!/^[1-9]\d*$/.test(feed)||!Array.isArray(body.from)||!body.from.every(validPath)||!validPath(body.to)){
+      throw new Error('Choose a valid NewsBlur folder.');
+    }
+    remote='/reader/move_feed_to_folders';
+    fields={feed_id:feed,in_folder_paths:JSON.stringify(body.from),to_folder_paths:JSON.stringify([body.to])};
+  }
   else if(operation==='read'){remote='/reader/mark_story_hashes_as_read';fields={story_hash:body.hash};}
   else if(operation==='unread'){remote='/reader/mark_story_hash_as_unread';fields={story_hash:body.hash};}
   else throw new Error('Unsupported NewsBlur operation');
@@ -36,6 +44,6 @@ async function send(path,body,requestOptions={}){
   if(!auth)throw new Error('Connect your NewsBlur account first.');
   const {url,options}=requestFor(path,body),r=await auth.request(url,{...options,...requestOptions});
   if(!r.ok)throw new Error(r.status===403?'NewsBlur denied access. Confirm this OAuth app has read and write permission.':'NewsBlur request failed. Please retry.');
-  const data=await r.json();if(data.code<0||data.authenticated===false)throw new Error((path==='unread'||path==='save-classifiers'||path.startsWith('classifiers?'))&&data.message?String(data.message).slice(0,500):'NewsBlur rejected the request.');return data;
+  const data=await r.json();if(data.code<0||data.authenticated===false)throw new Error((path==='unread'||path==='move-feed'||path==='save-classifiers'||path.startsWith('classifiers?'))&&data.message?String(data.message).slice(0,500):'NewsBlur rejected the request.');return data;
 }
 export async function api(path,body,requestOptions){if(path==='feeds')await send('probe',undefined,requestOptions);return send(path,body,requestOptions);}
