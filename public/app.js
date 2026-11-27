@@ -729,6 +729,23 @@ function renderLinkedStory(body,story,state){
   heading.replaceChildren(storyTitleLink(title,post.targetUrl));
   renderedBodies.set(body,{...state,heading,article});
 }
+function promoteTrailingLead(fragment,image){
+  if(comicAltText.has(image))return;
+  // Move the complete image block so its link, caption and alt text travel with it.
+  let block=image;
+  while(block.parentNode!==fragment){
+    block=block.parentNode;
+    if(!['A','P','FIGURE'].includes(block?.tagName))return;
+  }
+  const caption=block.querySelector('figcaption')?.textContent.trim()||'';
+  if(block.textContent.trim()!==caption||fragment.textContent.trim().length-caption.length<200)return;
+  const spacing=node=>node?.nodeName==='BR'||node?.nodeType===3&&!node.textContent.trim();
+  for(let node=block.nextSibling;node;node=node.nextSibling){if(!spacing(node))return;}
+  while(spacing(block.nextSibling))block.nextSibling.remove();
+  while(spacing(block.previousSibling))block.previousSibling.remove();
+  block.classList.add('article-lead');
+  fragment.prepend(block);
+}
 function renderStoryBody(body,story){
   const state=storyBodyState(story);
   if(state.post){renderLinkedStory(body,story,state);updateReadingTime(body);return;}
@@ -737,6 +754,7 @@ function renderStoryBody(body,story){
   if(thumbnail){
     const {image,url,key}=thumbnail;
     image.hidden=images.some(inline=>articleImageKey(inline.src)===key);
+    if(image.hidden&&images.length===1)promoteTrailingLead(fragment,images[0]);
     if(!image.hidden&&!image.src)image.src=url;
   }
   const title=decodeStoryTitle(story.story_title||'',document);
