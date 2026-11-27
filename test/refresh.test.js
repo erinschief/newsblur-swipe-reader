@@ -899,6 +899,35 @@ test('a short touch on a linked article image opens the viewer and leaves the ar
   assert.equal(r.run('consumed.size'),0);
 });
 
+test('a comic caption already in the feed is deduplicated by its full text',async()=>{
+  const r=await reader({demo:true});
+  const node=textContent=>({textContent,remove(){this.removed=true;}});
+  const identical=node('alt-text: We’ve all chipped in.');
+  const distinct=node('Alt text: A different description.');
+  const prose=node('The comic includes alt text.');
+  const fragment={querySelectorAll:()=>[identical,distinct,prose]};
+  r.run('removeDuplicateComicCaption')(fragment,"We've all chipped in.");
+  assert.equal(identical.removed,true);
+  assert.equal(distinct.removed,undefined);
+  assert.equal(prose.removed,undefined);
+});
+
+test('Tumblr image badges show actual descriptions and omit empty or generic ones',async()=>{
+  const r=await reader({demo:true});
+  function badge(alt){
+    const figure={querySelector:()=>({getAttribute:()=>alt})};
+    return {textContent:'ALT',parentElement:{closest:selector=>selector==='figure'?figure:null},remove(){this.removed=true;},replaceWith(node){this.replacement=node;}};
+  }
+  const described=badge('A journal and a red bunny.'),empty=badge(''),generic=badge('image');
+  const labels=[described,empty,generic];
+  const source={body:{querySelectorAll:selector=>selector==='.tmblr-alt-text-helper'?labels:[]},createElement:tag=>new Element(tag)};
+  r.run('normalizeTumblrImageLabels')(source,'https://mothcub.tumblr.com/post/1',{showDescriptions:true});
+  assert.equal(described.replacement.tagName,'figcaption');
+  assert.equal(described.replacement.textContent,'Alt text: A journal and a red bunny.');
+  assert.equal(empty.removed,true);
+  assert.equal(generic.removed,true);
+});
+
 test('title tap opens feed training, stages real story tags, and verifies saves before closing',async()=>{
   const r=await reader();
   r.requests[0].resolve(metadata(2));await flush();
