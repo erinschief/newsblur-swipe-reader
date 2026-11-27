@@ -54,6 +54,27 @@ async function reader({demo=false,share,updating=false,offlineBackend,online=tru
   return {get,requests,timers,documentHandlers,setArrowDirection(value){arrowDirection=value;applyDirections();},get tidyOptions(){return tidyOptions;},update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent||(!get('feedRead').hidden?get('feedReadTitle').textContent:undefined)};
 }
 
+test('article cleanup keeps styled photos without dimensions and removes explicit tracking pixels',async()=>{
+  const r=await reader({demo:true});
+  const removed=r.run(`(()=>{
+    const attrs=[
+      {style:'display:block; max-width:100%; height:auto'},
+      {width:'1',style:'display:block; height:auto'},
+      {width:'1',height:'1'},
+      {style:'width:1px; height:1px'}
+    ];
+    const images=attrs.map((attributes,index)=>({
+      tagName:'IMG',getAttribute:name=>attributes[name]??null,
+      hasAttribute:name=>Object.hasOwn(attributes,name),matches:()=>false,
+      remove:()=>removed.push(index)
+    }));
+    const removed=[];
+    cleanArticleControls({body:{querySelectorAll:selector=>selector.startsWith('[hidden]')?images:[]}},'https://example.test/',true);
+    return removed.join(',');
+  })()`);
+  assert.equal(removed,'2,3');
+});
+
 test('empty-feed copy distinguishes refresh, failure, stale positive counts, and confirmed completion',()=>{
   assert.equal(logic.emptyFeedState().title,'Refreshing feed…');
   assert.equal(logic.emptyFeedState({checked:true,refreshing:true}).kind,'refreshing');

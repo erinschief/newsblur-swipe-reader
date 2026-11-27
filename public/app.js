@@ -529,13 +529,20 @@ function refreshNewsletterView(){
   const next=stories[1],nextBody=Array.from(nextContent.children).find(node=>node.classList?.contains('body'));
   if(next&&nextBody&&newsletterView(next))renderStoryBody(nextBody,next);
 }
+function isTrackingPixel(node,style){
+  if(node.tagName!=='IMG')return false;
+  const tiny=value=>/^(?:0(?:\.\d+)?|1(?:\.0+)?)(?:px)?$/i.test(value?.trim()||'');
+  const width=node.getAttribute('width')||style.match(/(?:^|;)\s*width\s*:\s*([^;!]+)/i)?.[1];
+  const height=node.getAttribute('height')||style.match(/(?:^|;)\s*height\s*:\s*([^;!]+)/i)?.[1];
+  return tiny(width)&&tiny(height);
+}
 function cleanArticleControls(doc,base,newsletter){
   const body=doc.body;
   for(const node of body.querySelectorAll?.('[hidden],[style],img[width][height],.mcnFollowBlock,.mcnShareBlock,[class*="social-links"],[class*="social-icons"]')||[]){
     const style=node.getAttribute('style')||'';
     if(node.hasAttribute('hidden')||/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(style)||
       node.matches('.mcnFollowBlock,.mcnShareBlock,[class*="social-links"],[class*="social-icons"]')||
-      node.tagName==='IMG'&&Number(node.getAttribute('width'))<=1&&Number(node.getAttribute('height'))<=1)node.remove();
+      isTrackingPixel(node,style))node.remove();
   }
   const social=/^(?:(?:share|follow)(?: us)? (?:on|via) )?(?:facebook|twitter|x|instagram|linkedin|youtube|tiktok|threads|bluesky|mastodon|pinterest|reddit)\s*$/i;
   const headerNav=/^(?:view online|view (?:this )?(?:email |message )?in (?:your |the )?browser|sign up|shop|open in browser|read online)$/i;
