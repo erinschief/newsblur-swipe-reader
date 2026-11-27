@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 async function setup(reg,{blocked=false,version='v27',storage,controller=null,online=true}={}){
   const elements=Object.fromEntries(['aboutButton','versionNote'].map(id=>[id,{hidden:true,textContent:'',classes:new Set(),attributes:{},classList:{toggle(name,on){on?elements[id].classes.add(name):elements[id].classes.delete(name);}},setAttribute(name,value){this.attributes[name]=value;}}]));
-  elements.versionNote.textContent=version;
+  elements.versionNote.textContent=version+' · test release';
   const data=new Map();storage ||= {getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,value)};
   const events={},documentEvents={},states=[];let reloads=0,saves=0;
   const page=new EventTarget();page.addEventListener('fieldnotes:update-state',event=>states.push(event.detail));page.addEventListener('fieldnotes:before-update',e=>e.detail.defer=blocked);page.addEventListener('fieldnotes:save-update',()=>saves++);
