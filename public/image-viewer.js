@@ -54,13 +54,16 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
     if(dialog.open)dialog.close();
     cleanup();
   }
-  function open(source){
+  function open(source,{keyboard=false}={}){
     if(dialog.open||!dialog.showModal)return false;
     const url=source.currentSrc||source.getAttribute('src');
     if(!url)return false;
     cleanup();
     image.alt=source.alt||'';
     image.src=url;
+    // A touch-opened dialog should not restore focus to the image or its link.
+    const active=dialog.ownerDocument?.activeElement;
+    if(!keyboard&&(active===source||active&&active===source.closest?.('a')))active.blur();
     dialog.showModal();
     measure();
     return true;

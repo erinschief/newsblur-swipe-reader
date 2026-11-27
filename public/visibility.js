@@ -44,6 +44,7 @@ export function publicationDate(story){
   const normalized=/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d(?:\.\d+)?)?$/.test(raw)?raw.replace(' ','T')+'Z':raw;
   const date=new Date(normalized);return Number.isNaN(+date)?null:date;
 }
+export const storyDetailsSeparator=' · ';
 export function publicationLabel(story,locale,timezone,now=new Date()){
   const date=publicationDate(story);if(!date)return '';
   const zone=timezone?{timeZone:timezone}:{};
@@ -61,5 +62,5 @@ export function publicationLabel(story,locale,timezone,now=new Date()){
   }
   relative=relative.charAt(0).toLocaleUpperCase(locale)+relative.slice(1);
   const actual=date.toLocaleString(locale,{month:'short',day:'numeric',year:'numeric',...(recent?{hour:'numeric',minute:'2-digit'}:{}),...zone});
-  return relative+' • '+actual;
+  return relative+storyDetailsSeparator+actual;
 }

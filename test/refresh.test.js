@@ -462,11 +462,12 @@ test('article details omit missing authors and share a row between publication d
   for(const author of [undefined,'','   ','Unknown author']){
     r.run(`fillStory(document.getElementById('detailsFixture'),{story_title:'Fixture',story_feed_id:'1',story_timestamp:100,story_authors:${JSON.stringify(author)||'undefined'},story_content:'Body'})`);
     const meta=r.get('detailsFixture').children.find(node=>node.className==='meta');
-    assert.equal(meta.children[0].textContent,'The Everyday');assert.equal(meta.children[1].className,'publication-row');assert.equal(meta.children[1].children[0].tagName,'time');assert.equal(meta.children[1].children[1].className,'reading-time');
-    assert.doesNotMatch(meta.textContent,/Unknown author|~| · /);r.get('detailsFixture').replaceChildren();
+    const details=meta.children.find(node=>node.className==='publication-row');
+    assert.equal(meta.dataset.byline,'The Everyday');assert.equal(details.children[0].tagName,'time');assert.equal(details.children[1].className,'reading-time');
+    assert.doesNotMatch(meta.textContent,/Unknown author|~/);r.get('detailsFixture').replaceChildren();
   }
   r.run("fillStory(document.getElementById('detailsFixture'),{story_title:'Fixture',story_feed_id:'1',story_authors:' Writer ',story_content:'Body'})");
-  const meta=r.get('detailsFixture').children.find(node=>node.className==='meta');assert.equal(meta.children[0].textContent,'Writer · The Everyday');assert.deepEqual(meta.children[1].children.map(node=>node.className),['reading-time'],'missing date leaves only the estimate');
+  const meta=r.get('detailsFixture').children.find(node=>node.className==='meta');assert.equal(meta.dataset.byline,'Writer · The Everyday');assert.deepEqual(meta.children.find(node=>node.className==='publication-row').children.map(node=>node.className),['reading-time'],'missing date leaves only the estimate');
 });
 
 test('both footer glows stay ready during a held swipe and clear on retreat or cancellation',async()=>{
@@ -527,6 +528,37 @@ test('edge opening works over linked text and below short cards, with its bubble
   assert.equal(r.run('window.opened.length'),2);assert.equal(r.run('consumed.size'),0);
 });
 
+test('layered post titles use distinct URLs and an edge swipe keeps the section chosen at touchstart',async()=>{
+  const r=await reader({demo:true});await flush();
+  const source='https://publisher.example/quote',destination='https://linked.example/full/';
+  const item={...story('link'),id:source,story_permalink:destination,story_content:'<blockquote>Quotation.</blockquote>'};
+  const anchors=[[source,'Permalink'],[destination,'Read it there']].map(([href,textContent])=>({textContent,getAttribute:attribute=>attribute==='href'?href:null}));
+  r.get('linkPostParsed').body={childNodes:[],querySelectorAll:selector=>selector==='a[href]'?anchors:[]};
+  r.run(`DOMParser=class{parseFromString(){return document.getElementById('linkPostParsed');}};
+    feeds['1'].feed_link='https://publisher.example/';
+    stories=[${JSON.stringify(item)}];render();window.opened=[];`);
+  const content=r.get('cardContent');
+  const sourceTitle=content.children[0].children[0],body=content.children.find(node=>node.className==='body');
+  const linked=body.children.find(node=>node.className==='linked-story');
+  assert.equal(sourceTitle.href,source);
+  assert.equal(linked.children[1].children[0].href,destination);
+  content.querySelector=selector=>selector==='.linked-story[data-linked-url]'?linked:null;
+  linked.getBoundingClientRect=()=>({top:460});
+  r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});
+  for(const [start,end,url] of [[420,480,source],[500,440,destination]]){
+    r.run('finishNavigationReturn()');
+    const fire=(type,x,y)=>{
+      const point={identifier:1,clientX:x,clientY:y};
+      r.documentHandlers[type]({target:r.get('card'),cancelable:true,preventDefault(){},touches:type==='touchend'?[]:[point],changedTouches:[point]});
+    };
+    fire('touchstart',385,start);fire('touchmove',245,end);
+    assert.equal(r.get('edgeOpenHint').href,url);
+    fire('touchend',245,end);r.timers.at(-1)();
+    assert.equal(r.run('window.opened.at(-1)[0]'),url);
+  }
+  assert.equal(r.run('consumed.size'),0);
+});
+
 test('the current article title can initiate a card swipe without opening its link',async()=>{
   for(const mode of ['swipe','spatial'])for(const sign of [-1,1]){
     let shares=0;const r=await reader({demo:true,share:async()=>{shares++;}});await flush();const original=r.title(),link=r.get('cardContent').children[0].children[0],target={closest:selector=>selector==='a'?link:null},point=x=>({identifier:1,clientX:x,clientY:300});
@@ -547,7 +579,7 @@ test('opening follows the URL directly without window.open or synthetic clicks a
   assert.equal(activations,0);assert.equal(r.run('window.opened.length'),1);assert.equal(r.run('window.opened[0][0]'),link.href);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('navigationInProgress'),true);
 });
 
-test('edge open, Back, and title training preserve the current story and scroll',async()=>{
+test('edge open, Back, and title navigation preserve the current story and scroll',async()=>{
   const r=await reader({demo:true});await flush();const original=r.title();r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});r.run('window.opened=[];window.scrollY=1260');
   mockTitlePosition(r);
   const pageEvent=name=>r.run(`(()=>{const event=new Event('${name}');event.persisted=true;window.dispatchEvent(event);})()`);
@@ -557,10 +589,11 @@ test('edge open, Back, and title training preserve the current story and scroll'
     const fire=(type,x)=>r.documentHandlers[type]({target,cancelable:true,preventDefault:()=>{},touches:type==='touchend'?[]:[point(x)],changedTouches:[point(x)]});
     fire('touchstart',385);fire('touchmove',245);fire('touchend',245);r.timers.at(-1)();assert.ok(r.run("sessionStorage.getItem('fieldnotes.updateResume')"));pageEvent('pagehide');pageEvent('pageshow');
     assert.equal(r.run("sessionStorage.getItem('fieldnotes.updateResume')"),null);assert.equal(r.run('gestureActive||dragging||edgeAwaitingTap'),false);assert.equal(r.get('edgeOpenHint').hidden,true);assert.equal(r.get('stage').classList.contains('engaged'),false);assert.equal(r.get('card').style.transform,'translate3d(0px,0px,0) rotate(0deg)');
-    const click={target,button:0,detail:1,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopImmediatePropagation:()=>{}};r.documentHandlers.click(click);assert.equal(click.defaultPrevented,true);assert.equal(link.target,'_self');assert.equal(r.get('training').open,true);r.get('closeTraining').onclick();
+    const click={target,button:0,detail:1,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopImmediatePropagation:()=>{}};r.documentHandlers.click(click);assert.equal(click.defaultPrevented,true);assert.equal(link.target,'_self');
+    assert.equal(r.run('window.opened.at(-1)[0]'),link.href);assert.ok(!r.get('training').open);pageEvent('pagehide');pageEvent('pageshow');
     assert.equal(r.title(),original);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('window.scrollY'),1260);assert.equal(r.run("sessionStorage.getItem('fieldnotes.updateResume')"),null);
   }
-  assert.equal(r.run('window.opened.length'),2);
+  assert.equal(r.run('window.opened.length'),4);
   r.run('busy=true;resetTransientInteractions()');assert.equal(r.run('busy'),true,'cleanup must not reset an in-flight read/write transaction');
 });
 test('browser visibility cleanup cancels held cards and leaves subsequent vertical scrolling native',async()=>{
@@ -990,15 +1023,16 @@ test('image descriptions become native callout metadata across publishers and Tu
   ]);
 });
 
-test('title tap opens feed training, stages real story tags, and verifies saves before closing',async()=>{
+test('the puzzle button opens feed training, stages real story tags, and verifies saves before closing',async()=>{
   const r=await reader();
   r.requests[0].resolve(metadata(2));await flush();
   r.requests[1].resolve({stories:[{...story('A'),story_permalink:'https://publisher.example/a',story_authors:'Writer',story_tags:['crypto','markets']},story('B')],has_more:false});await flush();
   r.run('window.scrollY=530;window.opened=[]');
-  const title=r.get('cardContent').children[0].children[0],target={closest:selector=>selector==='a'?title:null};
-  const point={identifier:1,clientX:200,clientY:300};
-  r.get('card').handlers.touchstart({target,touches:[point],changedTouches:[point]});
-  r.get('card').handlers.touchend({changedTouches:[point],preventDefault(){}});
+  const meta=r.get('cardContent').children.find(node=>node.className==='meta');
+  const control=meta.children.find(node=>node.className==='train-story-control');
+  assert.equal(control.children[0].textContent,' · ');
+  const button=control.children[1],target={closest:selector=>selector==='button[data-train-story]'?button:null};
+  r.documentHandlers.click({target,button:0,detail:1});
   assert.equal(r.get('training').open,true);
   assert.equal(r.get('trainingFeedName').textContent,'Fixture feed');
   const payload={titles:{},authors:{Writer:1},tags:{crypto:-1}};
