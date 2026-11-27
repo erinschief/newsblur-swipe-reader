@@ -32,7 +32,8 @@ test('manifest and HTML keep installation within the project site',async()=>{
   const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
   assert.doesNotMatch(html,/(?:src|href)="\//);assert.match(html,/rel="apple-touch-icon" href="\.\/on-deck-180\.png"/);
   assert.match(html,/name="apple-mobile-web-app-title" content="On Deck"/);
-  assert.match(html,/rel="icon" href="\.\/on-deck\.svg"/);assert.match(html,/class="mark" src="\.\/on-deck\.svg"/);
+  assert.match(html,/rel="icon" href="\.\/on-deck\.svg"/);
+  assert.match(html,/<svg class="mark"[^>]*fill="none" stroke="currentColor"[^>]*aria-hidden="true"/);
   assert.match(html,/Content-Security-Policy/);
 });
 
