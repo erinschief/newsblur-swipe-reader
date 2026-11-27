@@ -1192,11 +1192,16 @@ function resetDrag(){
   if(card.dataset.storyHash&&card.dataset.storyHash!==(stories[0]?.story_hash||'')){scrollReaderTo(0);render();}
   if(!busy){flushPreparedBody();window.dispatchEvent(new Event('fieldnotes:idle'));}
 }
+function readerAtBottom(){
+  const scroll=document.scrollingElement;
+  // The article-end hint can be visible before the card and footer are fully in view.
+  return !scroll||scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<=2;
+}
 const cardSwipe=bindSwipe(card,{
   allowLinkStart:true,allowImageTap:true,onTap:activateArticleTarget,
   canStart:({x})=>!imageViewer.active&&!edgeAwaitingTap&&!openingEdge(x,window.innerWidth)&&!busy&&!scopeEntryAnimation&&stories.length>0,
   canPullDown:()=>atArticleTop(card.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis!=='horizontal'?dy:0),
-  canPullUp:()=>atArticleEnd($('articleEnd')?.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis==='up'?dy:0),
+  canPullUp:()=>readerAtBottom()&&atArticleEnd($('articleEnd')?.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis==='up'?dy:0),
   onStart:({y})=>{
     gestureActive=true;stage.classList.add('engaged');alignNext();card.classList.add('held');
     if(frame){cancelAnimationFrame(frame);frame=0;}

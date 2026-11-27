@@ -1118,6 +1118,30 @@ test('tapping the training backdrop dismisses a clean sheet and protects edits',
   assert.equal(r.run('window.scrollY'),530);
 });
 
+test('a visible article-end hint does not claim scrolling before the page bottom',async()=>{
+  const r=await reader({demo:true});await flush();
+  r.run('document.scrollingElement={scrollHeight:2500,clientHeight:800,scrollTop:1620}');
+  r.get('articleEnd').getBoundingClientRect=()=>{const dy=r.run('dy');return {top:710+dy,bottom:774+dy};};
+  r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});
+  const card=r.get('card');
+  card.getBoundingClientRect=()=>({top:-1500,bottom:795,height:2295});
+  function pull(distance){
+    const start={identifier:1,clientX:200,clientY:550};
+    const end={...start,clientY:start.clientY-distance};
+    let prevented=false;
+    card.handlers.touchstart({target:card,touches:[start],changedTouches:[start]});
+    card.handlers.touchmove({touches:[end],cancelable:true,preventDefault(){prevented=true;}});
+    card.handlers.touchend({changedTouches:[end]});
+    return prevented;
+  }
+  assert.equal(pull(140),false);
+  assert.equal(r.run('consumed.size'),0);
+  r.run('document.scrollingElement.scrollTop=1699.5');
+  assert.equal(pull(140),true);
+  await flush();
+  assert.equal(r.run('consumed.size'),1);
+});
+
 test('training dismisses only from the sheet background and protects unfinished edits',async()=>{
   const r=await reader({demo:true});
   const dialog=r.get('training'),input=r.get('trainingPhrase');
