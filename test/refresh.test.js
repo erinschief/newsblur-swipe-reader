@@ -436,20 +436,27 @@ test('both footer glows stay ready during a held swipe and clear on retreat or c
   }
 });
 
-test('right-edge inward swipe opens as its circle fills and preserves unread, scroll and queue',async()=>{
-  const r=await reader({demo:true});await flush();const title=r.title();
-  r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});
-  r.run('window.scrollY=240;window.opened=[];window.open=(...args)=>window.opened.push(args)');
-  const point=(x,y=300)=>({identifier:8,clientX:x,clientY:y});
-  const fire=(type,x,y=300)=>{let prevented=false;const event={target:r.get('card'),cancelable:true,preventDefault:()=>prevented=true,touches:type==='touchend'?[]:[point(x,y)],changedTouches:[point(x,y)]};r.get('card').handlers[type]?.(event);r.documentHandlers[type](event);return prevented;};
-  fire('touchstart',385);assert.equal(fire('touchmove',245),true);assert.equal(r.run('window.opened.length'),0,'filled state precedes navigation');assert.equal(r.get('edgeOpenHint').classList.contains('ready'),true);assert.equal(r.get('edgeOpenHint').hidden,false);assert.equal(r.timers.at(-1).delay,500);r.timers.at(-1)();assert.equal(r.run('window.opened.length'),1,'navigation does not require release');
-  fire('touchend',245);assert.equal(r.run('window.opened.length'),1);assert.equal(r.run('window.opened[0][0]'),'https://example.com/?story=0');assert.equal(r.run('window.opened[0][1]'),'_self');
-  assert.equal(r.title(),title);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('window.scrollY'),240);assert.equal(r.run('gestureActive'),false);assert.equal(r.requests.length,0);
-  fire('touchstart',385);fire('touchmove',340);fire('touchend',340);assert.equal(r.run('window.opened.length'),1,'short edge swipe cancels');
-  fire('touchstart',385);fire('touchmove',300);fire('touchmove',350);fire('touchend',350);assert.equal(r.run('window.opened.length'),1,'retreat cancels');
-  fire('touchstart',385);fire('touchmove',300);r.documentHandlers.touchcancel({});fire('touchend',245);assert.equal(r.run('window.opened.length'),1,'interruption cancels');
-  fire('touchstart',385);assert.equal(fire('touchmove',385,160),false);fire('touchend',385,160);assert.equal(r.run('window.opened.length'),1,'vertical edge scrolling stays native');
-  fire('touchstart',385,790);assert.equal(fire('touchmove',245,600),false);fire('touchend',245,600);assert.equal(r.run('window.opened.length'),1,'home-bar starts stay protected');
+test('either inward edge swipe opens as its circle fills and preserves unread, scroll and queue',async()=>{
+  for(const [edge,start,sign] of [['left',5,1],['right',385,-1]]){
+    const r=await reader({demo:true});await flush();const title=r.title();
+    r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});
+    r.run('window.scrollY=240;window.opened=[];window.open=(...args)=>window.opened.push(args)');
+    const fire=(type,distance=0,y=300)=>{
+      const point={identifier:8,clientX:start+sign*distance,clientY:y};let prevented=false;
+      const event={target:r.get('card'),cancelable:true,preventDefault:()=>prevented=true,touches:type==='touchend'?[]:[point],changedTouches:[point]};
+      r.get('card').handlers[type]?.(event);r.documentHandlers[type](event);return prevented;
+    };
+    fire('touchstart');assert.equal(r.get('edgeOpenHint').dataset.edge,edge);assert.equal(fire('touchmove',140),true);
+    assert.equal(r.run('window.opened.length'),0,'filled state precedes navigation');assert.equal(r.get('edgeOpenHint').classList.contains('ready'),true);assert.equal(r.get('edgeOpenHint').hidden,false);assert.equal(r.timers.at(-1).delay,500);r.timers.at(-1)();assert.equal(r.run('window.opened.length'),1,'navigation does not require release');
+    fire('touchend',140);assert.equal(r.run('window.opened.length'),1);assert.equal(r.run('window.opened[0][0]'),'https://example.com/?story=0');assert.equal(r.run('window.opened[0][1]'),'_self');
+    assert.equal(r.title(),title);assert.equal(r.run('consumed.size'),0);assert.equal(r.run('window.scrollY'),240);assert.equal(r.run('gestureActive'),false);assert.equal(r.requests.length,0);
+    r.run('finishNavigationReturn()');
+    fire('touchstart');fire('touchmove',45);fire('touchend',45);assert.equal(r.run('window.opened.length'),1,'short edge swipe cancels');
+    fire('touchstart');fire('touchmove',85);fire('touchmove',35);fire('touchend',35);assert.equal(r.run('window.opened.length'),1,'retreat cancels');
+    fire('touchstart');fire('touchmove',85);r.documentHandlers.touchcancel({});fire('touchend',140);assert.equal(r.run('window.opened.length'),1,'interruption cancels');
+    fire('touchstart');assert.equal(fire('touchmove',0,160),false);fire('touchend',0,160);assert.equal(r.run('window.opened.length'),1,'vertical edge scrolling stays native');
+    fire('touchstart',0,790);assert.equal(fire('touchmove',140,600),false);fire('touchend',140,600);assert.equal(r.run('window.opened.length'),1,'home-bar starts stay protected');
+  }
 });
 
 test('article titles link to their story and feed titles link only to available homepages',async()=>{

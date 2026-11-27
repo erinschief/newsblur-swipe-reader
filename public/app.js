@@ -5,8 +5,8 @@ import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
 import {swipeAway,swipeTransform,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
-import {bindSwipe,bindEdgeOpen,bindSelectionDismissal,isRightEdge,atArticleEnd,atArticleTop} from './gestures.js';
-import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage} from './logic.js';
+import {bindSwipe,bindEdgeOpen,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
+import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isXkcdComicImage} from './logic.js';
 import {appendUnread,libraryOptions,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
@@ -34,6 +34,7 @@ let completedScope=null,completionPull=0,completionTarget=null,completionDirecti
 let deckPose=deckLayout(0),previewStory=null,pendingBody=null;
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
 const prepared=new Map(),consumed=new Set(),deferred=new Set(),renderedBodies=new WeakMap(),readingBadges=new WeakMap();
+const storyThumbnails=new WeakMap(),imageFeedBodies=new WeakMap(),comicAltText=new WeakMap();
 let allScopeStart=[];
 const recentScopeStarts=new Map();
 const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
@@ -237,6 +238,7 @@ function copyArticleNode(node,parent,base,source){
             }
           }else{
             el.src=url.href;el.loading='lazy';el.alt=node.getAttribute('alt')||'';
+            if(source&&isXkcdComicImage(url.href))comicAltText.set(el,[node.getAttribute('title')?.trim(),el.alt.trim()]);
             if(source)makeArticleImage(el,Boolean(node.closest?.('a')));
           }
         }
@@ -252,6 +254,29 @@ function clean(html,base=stories[0]?.story_permalink||location.href){
   for(const node of source.body.childNodes)copyArticleNode(node,out,base,source);
   return out;
 }
+
+function imageFeedBody(story){
+  if(!imageFeedBodies.has(story)){
+    const html=story.story_content||'';
+    let keep;
+    if(/<img\b/i.test(html)&&(/imgs\.xkcd\.com\/comics\//i.test(html)||excerpt(story))){
+      const source=new DOMParser().parseFromString(html,'text/html');
+      const base=story.story_permalink||location.href;
+      const pictures=Array.from(source.body.querySelectorAll?.('img[src]')||[],image=>{
+        const src=image.getAttribute('src')?.trim();
+        try{return src?new URL(src,base).href:'';}catch{return '';}
+      }).filter(url=>/^https?:/.test(url));
+      const text=source.body.textContent?.trim()||'';
+      // Keep complete visual posts in their feed format. Their short or empty
+      // text would otherwise trigger extraction that can omit the image or hover text.
+      if(pictures.some(url=>isXkcdComicImage(url))||(pictures.length&&!text))keep=html;
+    }
+    imageFeedBodies.set(story,keep);
+  }
+  return imageFeedBodies.get(story);
+}
+
+function storyBodyHtml(story){return imageFeedBody(story)??story.body??story.story_content??'';}
 
 let openFootnoteLink=null;
 function closeFootnote(restoreFocus=false){
@@ -522,8 +547,9 @@ function prepare(s){
   if(!prepared.has(s.story_hash))prepared.set(s.story_hash,(async()=>{
     preparing++;
     try{
-    let body=s.story_content||'';
-    if(!demo&&excerpt(s)){try{const data=await fetchArticles('text?hash='+encodeURIComponent(s.story_hash));body=data.original_text||data.story_content||body;}catch(e){if(e.name==='AbortError'){prepared.delete(s.story_hash);return s;}s.textFailed=true;noteIssue(e);}}
+    const visualBody=imageFeedBody(s);
+    let body=visualBody??s.story_content??'';
+    if(!visualBody&&!demo&&excerpt(s)){try{const data=await fetchArticles('text?hash='+encodeURIComponent(s.story_hash));body=data.original_text||data.story_content||body;}catch(e){if(e.name==='AbortError'){prepared.delete(s.story_hash);return s;}s.textFailed=true;noteIssue(e);}}
     s.body=body;s.offlineReady=!s.textFailed;s.offlineImages=offlineImageUrls(s);offline.updateStory(s);
     const image=s.image_urls?.[0];if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
     return s;
@@ -538,8 +564,26 @@ function updateReadingTime(body){
   badge.textContent=readingTimeLabel(body.textContent);badge.hidden=!badge.textContent;
   badge.setAttribute('aria-label','Estimated reading time: '+badge.textContent);
 }
+function renderStoryBody(body,story){
+  const html=storyBodyHtml(story),fragment=clean(html,story.story_permalink||location.href);
+  const images=Array.from(fragment.querySelectorAll?.('img[src]')||[]),thumbnail=storyThumbnails.get(body);
+  if(thumbnail){
+    const {image,url,key}=thumbnail;
+    image.hidden=images.some(inline=>articleImageKey(inline.src)===key);
+    if(!image.hidden&&!image.src)image.src=url;
+  }
+  const title=decodeStoryTitle(story.story_title||'',document);
+  for(const image of images){
+    const text=comicAltText.get(image)?.find(value=>value&&value!==title);
+    if(!text)continue;
+    const caption=document.createElement('span');caption.className='comic-alt';caption.textContent='Alt text: '+text;
+    (image.closest('a')||image).after(caption);
+  }
+  body.replaceChildren(fragment);renderedBodies.set(body,html);updateReadingTime(body);
+}
 function fillStory(target,s){
   const feed=feeds[s.story_feed_id]||{},linkUrl=articleUrl(s,feed);
+  const storyTitle=decodeStoryTitle(s.story_title||'',document);
   const h=document.createElement('h1');h.className='article-title';
   const titleLink=document.createElement('a');
   if(linkUrl)titleLink.href=linkUrl;
@@ -549,8 +593,8 @@ function fillStory(target,s){
   titleLink.dataset.trainStory=s.story_hash;
   titleLink.setAttribute('role','button');
   titleLink.setAttribute('aria-haspopup','dialog');
-  titleLink.setAttribute('aria-label',(s.story_title||'Article')+'. Train from story');
-  titleLink.textContent=s.story_title;
+  titleLink.setAttribute('aria-label',(storyTitle||'Article')+'. Train from story');
+  titleLink.textContent=storyTitle;
   h.append(titleLink);
   target.append(h);
   const reading=document.createElement('span');reading.className='reading-time';
@@ -573,8 +617,13 @@ function fillStory(target,s){
   details.append(reading);
   m.append(details);
   target.append(m);
-  if(/^https?:/.test(s.image_urls?.[0])){const img=document.createElement('img');img.className='thumbnail';img.src=s.image_urls[0];img.alt='';makeArticleImage(img);target.append(img);}
-  const body=document.createElement('div');body.className='body';body.append(clean(s.body??s.story_content,s.story_permalink||location.href));renderedBodies.set(body,s.body??s.story_content);target.append(body);readingBadges.set(body,reading);updateReadingTime(body);return body;
+  const body=document.createElement('div');body.className='body';
+  const url=s.image_urls?.[0],key=articleImageKey(url);
+  if(key){
+    const image=document.createElement('img');image.className='thumbnail';image.alt='';makeArticleImage(image);
+    storyThumbnails.set(body,{image,url,key});target.append(image);
+  }
+  readingBadges.set(body,reading);renderStoryBody(body,s);target.append(body);return body;
 }
 function renderNext(){
   const next=stories[1];
@@ -588,7 +637,7 @@ function renderNext(){
 }
 function refreshNextBody(next,body){
   prepare(next).then(()=>{
-    if(previewStory===next&&stories[1]===next&&next.body!==undefined&&renderedBodies.get(body)!==next.body){body.replaceChildren(clean(next.body,next.story_permalink||location.href));renderedBodies.set(body,next.body);updateReadingTime(body);}
+    if(previewStory===next&&stories[1]===next&&renderedBodies.get(body)!==storyBodyHtml(next))renderStoryBody(body,next);
   });
 }
 function alignNext(){
@@ -601,13 +650,13 @@ function flushPreparedBody(){
   if(!pendingBody||busy||gestureActive)return;
   const {story,node}=pendingBody;pendingBody=null;
   if(stories[0]!==story||!Array.from(content.children).includes(node))return;
-  const y=window.scrollY;closeFootnote();node.replaceChildren(clean(story.body,story.story_permalink||location.href));renderedBodies.set(node,story.body);updateReadingTime(node);scrollReaderTo(y);applyReadingScroll();
+  const y=window.scrollY;closeFootnote();renderStoryBody(node,story);scrollReaderTo(y);applyReadingScroll();
   if(checkpointStory?.story_hash===story.story_hash)checkpointReadingPosition();
 }
 function watchPreparedBody(s){
   const node=Array.from(content.children).find(child=>child.className==='body'),source=renderedBodies.get(node);
   prepare(s).then(()=>{
-    if(stories[0]===s&&node&&s.body!==undefined&&source!==s.body){pendingBody={story:s,node};flushPreparedBody();}
+    if(stories[0]===s&&node&&source!==storyBodyHtml(s)){pendingBody={story:s,node};flushPreparedBody();}
   });
 }
 function dismissResumeBanner(){
@@ -951,7 +1000,7 @@ function resetDrag(){
 }
 const cardSwipe=bindSwipe(card,{
   allowLinkStart:true,allowImageTap:true,onTap:activateArticleTarget,
-  canStart:({x})=>!imageViewer.active&&!edgeAwaitingTap&&!isRightEdge(x,window.innerWidth)&&!busy&&!scopeEntryAnimation&&stories.length>0,
+  canStart:({x})=>!imageViewer.active&&!edgeAwaitingTap&&!openingEdge(x,window.innerWidth)&&!busy&&!scopeEntryAnimation&&stories.length>0,
   canPullDown:()=>atArticleTop(card.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis!=='horizontal'?dy:0),
   canPullUp:()=>atArticleEnd($('articleEnd')?.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis==='up'?dy:0),
   onStart:({y})=>{
@@ -1117,8 +1166,17 @@ const edgeSwipe=bindEdgeOpen(document,{
     if(training.active||imageViewer.active||busy||gestureActive||scopeEntryAnimation||!stories.length||stage.hidden||$('settings').open||$('login').open||$('aboutPopover').hidden===false)return false;
     const rect=card.getBoundingClientRect();return card.dataset.storyHash===stories[0].story_hash&&y>=Math.max(0,rect.top)&&y<window.innerHeight;
   },
-  onStart:({y})=>{dismissEdgeOpen();gestureActive=true;const hint=$('edgeOpenHint');hint.style.top=(Math.max(80,Math.min(window.innerHeight-100,y-31))+31)+'px';hint.hidden=false;hint.style.opacity='0';hint.style.transform='translateY(-50%) translateX(8px) scale(.55)';highlightAction(null);},
-  onMove:distance=>{if(edgeAwaitingTap)return;const progress=Math.min(distance/threshold,1),hint=$('edgeOpenHint');hint.style.opacity=String(progress);hint.style.transform=`translateY(-50%) translateX(${(1-progress)*8}px) scale(${.55+progress*.45})`;hint.classList.toggle('ready',progress===1);},
+  onStart:({y,edge})=>{
+    dismissEdgeOpen();gestureActive=true;
+    const hint=$('edgeOpenHint');hint.dataset.edge=edge;
+    hint.style.top=(Math.max(80,Math.min(window.innerHeight-100,y-31))+31)+'px';
+    hint.hidden=false;hint.style.opacity='0';hint.style.transform=`translateY(-50%) translateX(${edge==='left'?-8:8}px) scale(.55)`;highlightAction(null);
+  },
+  onMove:distance=>{
+    if(edgeAwaitingTap)return;
+    const progress=Math.min(distance/threshold,1),hint=$('edgeOpenHint'),offset=(hint.dataset.edge==='left'?-8:8)*(1-progress);
+    hint.style.opacity=String(progress);hint.style.transform=`translateY(-50%) translateX(${offset}px) scale(${.55+progress*.45})`;hint.classList.toggle('ready',progress===1);
+  },
   onCancel:cancelEdgeOpen,onOpen:openCurrentArticle
 });
 function resetCompletion(notify=true,keepDial=false){

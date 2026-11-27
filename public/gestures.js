@@ -140,15 +140,19 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
   return {reset({notify=true}={}){blockedClick=null;const previous=clearActive();if(previous&&notify)onCancel();}};
 }
 
-export function isRightEdge(x,width){return Number.isFinite(width)&&width>0&&x>=width-24&&x<=width;}
+export function openingEdge(x,width){
+  if(!Number.isFinite(width)||width<=0||x<0||x>width)return null;
+  if(x>=width-24)return 'right';
+  return x<=24?'left':null;
+}
 // Reserve edge-origin swipes for opening, keeping ordinary article swipes separate.
 export function bindEdgeOpen(surface,{canStart,viewportWidth,onStart,onMove,onCancel,onOpen,onTap=null,allowImageTap=false}){
-  let opened=false;
+  let opened=false,edge;
   return bindSwipe(surface,{
-    canStart:point=>isRightEdge(point.x,viewportWidth())&&canStart(point),
-    onStart:point=>{opened=false;onStart(point);},allowLinkStart:true,allowImageTap,onTap,
+    canStart:point=>openingEdge(point.x,viewportWidth())&&canStart(point),
+    onStart:point=>{opened=false;edge=openingEdge(point.x,viewportWidth());onStart({...point,edge});},allowLinkStart:true,allowImageTap,onTap,
     onMove:dx=>{
-      const distance=Math.max(0,-dx);onMove(distance);
+      const distance=Math.max(0,edge==='left'?dx:-dx);onMove(distance);
       if(!opened&&distance>=threshold){opened=true;onOpen();}
     },
     onCancel,onRelease:()=>onCancel()

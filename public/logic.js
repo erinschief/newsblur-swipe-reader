@@ -19,6 +19,41 @@ export function readingTimeLabel(text){
 
 export function knownAuthor(value){const author=typeof value==='string'?value.trim():'';return /^unknown(?: author)?$/i.test(author)?'':author;}
 
+export function decodeStoryTitle(title='',document=globalThis.document){
+  if(typeof title!=='string')return '';
+  if(!document||!/&(?:#[xX][\da-fA-F]+|#\d+|[a-zA-Z][\da-zA-Z]+);/.test(title))return title;
+  const textarea=document.createElement('textarea');
+  // Decode HTML references as text while preserving literal angle brackets.
+  textarea.innerHTML=title.replace(/</g,'&lt;');
+  return textarea.value;
+}
+
+export function articleImageKey(value){
+  try{
+    const url=new URL(value);
+    if(!['http:','https:'].includes(url.protocol))return '';
+    if(/(?:^|\.)media\.tumblr\.com$/.test(url.hostname)){
+      const modern=url.pathname.match(/^(\/[a-f\d]{16,}\/[^/]+)\/s\d+x\d+(?:_[^/]*)?\/[^/]+$/i);
+      if(modern)return 'tumblr:'+modern[1];
+      const legacy=url.pathname.match(/^\/(?:[^/]+\/)*(tumblr_[a-z\d]+(?:_r\d+)?)_\d+(\.[a-z\d]+)$/i);
+      if(legacy)return 'tumblr:'+legacy[1]+legacy[2];
+    }
+    // Match resized renditions while keeping IDs and other distinguishing query parameters.
+    for(const name of ['w','h','width','height','resize']){
+      if(/^\d{1,5}(?:[x,]\d{1,5})?$/i.test(url.searchParams.get(name)||''))url.searchParams.delete(name);
+    }
+    url.searchParams.sort();
+    return url.host+url.pathname.replace(/-\d{2,5}x\d{2,5}(?=\.(?:avif|gif|jpe?g|png|webp)$)/i,'')+url.search;
+  }catch{return '';}
+}
+
+export function isXkcdComicImage(value,base){
+  try{
+    const url=new URL(value,base);
+    return ['http:','https:'].includes(url.protocol)&&url.hostname==='imgs.xkcd.com'&&/^\/comics\/[^/]+$/.test(url.pathname);
+  }catch{return false;}
+}
+
 export function isNewsletter(story={},feed={}){
   if(story.is_newsletter===true||feed.is_newsletter===true||feed.is_newsletter===1||/^(?:https?:\/\/)?newsletter:/i.test(feed.feed_address||''))return true;
   try{const url=new URL(story.story_permalink);return ['newsblur.com','www.newsblur.com'].includes(url.hostname)&&/^\/newsletters\/story\//.test(url.pathname);}catch{return false;}

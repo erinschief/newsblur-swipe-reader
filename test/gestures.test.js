@@ -192,10 +192,16 @@ test('short linked touches activate explicitly without waiting for click, while 
   const start=()=>s.fire('touchstart',{target,touches:[s.point(200,300)],changedTouches:[s.point(200,300)]});start();s.move(202,303);assert.equal(s.fire('touchend',{touches:[],changedTouches:[s.point(202,303)]}),true);assert.equal(taps.length,1);assert.equal(s.handlers.touchend.options.passive,false);
   start();now+=600;s.fire('touchend',{touches:[],changedTouches:[s.point(200,300)]});assert.equal(taps.length,1);assert.deepEqual(s.actions,[]);
 });
-test('edge open commits exactly once on threshold crossing, without waiting for release',()=>{
-  const handlers={},surface={addEventListener:(name,fn)=>handlers[name]=fn};let opened=0;bindEdgeOpen(surface,{canStart:()=>true,viewportWidth:()=>390,onStart:()=>{},onMove:()=>{},onCancel:()=>{},onOpen:()=>opened++});
-  const point=x=>({identifier:1,clientX:x,clientY:300}),fire=(name,x)=>handlers[name]({target:{},cancelable:true,preventDefault:()=>{},touches:name==='touchend'?[]:[point(x)],changedTouches:[point(x)]});
-  fire('touchstart',385);fire('touchmove',300);assert.equal(opened,0);fire('touchmove',270);assert.equal(opened,1);fire('touchmove',350);fire('touchmove',200);fire('touchend',200);assert.equal(opened,1);fire('touchstart',385);fire('touchmove',270);assert.equal(opened,2);
+test('both edges open exactly once when the inward swipe crosses the threshold',()=>{
+  for(const [side,start,sign] of [['left',5,1],['right',385,-1]]){
+    const handlers={},surface={addEventListener:(name,fn)=>handlers[name]=fn};let opened=0;
+    bindEdgeOpen(surface,{canStart:()=>true,viewportWidth:()=>390,onStart:point=>assert.equal(point.edge,side),onMove:()=>{},onCancel:()=>{},onOpen:()=>opened++});
+    const point=x=>({identifier:1,clientX:x,clientY:300});
+    const fire=(name,distance=0)=>{const touch=point(start+sign*distance);handlers[name]({target:{},cancelable:true,preventDefault:()=>{},touches:name==='touchend'?[]:[touch],changedTouches:[touch]});};
+    fire('touchstart');fire('touchmove',-130);assert.equal(opened,0);fire('touchmove',85);assert.equal(opened,0);
+    fire('touchmove',115);assert.equal(opened,1);fire('touchmove',35);fire('touchmove',185);fire('touchend',185);
+    assert.equal(opened,1);fire('touchstart');fire('touchmove',115);assert.equal(opened,2);
+  }
 });
 
 test('title boundary pulls prevent the first small move from becoming a Safari page scroll',()=>{

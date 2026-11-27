@@ -1,12 +1,23 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl,feedHomepage} from '../public/logic.js';
+import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl,feedHomepage,articleImageKey,isXkcdComicImage} from '../public/logic.js';
 import {api,requestFor} from '../public/newsblur.js';
 import {createApp} from '../server.js';
 test('direction lock protects native scrolling and threshold requires release distance',()=>{assert.equal(direction(4,2),null);assert.equal(direction(20,80),'vertical');assert.equal(direction(80,20),'horizontal');assert.equal(releaseAction(107,'horizontal'),null);assert.equal(releaseAction(-108,'horizontal'),'share');assert.equal(releaseAction(108,'horizontal'),'read');assert.equal(releaseAction(180,'vertical'),null);});
 test('share cancellation and failure never mark or advance',async()=>{for(const name of ['AbortError','NotAllowedError']){let calls=[];await assert.rejects(commitAction('share',{share:async()=>{throw Object.assign(new Error('failed'),{name});},mark:async()=>calls.push('mark'),advance:()=>calls.push('advance')}));assert.deepEqual(calls,[]);}});
 test('successful handoff precedes read, which precedes advancing',async()=>{let calls=[];await commitAction('share',{share:async()=>calls.push('share'),mark:async()=>calls.push('mark'),advance:()=>calls.push('advance')});assert.deepEqual(calls,['share','mark','advance']);});
 test('read failure preserves current story',async()=>{let advanced=false;await assert.rejects(commitAction('read',{mark:async()=>{throw Error('offline');},advance:()=>advanced=true}));assert.equal(advanced,false);});
+test('article image matching recognizes resize variants without merging distinct pictures',()=>{
+  const tumblr='0123456789abcdef/post-id-b1';
+  assert.equal(articleImageKey(`https://64.media.tumblr.com/${tumblr}/s540x810/small.jpg`),
+    articleImageKey(`https://66.media.tumblr.com/${tumblr}/s1280x1920/full.jpg`));
+  assert.notEqual(articleImageKey(`https://64.media.tumblr.com/${tumblr}/s540x810/small.jpg`),
+    articleImageKey('https://64.media.tumblr.com/abcdef0123456789/post-id-b1/s540x810/other.jpg'));
+  assert.equal(articleImageKey('https://site.example/comic-320x400.png?width=320&id=9'),articleImageKey('https://site.example/comic.png?id=9'));
+  assert.notEqual(articleImageKey('https://site.example/comic.png?id=9'),articleImageKey('https://site.example/comic.png?id=10'));
+  assert.equal(isXkcdComicImage('//imgs.xkcd.com/comics/sample.png','https://xkcd.com/123/'),true);
+  assert.equal(isXkcdComicImage('https://imgs.xkcd.com.example/comics/sample.png'),false);
+});
 test('folders include descendants and excerpt heuristic requests short text',()=>{assert.deepEqual(folderOptions([{Design:[1,{Cities:[2]}]}]),[{label:'Design',feeds:['1','2']},{label:'Design / Cities',feeds:['2']}]);assert.equal(excerpt({story_content:'<p>Short excerpt</p>'}),true);});
 test('static server rejects all former authentication routes',async()=>{const server=createApp();await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;try{assert.equal((await fetch(base+'/api/feeds')).status,410);assert.equal((await fetch(base+'/.env')).status,404);assert.equal((await fetch(base+'/api/login',{method:'POST',headers:{Origin:'https://evil.example'},body:'{}'})).status,410);const home=await fetch(base);assert.equal(home.status,200);assert.equal((await fetch(base+'/index.html')).status,200);for(const name of ['library.js','image-viewer.js','training.js','training-rules.js'])assert.equal((await fetch(base+'/'+name)).status,200,name);assert.match(home.headers.get('content-security-policy'),/frame-ancestors 'none'/);assert.match(await home.text(),/On Deck/);}finally{await new Promise(r=>server.close(r));}});
 
