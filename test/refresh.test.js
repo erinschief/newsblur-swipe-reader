@@ -77,6 +77,20 @@ test('refresh stays visible through story fetching and background refresh preser
   assert.equal(r.get('cardContent').children[0],article);assert.equal(r.get('stage').classList.contains('refreshing'),false);assert.equal(r.get('stage').classList.contains('shuffling'),false);assert.equal(r.get('count').textContent,'2');
 });
 
+test('a complete short newsletter keeps the delivered body and repairs a cached extract',async()=>{
+  const r=await reader();
+  const delivered='<p>A new puzzle is online. <a href="https://example.com/puzzle">Open puzzle</a></p>';
+  const extract='<p>Notification settings.</p>';
+  const newsletter={...story('A'),story_permalink:'https://www.newsblur.com/newsletters/story/1:abc',story_content:delivered,body:extract,offlineReady:true};
+  r.requests[0].resolve(metadata(1));await flush();
+  r.requests[1].resolve({stories:[newsletter],has_more:false});await flush();
+  assert.equal(r.run('storyBodyHtml(stories[0])'),delivered);
+  assert.equal(r.run('stories[0].body'),delivered);
+  assert.ok(!r.requests.some(request=>request.path.startsWith('text?')));
+  r.run(`navigator.onLine=false;stories[0].body=${JSON.stringify(extract)}`);
+  assert.equal(r.run('storyBodyHtml(stories[0])'),delivered);
+});
+
 test('an uncached folder renders its first story before metadata or extracted text finishes',async()=>{
   const r=await reader();
   const account=metadata(5);

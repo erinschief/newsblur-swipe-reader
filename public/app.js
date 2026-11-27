@@ -107,7 +107,7 @@ async function syncOfflineImages(){
 }
 function offlineImageUrls(s){
   const post=linkPost(s),urls=post?[]:[...(s.image_urls||[])];
-  const bodies=post?[[s.story_content,post.sourceUrl],[linkedText(s),post.targetUrl]]:[[s.body||s.story_content,s.story_permalink]];
+  const bodies=post?[[s.story_content,post.sourceUrl],[linkedText(s),post.targetUrl]]:[[newsletterBody(s)??(s.body||s.story_content),s.story_permalink]];
   for(const [html,base] of bodies){
     if(!html)continue;
     const doc=new DOMParser().parseFromString(html,'text/html');
@@ -382,7 +382,29 @@ function imageFeedInfo(story){
   return imageFeedBodies.get(story);
 }
 
-function storyBodyHtml(story){return imageFeedInfo(story).preferred??story.body??story.story_content??'';}
+function newsletterBody(story){
+  // A short email can be complete. Extraction from the web view can lose its text.
+  if(isNewsletter(story,feeds[story.story_feed_id])&&story.story_content?.trim())return story.story_content;
+}
+function storyBodyHtml(story){return newsletterBody(story)??imageFeedInfo(story).preferred??story.body??story.story_content??'';}
+function labelNewsletterImageLinks(doc,base){
+  for(const link of doc.body.querySelectorAll?.('a[href]')||[]){
+    if(link.textContent.trim())continue;
+    const images=Array.from(link.querySelectorAll('img'));
+    const target=webUrl(link.getAttribute('href'),base);
+    if(!images.length||!target)continue;
+    const label=link.getAttribute('aria-label')?.trim()||link.getAttribute('title')?.trim()||
+      images.map(imageDescription).find(Boolean)||'Open link to '+target.hostname;
+    // Embedded email attachments can arrive as cid URLs. Keep the puzzle link
+    // usable even when its picture cannot be loaded by the browser.
+    if(images.some(image=>webUrl(image.getAttribute('src'),base))){
+      link.append(doc.createElement('br'),doc.createTextNode(label));
+    }else{
+      link.textContent=label;
+      link.after(doc.createElement('br'));
+    }
+  }
+}
 
 let openFootnoteLink=null;
 function closeFootnote(restoreFocus=false){
@@ -648,17 +670,18 @@ function updateAppNotice(){
 }
 function prepare(s){
   if(!s||appUpdating||!navigator.onLine)return Promise.resolve(s);
-  const post=linkPost(s),cachedLinkedText=post&&linkedText(s);
-  if(s.offlineReady&&s.body!==undefined&&(!post||s.linkedTextChecked))return Promise.resolve(s);
+  const post=linkPost(s),cachedLinkedText=post&&linkedText(s),email=newsletterBody(s);
+  if(s.offlineReady&&s.body!==undefined&&(!post||s.linkedTextChecked)&&(!email||s.body===email))return Promise.resolve(s);
   const cached=prepared.get(s.story_hash);
   if(cached&&(cached.storyContent!==s.story_content||cached.storyPermalink!==s.story_permalink))prepared.delete(s.story_hash);
   if(!prepared.has(s.story_hash))prepared.set(s.story_hash,(async()=>{
     preparing++;
     try{
-    const visualBody=post?null:imageFeedInfo(s).preferred;
-    let body=cachedLinkedText||(visualBody??s.story_content??'');
+    const feedBody=email??(post?null:imageFeedInfo(s).preferred);
+    let body=cachedLinkedText||(feedBody??s.story_content??'');
+    if(email)s.textFailed=false;
     if(cachedLinkedText)s.linkedTextChecked=true;
-    else if(!demo&&(post||(!visualBody&&excerpt(s))))try{
+    else if(!demo&&(post||(!feedBody&&excerpt(s))))try{
       const data=await fetchArticles('text?hash='+encodeURIComponent(s.story_hash));
       body=data.original_text||data.story_content||body;
       if(post)s.linkedTextChecked=true;
@@ -749,7 +772,8 @@ function promoteTrailingLead(fragment,image){
 function renderStoryBody(body,story){
   const state=storyBodyState(story);
   if(state.post){renderLinkedStory(body,story,state);updateReadingTime(body);return;}
-  const fragment=clean(state.html,story.story_permalink||location.href,imageFeedInfo(story).descriptions);
+  const base=story.story_permalink||location.href;
+  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,newsletterBody(story)?doc=>labelNewsletterImageLinks(doc,base):undefined);
   const images=Array.from(fragment.querySelectorAll?.('img[src]')||[]),thumbnail=storyThumbnails.get(body);
   if(thumbnail){
     const {image,url,key}=thumbnail;
@@ -933,7 +957,7 @@ function render(restored=null){
   else if(pendingScopeEnter?.hash===s.story_hash&&pendingScopeEnter.nodes.length){content.append(...pendingScopeEnter.nodes);pendingScopeEnter.nodes=[];}
   else fillStory(content,s);
   watchPreparedBody(s);
-  if(s.textFailed){const button=document.createElement('button');button.textContent='Retry full text';button.onclick=async()=>{const scroll=window.scrollY;prepared.delete(s.story_hash);s.textFailed=false;await prepare(s);if(stories[0]===s&&!busy&&!dragging){render();scrollReaderTo(scroll);}};content.append(button);}
+  if(s.textFailed&&!newsletterBody(s)){const button=document.createElement('button');button.textContent='Retry full text';button.onclick=async()=>{const scroll=window.scrollY;prepared.delete(s.story_hash);s.textFailed=false;await prepare(s);if(stories[0]===s&&!busy&&!dragging){render();scrollReaderTo(scroll);}};content.append(button);}
   const end=document.createElement('div');end.id='articleEnd';end.className='article-end';
   end.innerHTML='<span class="pull-arrow" aria-hidden="true">↑</span><span id="pullHint">Pull up to mark as read and view next article</span>';
   content.append(end);applyDeck();finishScopeEntry();
