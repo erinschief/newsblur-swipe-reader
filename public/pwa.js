@@ -16,20 +16,16 @@ function publishUpdate(phase){
   window.dispatchEvent(new CustomEvent('fieldnotes:update-state',{detail:window.fieldnotesUpdate}));
 }
 publishUpdate('idle');
-const check=document.getElementById('checkUpdates'),checkStatus=document.getElementById('updateStatus');
-check.disabled=true;
-if(!('serviceWorker'in navigator)||!isSecureContext){
-  checkStatus.textContent='App updates need a secure connection and service-worker support.';
-}else{
+if('serviceWorker'in navigator&&isSecureContext){
   let requested=false,reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(requested&&!reloaded){reloaded=true;location.reload();}});
   navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).then(reg=>{
     function applyUpdate(){
       const waiting=reg.waiting;if(requested||!waiting||!reg.active)return false;
       const gate={defer:false};window.dispatchEvent(new CustomEvent('fieldnotes:before-update',{detail:gate}));
-      if(gate.defer){checkStatus.textContent='Update ready. It will install automatically when the reader is ready.';return false;}
+      if(gate.defer)return false;
       window.dispatchEvent(new Event('fieldnotes:save-update'));
-      requested=true;publishUpdate('installing');checkStatus.textContent='Installing the new version automatically…';waiting.postMessage('ACTIVATE_UPDATE');return true;
+      requested=true;publishUpdate('installing');waiting.postMessage('ACTIVATE_UPDATE');return true;
     }
     function offer(){
       const available=Boolean(reg.waiting&&reg.active&&reg.waiting.state!=='redundant');
@@ -40,23 +36,16 @@ if(!('serviceWorker'in navigator)||!isSecureContext){
       about.classList.toggle('is-updating',updating);
       about.setAttribute('aria-busy',String(updating));
       labelAbout(requested?'About On Deck · installing app update':available?'About On Deck · app update ready; waiting for reader':downloading?'About On Deck · downloading app update':'About On Deck');
-      if(downloading&&!available&&!requested)checkStatus.textContent='Downloading an app update…';
     }
-    async function checkForUpdates(){
-      if(!navigator.onLine){checkStatus.textContent='Offline. Reconnect to check for app updates.';return;}
-      check.disabled=true;checkStatus.textContent='Checking for app updates…';
-      try{
-        await reg.update();offer();
-        if(!reg.waiting&&!requested)checkStatus.textContent=reg.installing?'Downloading an app update…':reg.active?'You’re up to date.':'Saving the app for offline use…';
-      }catch{checkStatus.textContent='Could not check for updates. Check your connection and try again.';}
-      finally{check.disabled=false;}
+    function checkForUpdates(){
+      if(navigator.onLine)reg.update().then(offer).catch(()=>{/* Try again when the app returns to the foreground. */});
     }
-    check.disabled=false;check.onclick=checkForUpdates;offer();
+    offer();
     const observe=worker=>{
       if(!worker)return;
       const changed=()=>{
-        if(worker.state==='redundant'){requested=false;offer();checkStatus.textContent='The update could not be installed. Check again to retry.';}
-        else offer();
+        if(worker.state==='redundant')requested=false;
+        offer();
       };
       worker.addEventListener('statechange',changed);changed();
     };
@@ -66,6 +55,6 @@ if(!('serviceWorker'in navigator)||!isSecureContext){
     window.addEventListener('fieldnotes:idle',offer);
     window.addEventListener('online',checkForUpdates);
     document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='hidden')checkForUpdates();});
-    if(navigator.onLine)reg.update().catch(()=>{});
-  }).catch(()=>{checkStatus.textContent='App update checks are unavailable until installation succeeds.';});
+    checkForUpdates();
+  }).catch(()=>{/* A failed service-worker registration must leave the reader usable online. */});
 }
