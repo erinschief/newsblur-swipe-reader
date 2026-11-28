@@ -12,10 +12,15 @@ async function settings(storage,{dark=false,backup,clipboard}={}){
   footer.prepend=node=>{footer.children=[node,...footer.children.filter(child=>child!==node)];};
   footer.append=node=>{footer.children=[...footer.children.filter(child=>child!==node),node];};
   let onAppearanceChange=()=>{};const media={matches:dark,addEventListener:(name,fn)=>{onAppearanceChange=fn;}},chrome={setAttribute:(name,value)=>{chrome[name]=value;}};
-  const properties={};const context={storage,backup,navigator:{clipboard},document:{getElementById:get,documentElement:{dataset:{},style:{setProperty:(name,value)=>{properties[name]=value;}}},querySelector:()=>chrome,addEventListener:()=>{}},matchMedia:()=>media};
+  const properties={},timers=new Map();let now=1000,counter=0;
+  const setTimeout=(callback,ms)=>{const id=++counter;timers.set(id,{callback,at:now+ms});return id;};
+  const clearTimeout=id=>timers.delete(id);
+  const advanceTime=ms=>{now+=ms;for(const [id,timer] of timers)if(timer.at<=now){timers.delete(id);timer.callback();}};
+  class Clock extends Date{static now(){return now;}}
+  const context={Date:Clock,setTimeout,clearTimeout,storage,backup,navigator:{clipboard},document:{getElementById:get,documentElement:{dataset:{},style:{setProperty:(name,value)=>{properties[name]=value;}}},querySelector:()=>chrome,addEventListener:()=>{}},matchMedia:()=>media};
   const source=(await readFile(new URL('../public/preferences.js',import.meta.url),'utf8')).replace(/^export /gm,'');
   const api=vm.runInNewContext(source+'\ninitSettings({storage,onRetry:()=>{},backup})',context);
-  return {api,get,properties,root:context.document.documentElement,chrome,setDark:value=>{media.matches=value;onAppearanceChange();}};
+  return {api,get,properties,advanceTime,root:context.document.documentElement,chrome,setDark:value=>{media.matches=value;onAppearanceChange();}};
 }
 
 test('debug override defaults off and persists only a boolean device preference',async()=>{
@@ -64,9 +69,40 @@ test('opening Settings focuses its heading instead of highlighting the close but
   assert.equal(s.get('settings').open,true);assert.equal(s.get('settingsTitle').focused,true);assert.equal(s.get('closeSettings').focused,undefined);
 });
 
-test('settings dot marks unfinished NewsBlur sync and clears only when synced with no pending writes',async()=>{
-  const s=await settings({getItem:()=>null,setItem:()=>{}}),connection=state=>{s.api.connection(state);return s.get('settingsButton').dataset.connection;};
-  assert.equal(connection({connected:false}),'disconnected');assert.equal(connection({connected:true,lastSync:0}),'issue');assert.equal(connection({connected:true,lastSync:1,syncing:true}),'issue');assert.equal(connection({connected:true,lastSync:1,pending:true}),'issue');assert.equal(connection({connected:true,lastSync:1,issue:'Offline'}),'issue');assert.equal(connection({connected:true,lastSync:1,syncing:false,pending:false}),'connected');
+test('settings dot waits 15 minutes during a continuous sync and clears on completion',async()=>{
+  const s=await settings({getItem:()=>null,setItem:()=>{}});
+  const state=()=>s.get('settingsButton').dataset.connection;
+  const grace=15*60*1000;
+  s.api.connection({connected:false});
+  assert.equal(state(),'disconnected');
+  s.api.connection({connected:true,lastSync:0,syncing:true});
+  assert.equal(state(),'connected');
+  assert.match(s.get('syncStatus').textContent,/Checking for unread stories/);
+  s.advanceTime(grace-1);
+  s.api.connection({connected:true,lastSync:0,pending:true});
+  assert.equal(state(),'connected');
+  s.advanceTime(1);
+  assert.equal(state(),'issue','the dot changes without a refresh when the wait reaches 15 minutes');
+  assert.match(s.get('syncStatus').textContent,/15 minutes/);
+  s.api.connection({connected:true,lastSync:1});
+  assert.equal(state(),'connected');
+  s.api.connection({connected:true,lastSync:1,syncing:true});
+  s.advanceTime(grace-1);
+  assert.equal(state(),'connected','a later sync gets a fresh grace period');
+  s.api.connection({connected:true,lastSync:2});
+  s.advanceTime(1);
+  assert.equal(state(),'connected','a completed sync cancels its pending warning');
+});
+
+test('settings dot shows sync failures immediately and returns to red on disconnect',async()=>{
+  const s=await settings({getItem:()=>null,setItem:()=>{}});
+  const state=()=>s.get('settingsButton').dataset.connection;
+  s.api.connection({connected:true,lastSync:1,syncing:true,issue:'Offline'});
+  assert.equal(state(),'issue');
+  assert.equal(s.get('syncStatus').textContent,'Offline');
+  s.api.connection({connected:false});
+  s.advanceTime(15*60*1000);
+  assert.equal(state(),'disconnected');
 });
 
 test('arrow direction defaults to swipe and persists spatial placement with the original footer controls',async()=>{

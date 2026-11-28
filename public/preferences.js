@@ -5,6 +5,7 @@ export function preferences(value={}){
 export function debugPreferences(value={}){return {tidyEveryReturn:value?.tidyEveryReturn===true};}
 const backupPrefix='ONDECK1:';
 const offlineChoices=['0','50','100','all'];
+const syncGraceMs=15*60*1000;
 
 function readBackup(text){
   const code=text.trim();
@@ -129,14 +130,23 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
       status.textContent=messages.join(' ');
     };
   }
-  return {arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,tidyEveryReturn:()=>debug.tidyEveryReturn,connection({connected,issue,lastSync,syncing,pending=false}){
-    const incomplete=syncing||pending||!lastSync;
-    const state=!connected?'disconnected':issue||incomplete?'issue':'connected';
-    $('settingsButton').dataset.connection=state;
-    $('settingsButton').setAttribute('aria-label','Settings · '+(!connected?'NewsBlur not connected':issue?'NewsBlur connection issue':incomplete?'NewsBlur sync incomplete':'NewsBlur connected'));
+  let incompleteSince=null,syncIndicatorTimer=null;
+  function connection(status){
+    const {connected,issue,lastSync,syncing,pending=false}=status;
+    const incomplete=connected&&(syncing||pending||!lastSync);
+    if(incomplete)incompleteSince??=Date.now();
+    else incompleteSince=null;
+    if(syncIndicatorTimer!==null)clearTimeout(syncIndicatorTimer);
+    syncIndicatorTimer=null;
+    const remaining=incomplete?incompleteSince+syncGraceMs-Date.now():0;
+    const overdue=incomplete&&remaining<=0;
+    $('settingsButton').dataset.connection=!connected?'disconnected':issue||overdue?'issue':'connected';
+    $('settingsButton').setAttribute('aria-label','Settings · '+(!connected?'NewsBlur not connected':issue?'NewsBlur connection issue':overdue?'NewsBlur sync incomplete':incomplete?'NewsBlur syncing':'NewsBlur connected'));
     $('loginStatus').textContent=connected?'Connected to NewsBlur':'Not connected · sample stories';
-    $('syncStatus').textContent=issue|| (syncing?'Checking for unread stories…':pending?'Changes are waiting to finish syncing with NewsBlur.':lastSync?'Last synced '+new Date(lastSync).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):connected?'Waiting for first NewsBlur sync…':'');
+    $('syncStatus').textContent=issue||(overdue?'NewsBlur sync has been pending for 15 minutes or more.':syncing?'Checking for unread stories…':pending?'Changes are waiting to finish syncing with NewsBlur.':lastSync?'Last synced '+new Date(lastSync).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):connected?'Waiting for first NewsBlur sync…':'');
     $('account').textContent=connected?'Disconnect NewsBlur':'Connect NewsBlur';
     $('retrySync').hidden=!connected;$('retrySync').disabled=syncing;
-  }};
+    if(incomplete&&!issue&&!overdue)syncIndicatorTimer=setTimeout(()=>connection(status),remaining);
+  }
+  return {arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
 }
