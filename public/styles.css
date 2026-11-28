@@ -637,6 +637,9 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 .body img.image-join-after { border-end-start-radius:0; border-end-end-radius:0; }
 
 .add-feed-section { margin-block:8px 0; }
+.connected-app h4 { margin:0 0 6px; font-size:16px; }
+.connected-app + .connected-app { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
+.connected-app a { color:var(--ink); text-underline-offset:2px; }
 .add-feed-section summary { font-weight:600; }
 #addFeedForm .move-feed-field { margin-block-end:8px; }
 #addFeedFolder { background:var(--field); border:1px solid var(--line); border-radius:var(--article-radius); }
