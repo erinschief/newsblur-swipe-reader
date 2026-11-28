@@ -150,6 +150,18 @@ test('only extraction retries request a fresh NewsBlur parse',()=>{
   assert.equal(retry.searchParams.get('force'),'true');
 });
 
+test('the article-page fallback loads archived HTML for the same story through NewsBlur',async()=>{
+  const archived='<article><p>Archived story body</p></article>';
+  configureAuth({async request(url,options){
+    assert.equal(url,'https://www.newsblur.com/rss_feeds/original_story?story_hash=1%3Aabc');
+    assert.equal(options.method,'GET');
+    assert.equal(options.credentials,'omit');
+    return new Response(archived,{headers:{'Content-Type':'text/html'}});
+  }});
+  try{assert.equal(await api('article-page?hash=1%3Aabc'),archived);}
+  finally{configureAuth(undefined);}
+});
+
 test('reading estimates use 225 words per minute, round up and omit empty bodies',()=>{
   assert.equal(readingTimeLabel(''), '');assert.equal(readingTimeLabel(' \n\t '), '');
   assert.equal(readingTimeLabel('A short article.'), '1 min read');

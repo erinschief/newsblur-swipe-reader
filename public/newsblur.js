@@ -36,10 +36,10 @@ export function requestFor(path,body){
     const q=new URLSearchParams({read_filter:'unread',order:'oldest',include_hidden:'false',page:String(Number.isSafeInteger(page)&&page>0?page:1),limit:'100'});
     if(feeds.length===1)remote='/reader/feed/'+encodeURIComponent(feeds[0])+'?'+q;
     else{feeds.forEach(f=>q.append('feeds',f));remote='/reader/river_stories?'+q;}
-  }else if(operation==='text'){
+  }else if(operation==='text'||operation==='article-page'){
     const query=new URLSearchParams({story_hash:local.searchParams.get('hash')||''});
-    if(local.searchParams.get('force')==='true')query.set('force','true');
-    remote='/rss_feeds/original_text?'+query;
+    if(operation==='text'&&local.searchParams.get('force')==='true')query.set('force','true');
+    remote='/rss_feeds/'+(operation==='text'?'original_text':'original_story')+'?'+query;
   }else if(operation==='story')remote='/reader/river_stories?'+new URLSearchParams({h:local.searchParams.get('hash')||'',read_filter:'unread',include_hidden:'false',order:'oldest'});
   else if(operation==='classifiers'){
     const feed=local.searchParams.get('feed')||'';
@@ -73,6 +73,7 @@ async function send(path,body,requestOptions={}){
   if(!auth)throw new Error('Connect your NewsBlur account first.');
   const {url,options}=requestFor(path,body),r=await auth.request(url,{...options,...requestOptions});
   if(!r.ok)throw new Error(r.status===403?'NewsBlur denied access. Confirm this OAuth app has read and write permission.':'NewsBlur request failed. Please retry.');
+  if(path.startsWith('article-page?'))return r.text();
   const data=await r.json();
   if(path==='add-feed'&&data.code===-1&&data.authenticated!==false&&missingFeedMessage.test(String(data.message).trim()))throw new FeedNotFoundError(data.message);
   if(data.code<0||data.authenticated===false)throw new Error((path==='unread'||path==='add-feed'||path==='move-feed'||path==='save-classifiers'||path.startsWith('classifiers?'))&&data.message?String(data.message).slice(0,500):'NewsBlur rejected the request.');
