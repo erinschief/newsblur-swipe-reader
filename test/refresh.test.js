@@ -748,6 +748,15 @@ test('browser visibility cleanup cancels held cards and leaves subsequent vertic
   const point=y=>({identifier:1,clientX:200,clientY:y}),target=r.get('card');r.get('card').handlers.touchstart({target,touches:[point(400)],changedTouches:[point(400)]});let prevented=false;r.get('card').handlers.touchmove({target,touches:[point(250)],cancelable:true,preventDefault:()=>prevented=true});assert.equal(prevented,false);assert.equal(r.run('dx'),0);assert.equal(r.run('dy'),0);r.get('card').handlers.touchend({target,touches:[],changedTouches:[point(250)]});assert.equal(r.run('consumed.size'),0);
 });
 
+test('a browser return restores near-top scroll on focus without a visibility event',async()=>{
+  const storage=readingStorage(),r=await reader({demo:true,deviceStorage:storage});await flush();
+  mockTitlePosition(r);
+  r.run("window.scrollY=72;followReaderUrl('https://publisher.example/story');window.scrollY=0;window.dispatchEvent(new Event('focus'))");
+  assert.equal(r.run('window.scrollY'),72);
+  assert.equal(resume.loadReadingPosition(storage).scrollY,72);
+  assert.equal(r.run('navigationInProgress||navigationSaved'),false);
+});
+
 test('feed homepage touches navigate after Back without needing a synthesized click',async()=>{
   const r=await reader({demo:true});await flush();r.run("feeds['1'].feed_link='https://publisher.example.test/';render();window.opened=[]");
   const restore=()=>r.run("(()=>{const event=new Event('pageshow');event.persisted=true;window.dispatchEvent(event);})()");
@@ -793,6 +802,38 @@ test('leaving and returning restores deep reading locally but resets a near-top 
 test('a cold offline launch restores the saved current article and scroll instead of the first cached article',async()=>{
   const storage=readingStorage();resume.saveReadingPosition(storage,{hash:'B',scope:'all',scrollY:1600,createdAt:Date.now(),authenticated:true},800);
   const backend=offlineBackendFor([story('A'),story('B')].map(s=>({...s,body:s.story_content,offlineReady:true}))),r=await reader({offlineBackend:backend,online:false,deviceStorage:storage});await flush();assert.equal(r.title(),'Story B');assert.equal(r.run('window.scrollY'),1600);assert.equal(r.requests.length,0);
+});
+test('browser navigation keeps the open feed, exact scroll, and deferred order after the page is discarded',async()=>{
+  const storage=readingStorage(),backend=offlineBackendFor([story('A'),story('C')]);
+  let pinned;
+  backend.saveReadingStory=async value=>{pinned=structuredClone(value);};
+  backend.loadReadingStory=async()=>pinned;
+  const first=await reader({offlineBackend:backend,deviceStorage:storage,online:false});await flush();
+  first.get('picker').value='feed:1';first.get('picker').onchange();
+  first.run("stories.splice(1,0,{...stories[0],story_hash:'B',story_title:'Story B'});render()");
+  await first.run("act('defer')");
+  assert.equal(first.title(),'Story B');mockTitlePosition(first);
+  first.run("window.scrollY=72;followReaderUrl('https://publisher.example/story')");
+  assert.equal(resume.loadReadingPosition(storage).scrollY,72,'save synchronously before leaving');
+  first.run("window.scrollY=0;window.dispatchEvent(new Event('pagehide'));document.visibilityState='hidden'");
+  first.documentHandlers.visibilitychange();await flush();
+  assert.equal(pinned.story.story_hash,'B');
+  assert.deepEqual(pinned.following.map(s=>s.story_hash),['C','A']);
+  const cold=await reader({offlineBackend:backend,deviceStorage:storage,online:false});await flush();
+  assert.equal(cold.run('selected'),'feed:1');
+  assert.deepEqual(Array.from(cold.run('stories.map(s=>s.story_hash)')),['B','C','A']);
+  assert.equal(cold.run('window.scrollY'),72);
+  assert.equal(cold.get('returnPositionToast').hidden,true);
+});
+test('returning from a browser remembers the front card even at the top without downloaded articles',async()=>{
+  const storage=readingStorage();
+  resume.saveReadingPosition(storage,{hash:'B',scope:'all',scrollY:0,createdAt:Date.now(),authenticated:true,browserReturn:true,deferred:['A']},800);
+  const r=await reader({deviceStorage:storage});await flush();
+  r.requests[0].resolve(metadata(3));await flush();
+  r.requests[1].resolve({stories:[story('A'),story('C')],has_more:false});await flush();
+  assert.equal(r.requests[2].path,'story?hash=B');r.requests[2].resolve({stories:[story('B')]});await flush();
+  assert.deepEqual(Array.from(r.run('stories.map(s=>s.story_hash)')),['B','C','A']);
+  assert.equal(r.run('window.scrollY'),0);
 });
 test('startup revalidates a saved reading article and will not resurrect one read elsewhere',async()=>{
   const storage=readingStorage();resume.saveReadingPosition(storage,{hash:'A',scope:'all',scrollY:1600,createdAt:Date.now(),authenticated:true},800);

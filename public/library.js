@@ -34,7 +34,7 @@ export function appendUnread(current,incoming,consumed=new Set(),deferred=new Se
   return active?[active,...upcoming]:upcoming;
 }
 
-// Only this page's in-memory Set owns the deferred FIFO. Nothing is persisted.
+// The active deck tracks its deferred cards in FIFO order.
 export function sendToBottom(queue,deferred,consumed){
   const current=queue[0];if(!current)return queue;
   deferred.delete(current.story_hash);deferred.add(current.story_hash);

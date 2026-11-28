@@ -42,7 +42,7 @@ const recentScopeStarts=new Map();
 const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
 const savedReadingPosition=loadReadingPosition(deviceStorage);
 let resume=takeUpdateResume(updateStorage)||(savedReadingPosition&&{...savedReadingPosition,fromCheckpoint:true}),resumeScroll=null,preparing=0;
-if(resume?.fromCheckpoint&&!resume.scrollY&&!resume.scope.startsWith('folder:'))resume.hash='';
+if(resume?.fromCheckpoint&&!resume.browserReturn&&!resume.scrollY&&!resume.scope.startsWith('folder:'))resume.hash='';
 let liveReadingPosition=null,pendingReadingScroll=null,resumeBannerHash=null,coldTidyPending=true;
 let resumedLaunchHash=null,readingCheckpointTimer=null,checkpointStory=null,checkpointBody,checkpointQueue='';
 if(window.history&&'scrollRestoration' in window.history)window.history.scrollRestoration='manual';
@@ -1788,6 +1788,7 @@ async function act(action,releaseDx=0,motion={}){
       defer:async()=>{
         await departure.finished;stories=sendToBottom(stories,deferred,consumed);deckTurn++;
         if(resume?.hash===s.story_hash)resume=null;
+        if(loadReadingPosition(deviceStorage)?.browserReturn)clearReadingPosition(deviceStorage);
         scrollReaderTo(0);readerStatus(stories.length===1?'Only one unread card remains in this scope. Kept unread.':'Sent to the bottom. Kept unread in NewsBlur.',true);
       },
       share:()=>{if(!navigator.share)throw new Error('Native sharing needs Safari on HTTPS. Your article is still unread.');return navigator.share({url:s.story_permalink});},
@@ -1951,8 +1952,11 @@ function navigateReaderLink(link){
   return followReaderUrl(link.href);
 }
 function saveReaderNavigation(){
-  const story=stories[0];if(!story)return;
-  navigationSaved=saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:story.story_hash,scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:!demo,deckTurn,consumedDemo:demo?[...consumed]:[]});
+  // Save before Safari can hide the page or reset its scroll offset.
+  const position=checkpointReadingPosition({browserReturn:true});
+  if(!position)return;
+  liveReadingPosition=position;
+  navigationSaved=saveUpdateResume(updateStorage,position);
 }
 function resetTransientInteractions({leaving=false}={}){
   closeFootnote();
@@ -1969,23 +1973,23 @@ function resetTransientInteractions({leaving=false}={}){
 }
 // Register before return-tidy's listeners so restored gesture state is clean
 // before a genuine long-away decorative effect is allowed to begin.
-function checkpointReadingPosition(){
+function checkpointReadingPosition({browserReturn=false}={}){
   const story=stories[0];
-  if(!story||busy||dragging||card.dataset.storyHash!==story.story_hash)return null;
+  if(!story||busy||dragging||navigationInProgress||card.dataset.storyHash!==story.story_hash)return null;
   const title=Array.from(content.children).find(node=>node.className==='article-title');
   const titleBottom=title?.getBoundingClientRect().bottom;
   const inset=$('statusBarBackdrop')?.offsetHeight||0;
   const pending=pendingReadingScroll?.hash===story.story_hash;
   const y=pending?pendingReadingScroll.y:Math.max(0,window.scrollY);
   const folder=selected.startsWith('folder:');
-  const scrollY=y>0&&(folder||pending||titleBottom<=inset)?y:0;
-  const position={hash:story.story_hash,scope:selected,scrollY};
-  saveReadingPosition(deviceStorage,{
-    ...position,resetDeck:!folder&&deferred.size>0,createdAt:Date.now(),authenticated:!demo,deckTurn,consumedDemo:demo?[...consumed]:[]
-  },0);
-  const following=folder?stories.slice(1,4):[];
+  const scrollY=y>0&&(browserReturn||folder||pending||titleBottom<=inset)?y:0;
+  const position={hash:story.story_hash,scope:selected,scrollY,resetDeck:!browserReturn&&!folder&&deferred.size>0,
+    createdAt:Date.now(),authenticated:!demo,deckTurn,consumedDemo:demo?[...consumed]:[]};
+  if(browserReturn){position.browserReturn=true;position.deferred=[...deferred];}
+  saveReadingPosition(deviceStorage,position,0);
+  const following=folder||browserReturn?stories.slice(1,4):[];
   const queueKey=JSON.stringify(following.map(item=>item.story_hash));
-  if(!demo&&(folder||scrollY)&&(checkpointStory!==story||checkpointBody!==story.body||checkpointQueue!==queueKey)){
+  if(!demo&&(folder||browserReturn||scrollY)&&(checkpointStory!==story||checkpointBody!==story.body||checkpointQueue!==queueKey)){
     checkpointStory=story;
     checkpointBody=story.body;
     checkpointQueue=queueKey;
@@ -2001,7 +2005,7 @@ window.addEventListener('scroll',()=>{
   },250);
 },{passive:true});
 function rememberReadingPosition(){
-  if(document.visibilityState==='hidden'&&liveReadingPosition?.hash===card.dataset.storyHash&&liveReadingPosition.scope===selected)return;
+  if((navigationInProgress||document.visibilityState==='hidden')&&liveReadingPosition?.hash===card.dataset.storyHash&&liveReadingPosition.scope===selected)return;
   if(readingCheckpointTimer!==null)clearTimeout(readingCheckpointTimer);
   readingCheckpointTimer=null;
   liveReadingPosition=checkpointReadingPosition();
@@ -2016,7 +2020,7 @@ function finishNavigationReturn(){
   const returned=navigationInProgress||navigationSaved;
   navigationInProgress=false;
   if(navigationSaved){takeUpdateResume(updateStorage);navigationSaved=false;}
-  if(returned){clearPointerFocus();requestAnimationFrame(refreshReaderViewport);}
+  if(returned){clearPointerFocus();restoreLiveReadingPosition();requestAnimationFrame(refreshReaderViewport);}
 }
 window.addEventListener('focus',()=>{resetTransientInteractions();finishNavigationReturn();});
 window.addEventListener('pageshow',event=>{resetTransientInteractions();finishNavigationReturn();if(event.persisted){clearPointerFocus();restoreLiveReadingPosition();requestAnimationFrame(refreshReaderViewport);}});
@@ -2151,6 +2155,7 @@ $('nextFeedButton').onclick=()=>moveFromCleared('up');
 $('allUnreadButton').onclick=()=>moveFromCleared('down');
 $('read').onclick=()=>act('read');$('share').onclick=()=>act('share');
 picker.onchange=()=>{
+  if(loadReadingPosition(deviceStorage)?.browserReturn)clearReadingPosition(deviceStorage);
   resume=null;resumedLaunchHash=null;scopeEntryAnimation?.cancel();scopeEntryAnimation=null;
   if(pendingScopeEnter?.scope!==picker.value){pendingScopeEnter=null;clearScopeDial();}
   scopePreviewToken++;scopePreview=null;completedScope=null;undoToast.clear(false);
@@ -2283,7 +2288,10 @@ window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=ad
 window.addEventListener('fieldnotes:save-update',()=>saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:stories[0]?.story_hash||'',scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:auth.hasSession(),deckTurn,consumedDemo:demo?[...consumed]:[]}));
 for(const id of ['login','settings'])$(id).addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
 if(auth.hasSession()){
-  if(resume?.authenticated){selected=resume.scope;deckTurn=Number.isInteger(resume.deckTurn)?resume.deckTurn:0;}else resume=null;
+  if(resume?.authenticated){
+    selected=resume.scope;deckTurn=Number.isInteger(resume.deckTurn)?resume.deckTurn:0;
+    if(resume.browserReturn===true)resume.deferred.forEach(hash=>deferred.add(hash));
+  }else resume=null;
   demo=false;render();updateConnection();
   if(offline.enabled)navigator.storage?.persist?.().catch(()=>{});
   const startupVersion=version;
@@ -2297,9 +2305,9 @@ if(auth.hasSession()){
         const pendingReads=new Set(saved.pending.filter(item=>item.action==='read').map(item=>item.hash));
         const following=pinned?(readingSnapshot?.following||[]).filter(story=>
           ids.includes(String(story.story_feed_id))&&eligibleStory(story,feeds)):[];
-        const queue=appendUnread(stories,following,pendingReads);
+        const queue=appendUnread(stories,following,pendingReads,deferred,!resume.browserReturn);
         stories=[current,...queue.filter(story=>story.story_hash!==current.story_hash)];
-        if(resume.scrollY>0||selected.startsWith('folder:')){resumedLaunchHash=current.story_hash;coldTidyPending=false;}
+        if(resume.browserReturn||resume.scrollY>0||selected.startsWith('folder:')){resumedLaunchHash=current.story_hash;coldTidyPending=false;}
         resumeScroll=resume.scrollY;
         resume.positionRestored=true;
       }
@@ -2310,6 +2318,7 @@ if(auth.hasSession()){
   startDemo();
   if(resume&&!resume.authenticated){
     for(const hash of resume.consumedDemo||[])if(typeof hash==='string'&&hash.startsWith('sample:'))consumed.add(hash);
+    if(resume.browserReturn===true)resume.deferred.forEach(hash=>deferred.add(hash));
     selected=[...menu.folders,...menu.feeds].some(item=>item.value===resume.scope)?resume.scope:'all';
     scopeFeeds=[...menu.folders,...menu.feeds].find(item=>item.value===selected)?.feeds||[];
     deckTurn=Number.isInteger(resume.deckTurn)?resume.deckTurn:0;
