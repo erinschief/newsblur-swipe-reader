@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl,feedHomepage,articleImageKey,isXkcdComicImage,newsletterImageSource,shortPostKind,untitledPostHeading} from '../public/logic.js';
-import {api,requestFor} from '../public/newsblur.js';
+import {api,configureAuth,requestFor} from '../public/newsblur.js';
 import {createApp} from '../server.js';
 test('direction lock protects native scrolling and threshold requires release distance',()=>{assert.equal(direction(4,2),null);assert.equal(direction(20,80),'vertical');assert.equal(direction(80,20),'horizontal');assert.equal(releaseAction(107,'horizontal'),null);assert.equal(releaseAction(-108,'horizontal'),'share');assert.equal(releaseAction(108,'horizontal'),'read');assert.equal(releaseAction(180,'vertical'),null);});
 test('share cancellation and failure never mark or advance',async()=>{for(const name of ['AbortError','NotAllowedError']){let calls=[];await assert.rejects(commitAction('share',{share:async()=>{throw Object.assign(new Error('failed'),{name});},mark:async()=>calls.push('mark'),advance:()=>calls.push('advance')}));assert.deepEqual(calls,[]);}});
@@ -80,6 +80,54 @@ test('new subscriptions send a cleaned website or RSS URL directly to NewsBlur',
   assert.equal(nested.options.body.get('folder_path'),'["Work","News"]');
   assert.throws(()=>requestFor('add-feed',{url:'example.com',folder:['Work',42]}),/folder/);
   for(const url of ['javascript:alert(1)','ftp://example.com/rss','https://name:secret@example.com/rss','/rss',''])assert.throws(()=>requestFor('add-feed',{url}),/address/);
+});
+
+test('adding a post looks for a section or homepage feed and keeps the selected folder',async()=>{
+  const post='https://example.com/journal/2026/11/post/?from=share';
+  const responses=[
+    {code:-1,message:'This address does not point to an RSS feed or a website with an RSS feed.'},
+    {code:-1,message:'No feed found for this URL.'},
+    {code:1,feed:{feed_title:'Example Publishing'}}
+  ];
+  const requests=[];
+  configureAuth({async request(url,options){
+    assert.equal(url,'https://www.newsblur.com/reader/add_url');
+    requests.push(options.body);
+    return Response.json(responses.shift());
+  }});
+  try{
+    const result=await api('add-feed',{url:post,folder:['News','Journal']});
+    assert.equal(result.feed.feed_title,'Example Publishing');
+    assert.deepEqual(requests.map(body=>body.get('url')),[post,'https://example.com/journal/','https://example.com/']);
+    assert.ok(requests.every(body=>body.get('folder_path')==='["News","Journal"]'));
+  }finally{configureAuth(undefined);}
+});
+
+test('feed discovery stops after success, explicit feed failures, or other provider errors',async()=>{
+  const post='https://example.com/journal/post';
+  const missing={code:-1,message:'No feed found for this URL.'};
+  const cases=[
+    {url:post,result:{code:1,feed:{feed_title:'Journal'}},code:1},
+    {url:'https://example.com/journal/rss.xml',result:missing,error:/No feed found/},
+    {url:'https://example.com/?feed=rss2',result:missing,error:/No feed found/},
+    {url:post,result:{code:-1,message:'The selected folder does not exist.'},error:/selected folder/},
+    {url:post,result:{...missing,authenticated:false},error:/No feed found for this URL/},
+    {url:post,status:403,error:/denied access/},
+    {url:post,failure:new DOMException('Timed out','TimeoutError'),error:{name:'TimeoutError'}}
+  ];
+  try{
+    for(const {url,result,status,failure,code,error} of cases){
+      const requests=[];
+      configureAuth({async request(_endpoint,options){
+        requests.push(options.body.get('url'));
+        if(failure)throw failure;
+        return Response.json(result??{},{status});
+      }});
+      if(error)await assert.rejects(api('add-feed',{url}),error);
+      else assert.equal((await api('add-feed',{url})).code,code);
+      assert.deepEqual(requests,[url]);
+    }
+  }finally{configureAuth(undefined);}
 });
 
 test('feed moves use full folder paths, including an empty path for the root',()=>{

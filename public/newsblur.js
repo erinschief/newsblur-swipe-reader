@@ -4,8 +4,28 @@ import {trainingFields} from './training-rules.js';
 // Bearer tokens are attached only by the device-local OAuth manager.
 const origin='https://www.newsblur.com';
 const validPath=path=>Array.isArray(path)&&path.every(part=>typeof part==='string'&&part.length);
+const missingFeedMessage=/^(?:This address does not point to an RSS feed or a website with an RSS feed|No feed found(?: for this URL)?)\.?$/i;
+class FeedNotFoundError extends Error{}
 let auth;
 export function configureAuth(manager){auth=manager;}
+function checkedFeedAddress(value){
+  const address=feedAddress(value);
+  if(!address)throw new Error('Enter a post, website, or RSS feed address.');
+  return address;
+}
+function feedLookupAddresses(value){
+  const address=checkedFeedAddress(value),url=new URL(address);
+  const path=url.pathname.replace(/\/+$/,'');
+  if(url.searchParams.has('feed')||/(?:^|\/)(?:rss|atom|feed)(?:\.php)?$|\.(?:xml|rss|atom|rdf|json)$/i.test(path))return [address];
+
+  // A section page can advertise a more specific feed than the site homepage.
+  const section=path.split('/').filter(Boolean).slice(0,-1);
+  while(/^\d{1,4}$/.test(section.at(-1)||''))section.pop();
+  const candidates=[address];
+  if(section.length)candidates.push(url.origin+'/'+section.join('/')+'/');
+  candidates.push(url.origin+'/');
+  return [...new Set(candidates)];
+}
 export function requestFor(path,body){
   const local=new URL(path,'https://local.invalid/'),operation=local.pathname.slice(1);
   let remote,fields;
@@ -30,8 +50,7 @@ export function requestFor(path,body){
     fields=trainingFields(body?.feed,body?.changes);
   }
   else if(operation==='add-feed'){
-    const url=feedAddress(body?.url),folder=body?.folder??[];
-    if(!url)throw new Error('Enter a website or RSS feed address.');
+    const url=checkedFeedAddress(body?.url),folder=body?.folder??[];
     if(!validPath(folder))throw new Error('Choose a valid NewsBlur folder.');
     remote='/reader/add_url';
     fields={url};
@@ -54,6 +73,19 @@ async function send(path,body,requestOptions={}){
   if(!auth)throw new Error('Connect your NewsBlur account first.');
   const {url,options}=requestFor(path,body),r=await auth.request(url,{...options,...requestOptions});
   if(!r.ok)throw new Error(r.status===403?'NewsBlur denied access. Confirm this OAuth app has read and write permission.':'NewsBlur request failed. Please retry.');
-  const data=await r.json();if(data.code<0||data.authenticated===false)throw new Error((path==='unread'||path==='add-feed'||path==='move-feed'||path==='save-classifiers'||path.startsWith('classifiers?'))&&data.message?String(data.message).slice(0,500):'NewsBlur rejected the request.');return data;
+  const data=await r.json();
+  if(path==='add-feed'&&data.code===-1&&data.authenticated!==false&&missingFeedMessage.test(String(data.message).trim()))throw new FeedNotFoundError(data.message);
+  if(data.code<0||data.authenticated===false)throw new Error((path==='unread'||path==='add-feed'||path==='move-feed'||path==='save-classifiers'||path.startsWith('classifiers?'))&&data.message?String(data.message).slice(0,500):'NewsBlur rejected the request.');
+  return data;
 }
-export async function api(path,body,requestOptions){if(path==='feeds')await send('probe',undefined,requestOptions);return send(path,body,requestOptions);}
+export async function api(path,body,requestOptions){
+  if(path==='feeds')await send('probe',undefined,requestOptions);
+  if(path==='add-feed'){
+    for(const url of feedLookupAddresses(body?.url)){
+      try{return await send(path,{...body,url},requestOptions);}
+      catch(error){if(!(error instanceof FeedNotFoundError))throw error;}
+    }
+    throw new Error('No feed found. Try pasting the publisher’s RSS feed URL.');
+  }
+  return send(path,body,requestOptions);
+}

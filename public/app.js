@@ -2162,7 +2162,7 @@ function openFeedFromLink(){
   feedLinkOpen=true;
   $('addFeedUrl').value=draft;
   const connected=auth.hasSession()&&!demo;
-  $('addFeedStatus').textContent=!draft?'Enter a website or RSS feed address.':connected?'':'Connect NewsBlur here, or copy the URL into Add Feed in the Home Screen app.';
+  $('addFeedStatus').textContent=!draft?'Enter a post, website, or RSS feed address.':connected?'':'Connect NewsBlur here, or copy the URL into Add Feed in the Home Screen app.';
   $('addFeedSection').open=true;
   if(connected)updateAddFeedFolders();
   updateAddFeed();
@@ -2174,7 +2174,7 @@ $('addFeedForm').onsubmit=async event=>{
   if(addingFeed||appUpdating||demo||!auth.hasSession())return;
   const field=$('addFeedUrl'),message=$('addFeedStatus');
   addingFeed=true;field.readOnly=true;$('account').disabled=true;updateAddFeed();
-  message.textContent='Adding feed…';
+  message.textContent='Finding the source feed…';
   try{
     if(!navigator.onLine)throw new Error('Reconnect to add a feed.');
     const folder=JSON.parse($('addFeedFolder').value);
