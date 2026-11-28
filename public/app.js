@@ -339,6 +339,14 @@ const newsletterLayoutTags=new Set(['DIV','TABLE','THEAD','TBODY','TFOOT','TR','
 const emailPresentation=/^(?:background(?:-color|-image|-position|-size|-repeat)?|border(?:-(?:top|right|bottom|left))?(?:-(?:color|style|width))?|border-(?:radius|collapse|spacing|(?:top|bottom)-(?:left|right)-radius)|font(?:-family|-size|-style|-weight|-variant)?|line-height|letter-spacing|word-spacing|color|text-(?:align|decoration(?:-line|-color|-style)?|indent|transform|shadow)|vertical-align|(?:min-|max-)?(?:width|height)|(?:margin|padding)(?:-(?:top|right|bottom|left))?|display|float|clear|white-space|word-break|overflow-wrap|direction|table-layout|box-sizing|box-shadow|opacity|list-style-type)$/;
 const emailStyleFunctions=new Set(['rgb','rgba','hsl','hsla','linear-gradient','radial-gradient','calc','min','max','clamp']);
 
+function articleInlineStyle(node){
+  const declarations=node.getAttribute('style');
+  if(!declarations)return null;
+  // Parse in detached CSSOM so the page CSP can keep blocking raw inline styles.
+  const style=document.createElement('span').style;
+  style.cssText=declarations;
+  return style;
+}
 function applyEmailPresentation(source,target){
   const style=target.style;
   const legacyLength=name=>{
@@ -364,10 +372,7 @@ function applyEmailPresentation(source,target){
     const value=source.getAttribute(name);
     if(value)target.setAttribute(name,value);
   }
-  const declarations=source.getAttribute('style');
-  const inline=declarations?document.createElement('span').style:null;
-  // Parse in detached CSSOM so the page CSP can keep blocking raw inline styles.
-  if(inline)inline.cssText=declarations;
+  const inline=articleInlineStyle(source);
   for(const property of Array.from(inline||[])){
     const value=inline.getPropertyValue(property);
     // Use browser-parsed declarations. Exclude external resources, custom CSS,
@@ -384,11 +389,54 @@ function applyEmailPresentation(source,target){
   }
 }
 
+const sectionBoxTags=new Set(['ARTICLE','ASIDE','DIV','SECTION','TABLE','TD']);
+const sectionBorderSides=['Top','Right','Bottom','Left'];
+function isBoxedArticleSection(node){
+  if(!sectionBoxTags.has(node.tagName))return false;
+  const style=articleInlineStyle(node),legacyBorder=node.tagName==='TABLE'&&Number(node.getAttribute('border'))>0;
+  if(!style&&!legacyBorder)return false;
+  const visibleColor=color=>color!=='transparent'&&!/^rgba\(.*[,/]\s*0(?:\.0+)?\s*\)$/i.test(color);
+  const bordered=legacyBorder||sectionBorderSides.every(side=>{
+    const width=style[`border${side}Width`];
+    return /^(?:solid|dashed|dotted|double|groove|ridge|inset|outset)$/.test(style[`border${side}Style`])&&
+      (['thin','medium','thick'].includes(width)||parseFloat(width)>0)&&visibleColor(style[`border${side}Color`]);
+  });
+  const color=style?.backgroundColor||node.getAttribute('bgcolor');
+  const roundedPanel=style&&color&&visibleColor(color)&&parseFloat(style.borderTopLeftRadius)>0&&
+    sectionBorderSides.some(side=>parseFloat(style['padding'+side])>0);
+  return Boolean((bordered||roundedPanel)&&node.querySelector('p,h1,h2,h3,h4,h5,h6,li')&&node.textContent.trim());
+}
+function appendSectionDivider(parent){
+  const rule=document.createElement('hr');
+  rule.className='article-section-divider';
+  parent.append(rule);
+}
+function mergeSectionDividers(fragment){
+  if(!fragment.querySelectorAll?.('.article-section-divider').length)return;
+  const walker=document.createTreeWalker(fragment,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT);
+  const generated=node=>node.classList.contains('article-section-divider');
+  let previous=null;
+  const redundant=[];
+  // Flatten layout wrappers when comparing the boundaries, including nested email tables.
+  for(let node=walker.nextNode();node;node=walker.nextNode()){
+    if(node.nodeName==='HR'){
+      if(previous&&generated(node))redundant.push(node);
+      else{
+        if(previous&&generated(previous))redundant.push(previous);
+        previous=node;
+      }
+    }else if((node.nodeType===3&&node.textContent.trim())||(node.nodeName==='IMG'&&node.hasAttribute('src')))previous=null;
+  }
+  for(const node of redundant)node.remove();
+}
+
 function copyArticleNode(node,parent,base,source,descriptions,newsletter){
   if(node.nodeType===3){parent.append(document.createTextNode(node.textContent));return;}
   if(node.nodeType!==1||droppedTags.has(node.tagName))return;
   if(!source&&node.tagName==='A'&&(node.getAttribute('role')==='doc-backlink'||
     /^#(?:fnref|footnote-ref|cite_ref)/i.test(node.getAttribute('href')||'')))return;
+  const section=source&&newsletter!=='html'&&isBoxedArticleSection(node);
+  if(section)appendSectionDivider(parent);
   let el=parent;
   const video=sourceVideoLinks.get(node),postLink=sourcePostLinks.get(node);
   if(source&&newsletter!=='html'&&isImageCaption(node)){
@@ -450,6 +498,7 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter){
   }
   if(video||postLink)return;
   for(const child of node.childNodes)copyArticleNode(child,el,base,source,descriptions,newsletter);
+  if(section)appendSectionDivider(parent);
 }
 function removeTumblrImageLabels(source,base){
   const labels=new Set(source.body.querySelectorAll?.('.tmblr-alt-text-helper')||[]);
@@ -489,6 +538,7 @@ function clean(html,base=stories[0]?.story_permalink||location.href,descriptions
     return out;
   }
   for(const node of source.body.childNodes)copyArticleNode(node,out,base,source,descriptions,newsletter);
+  mergeSectionDividers(out);
   for(const image of out.querySelectorAll?.('img[src]')||[]){
     const block=articleImageBlock(out,image);
     if(block&&!block.textContent.trim())image.classList.add('article-image-preview');

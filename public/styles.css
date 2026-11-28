@@ -555,7 +555,7 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 .newsletter-view-button svg { display:block; width:100%; height:auto; }
 .body[data-newsletter-view="plain"] img[src]:not(.article-image-small) { display:block; width:100%; height:auto; }
 .body img.article-image-small { display:inline-block; width:auto; height:auto; max-width:min(100%,220px); }
-.body[data-newsletter-view="plain"] hr { border:0; border-top:1px solid var(--line); margin-block:20px; }
+.body[data-newsletter-view="plain"] hr,.body .article-section-divider { border:0; border-top:1px solid var(--line); margin-block:20px; }
 .body[data-newsletter-view="html"] { margin-inline:calc(1px - var(--article-padding)); }
 .newsletter-email {
   display:flow-root;
