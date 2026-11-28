@@ -146,6 +146,7 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
     $('syncStatus').textContent=issue||(overdue?'NewsBlur sync has been pending for 15 minutes or more.':syncing?'Checking for unread stories…':pending?'Changes are waiting to finish syncing with NewsBlur.':lastSync?'Last synced '+new Date(lastSync).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):connected?'Waiting for first NewsBlur sync…':'');
     $('account').textContent=connected?'Disconnect NewsBlur':'Connect NewsBlur';
     $('retrySync').hidden=!connected;$('retrySync').disabled=syncing;
+    $('addFeedSection').hidden=!connected;
     if(incomplete&&!issue&&!overdue)syncIndicatorTimer=setTimeout(()=>connection(status),remaining);
   }
   return {arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};

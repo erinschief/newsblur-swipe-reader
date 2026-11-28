@@ -69,6 +69,15 @@ test('untitled posts use a standalone opening line or the first sentence',()=>{
   assert.equal(untitledPostHeading('  '),'');
 });
 
+test('new subscriptions send a cleaned website or RSS URL directly to NewsBlur',()=>{
+  const request=requestFor('add-feed',{url:' example.com/rss#top '});
+  assert.equal(request.url,'https://www.newsblur.com/reader/add_url');
+  assert.equal(request.options.method,'POST');
+  assert.equal(request.options.credentials,'omit');
+  assert.equal(request.options.body.get('url'),'https://example.com/rss');
+  for(const url of ['javascript:alert(1)','ftp://example.com/rss','https://name:secret@example.com/rss','/rss',''])assert.throws(()=>requestFor('add-feed',{url}),/address/);
+});
+
 test('feed moves use full folder paths, including an empty path for the root',()=>{
   const {url,options}=requestFor('move-feed',{feed:42,from:[['Work','News'],['Home','News'],[]],to:[]});
   assert.equal(url,'https://www.newsblur.com/reader/move_feed_to_folders');

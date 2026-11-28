@@ -75,6 +75,26 @@ test('article cleanup keeps styled photos without dimensions and removes explici
   assert.equal(removed,'2,3');
 });
 
+test('adding a feed shows provider errors, prevents duplicate submits and refreshes subscriptions after success',async()=>{
+  const r=await reader(),form=r.get('addFeedForm'),input=r.get('addFeedUrl'),status=r.get('addFeedStatus');
+  r.requests[0].resolve(metadata(1));await flush();
+  r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();
+  const event={preventDefault(){}};
+  input.value='example.com/feed';
+  const first=form.onsubmit(event);
+  await form.onsubmit(event);
+  assert.equal(r.requests.length,3);
+  assert.equal(r.requests[2].path,'add-feed');
+  r.requests[2].reject(new Error('No feed found.'));await first;
+  assert.equal(status.textContent,'No feed found.');
+  assert.equal(input.value,'example.com/feed','leave the URL available after a failed attempt');
+  const retry=form.onsubmit(event);
+  r.requests[3].resolve({code:1,feed:{feed_title:'New publication'}});await retry;
+  assert.equal(status.textContent,'Added New publication.');
+  assert.equal(input.value,'');
+  assert.equal(r.requests[4].path,'feeds');
+});
+
 test('Move Feed includes empty nested folders and applies a confirmed root move without advancing All Unread',async()=>{
   const r=await reader(),dialog=r.get('moveFeed'),select=r.get('moveFeedFolder');
   dialog.showModal=()=>{dialog.open=true;};dialog.close=()=>{dialog.open=false;};

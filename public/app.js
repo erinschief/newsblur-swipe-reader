@@ -2106,7 +2106,30 @@ picker.onchange=()=>{
   render();sync({opening:true});
 };
 bindNativePickerHold(picker);
+let addingFeed=false;
+$('addFeedForm').onsubmit=async event=>{
+  event.preventDefault();
+  if(addingFeed||appUpdating||demo||!auth.hasSession())return;
+  const field=$('addFeedUrl'),button=$('addFeedSubmit'),message=$('addFeedStatus');
+  addingFeed=true;button.disabled=true;field.readOnly=true;$('account').disabled=true;
+  message.textContent='Adding feed…';
+  try{
+    if(!navigator.onLine)throw new Error('Reconnect to add a feed.');
+    const result=await api('add-feed',{url:field.value});
+    if(result.code!==1)throw new Error('NewsBlur could not confirm the subscription.');
+    field.value='';
+    const name=result.feed?.feed_title||result.feed?.title;
+    message.textContent=name?'Added '+name+'.':'Feed added.';
+    if(!$('settings').open)readerStatus(message.textContent,true);
+    sync();
+  }catch(error){message.textContent=error.message||'Could not add the feed. Please retry.';}
+  finally{
+    addingFeed=false;button.disabled=false;field.readOnly=false;$('account').disabled=busy;
+    window.dispatchEvent(new Event('fieldnotes:idle'));
+  }
+};
 $('account').onclick=async()=>{
+  if(addingFeed)return;
   undoToast.clear(false);
   if(auth.hasSession()){
     stopOfflineScan();clearReadingPosition(deviceStorage);liveReadingPosition=null;resume=null;version++;let message='Disconnected. Local NewsBlur access was cleared.';
@@ -2122,6 +2145,7 @@ $('returnForm').onsubmit=async event=>{
 };
 function startDemo(){
   training.close();closeMoveFeed();
+  $('addFeedSection').open=false;$('addFeedUrl').value='';$('addFeedStatus').textContent='';
   trainingKeepHash=null;
   allScopeStart=[];recentScopeStarts.clear();
   clearScopeDial();
@@ -2142,7 +2166,7 @@ window.addEventListener('fieldnotes:update-state',()=>{
     sync();
   });
 });
-window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=training.active||moveDialog.open||imageViewer.active||navigationInProgress||!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||undoToast?.active||unreadWrites.active||offline.writing||offline.saving||scopeEntryAnimation||$('login').open||$('settings').open;});
+window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=addingFeed||training.active||moveDialog.open||imageViewer.active||navigationInProgress||!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||undoToast?.active||unreadWrites.active||offline.writing||offline.saving||scopeEntryAnimation||$('login').open||$('settings').open;});
 window.addEventListener('fieldnotes:save-update',()=>saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:stories[0]?.story_hash||'',scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:auth.hasSession(),deckTurn,consumedDemo:demo?[...consumed]:[]}));
 for(const id of ['login','settings'])$(id).addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
 if(auth.hasSession()){
