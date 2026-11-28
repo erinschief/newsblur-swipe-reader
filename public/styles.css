@@ -573,14 +573,31 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 
 .move-feed-sheet { height:auto; }
 .move-feed-sheet .training-content { padding-block:14px max(18px,env(safe-area-inset-bottom)); }
+.move-feed-field { position:relative; }
 .move-feed-field select {
+  appearance:none;
+  -webkit-appearance:none;
+  display:block;
   width:100%;
   min-height:44px;
-  padding:8px 12px;
-  border:1px solid var(--line);
+  padding:8px 36px 8px 14px;
+  border:0;
   border-radius:var(--article-radius);
-  background:var(--field);
+  background:var(--paper);
   color:var(--ink);
+}
+.move-feed-field .move-feed-arrows {
+  position:absolute;
+  inset-inline-end:12px;
+  top:50%;
+  transform:translateY(-50%);
+  width:16px;
+  height:16px;
+  color:var(--muted);
+  pointer-events:none;
+}
+@media (forced-colors: active) {
+  .move-feed-field select { border:1px solid ButtonText; }
 }
 #moveFeedStatus { margin:10px 0 0; color:var(--muted); }
 #moveFeedStatus:empty { display:none; }
