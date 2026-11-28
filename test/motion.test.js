@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {swipeAway,swipeTransform,tuckUnderDeck,cardFrame,riseStack} from '../public/motion.js';
+import {swipeAway,swipeTransform,tuckUnderDeck,cardFrame,riseStack,bindStackCount} from '../public/motion.js';
 import {deckLayout,paperTransform} from '../public/deck.js';
 import {commitAction} from '../public/logic.js';
 
@@ -83,4 +83,33 @@ test('large vertical releases start departure and bottom insertion at the full d
 test('a next-folder deck continues upward from its release offset without a fade or bounce',async()=>{
  let frames,options,cancelled=false;const motion=riseStack({animate:(f,o)=>{frames=f;options=o;return {finished:Promise.resolve(),cancel:()=>cancelled=true};}},{fromY:420});assert.equal(frames[0].transform,'translate3d(0,420px,0)');assert.equal(frames[1].transform,'translate3d(0,0,0)');assert.equal(options.duration,320);assert.equal(frames.some(frame=>'opacity'in frame),false);await motion.finished;motion.cancel();assert.equal(cancelled,true);
  await riseStack({animate:()=>assert.fail()},{fromY:420,reducedMotion:true}).finished;await riseStack({animate:()=>assert.fail()},{fromY:0}).finished;
+});
+
+test('the count rolls changed digits in the correct direction and clears old motion on a scope change',async()=>{
+  const calls=[];
+  const element=()=>({children:[],setAttribute(){},append(...children){this.children.push(...children);},
+    replaceChildren(...children){this.children=children;},
+    animate(frames){
+      let finish;
+      const animation={frames,finished:new Promise(resolve=>{finish=resolve;}),finish,cancel(){this.cancelled=true;finish();}};
+      calls.push(animation);return animation;
+    }
+  });
+  const number=element(),digits=element();
+  const setCount=bindStackCount({document:{createElement:element},number,digits,caption:element(),reducedMotion:()=>false});
+  setCount(98,'all',false);
+  assert.equal(calls.length,0);
+  setCount(99,'all',true);
+  assert.equal(calls.length,2);
+  assert.match(calls[0].frames[1].transform,/translateY\(-100%\)/);
+  assert.match(calls[1].frames[0].transform,/translateY\(100%\)/);
+  calls.forEach(call=>call.finish());await Promise.resolve();await Promise.resolve();
+  setCount(98,'all',true);
+  assert.equal(calls.length,4);
+  assert.match(calls[2].frames[1].transform,/translateY\(100%\)/);
+  assert.match(calls[3].frames[0].transform,/translateY\(-100%\)/);
+  setCount(7,'feed:1',true);
+  assert.ok(calls.slice(2).every(call=>call.cancelled));
+  assert.equal(number.textContent,'7');
+  assert.equal(digits.children.map(child=>child.textContent).join(''),'7');
 });

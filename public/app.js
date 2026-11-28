@@ -3,7 +3,7 @@ import {bindImageViewer} from './image-viewer.js';
 import {createOfflineLibrary,collectOfflineWindow,OFFLINE_LIMIT,offlineLimit,cachedImageSizes} from './offline.js';
 import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
-import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose} from './motion.js';
+import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose,bindStackCount} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
 import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
@@ -13,6 +13,8 @@ import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPositio
 import {initSettings} from './preferences.js';
 import {createUndoToast,restoreUndoQueue,createUnreadWrites} from './undo.js';
 const $=id=>document.getElementById(id),card=$('card'),content=$('cardContent'),paper=$('cardPaper'),stage=$('stage'),picker=$('picker'),status=$('status'),nextCard=$('nextCard'),nextContent=$('nextContent'),nextPaper=$('nextPaper');
+const updateStackCount=bindStackCount({document,number:$('count'),digits:$('countDigits'),caption:$('countLabel'),
+  reducedMotion:()=>matchMedia('(prefers-reduced-motion: reduce)').matches});
 const clearPointerFocus=bindFocusInput(document);
 function readerStatus(message,announceOnly=false){status.classList.toggle('sr-only',announceOnly);status.textContent=message;}
 const imageViewer=bindImageViewer({
@@ -1199,7 +1201,8 @@ function finishScopeEntry(showStack=true){
 function isRefreshing(){return !scopeRead()&&!appUpdating&&!demo&&!unreadWrites.failed&&(syncing||scanningMore||syncAgain||(!scopeChecked&&!issue));}
 function updateCount(){
   if(pendingScopeEnter?.holdCount||completionPull>0||scopeDial?.phase==='returning')return;
-  const count=scopeUnread();$('count').textContent=String(count);$('count').setAttribute('aria-label',`${count} unread articles in stack`);}
+  updateStackCount(scopeUnread(),selected,scopeChecked);
+}
 function updateRefresh(){
   updateAppNotice();updateCompletion();
   const refreshing=isRefreshing(),empty=!card.dataset.storyHash;

@@ -5,6 +5,81 @@ export function swipeTransform(dx){return `translate3d(${dx}px,${-Math.min(10,Ma
 export function cardFrame({axis='horizontal',dx=0,dy=0,pose,height}){
   return {card:axis==='horizontal'?swipeTransform(dx):`translate3d(0,${dy}px,0) rotate(0deg)`,paper:paperTransform(pose,height)};
 }
+
+export function bindStackCount({document,number,digits,caption,reducedMotion}){
+  let shown=null,target=null,scope=null,active=null;
+  function digit(text,className=''){
+    const node=document.createElement('span');node.className=className;node.textContent=text;return node;
+  }
+  function alignEdge(){
+    const slot=digits.firstElementChild?.getBoundingClientRect().width;
+    if(!slot)return;
+    const context=document.createElement('canvas').getContext?.('2d');
+    if(!context)return;
+    function ink(node,text){
+      const style=document.defaultView.getComputedStyle(node);
+      context.font=`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      return context.measureText(text);
+    }
+    const reference=ink(digits,'8'),label=ink(caption,caption.textContent);
+    const digitInset=(slot+reference.width)/2-reference.actualBoundingBoxRight;
+    const labelInset=label.width-label.actualBoundingBoxRight;
+    const offset=digitInset-labelInset;
+    if(Number.isFinite(offset))digits.style.setProperty('--count-edge-offset',offset+'px');
+  }
+  if(typeof ResizeObserver!=='undefined')new ResizeObserver(alignEdge).observe(digits);
+  document.fonts?.ready.then(alignEdge);
+  function show(value){
+    const first=shown===null;
+    digits.replaceChildren(...Array.from(String(value),character=>digit(character)));
+    shown=value;
+    if(first)alignEdge();
+  }
+  function roll(){
+    if(active||shown===target)return;
+    if(reducedMotion()||!digits.animate){show(target);return;}
+    const next=target,sign=next>shown?1:-1;
+    const width=Math.max(String(shown).length,String(next).length);
+    const before=String(shown).padStart(width),after=String(next).padStart(width);
+    const columns=Array.from(before,(character,index)=>{
+      if(character===after[index])return digit(character);
+      const column=digit('');
+      column.append(digit(character,'stack-count-face'),digit(after[index],'stack-count-face'));
+      return column;
+    });
+    digits.replaceChildren(...columns);
+    const animations=[];
+    const transform=y=>`translateY(${y*100}%) rotateX(${-y*34}deg)`;
+    const timing={duration:280,easing:'cubic-bezier(.2,.72,.22,1)',fill:'both'};
+    for(const column of columns){
+      if(!column.children.length)continue;
+      const [outgoing,incoming]=column.children;
+      animations.push(
+        outgoing.animate([{transform:transform(0),opacity:1},{transform:transform(-sign),opacity:0}],timing),
+        incoming.animate([{transform:transform(sign),opacity:0},{transform:transform(0),opacity:1}],timing)
+      );
+    }
+    active=animations;
+    Promise.allSettled(animations.map(animation=>animation.finished)).then(()=>{
+      if(active!==animations)return;
+      active=null;show(next);roll();
+    });
+  }
+  return (value,nextScope,animate)=>{
+    if(value!==target){
+      target=value;
+      number.textContent=String(value);
+      number.setAttribute('aria-label',`${value} unread articles in stack`);
+    }
+    if(scope!==nextScope||!animate||reducedMotion()){
+      scope=nextScope;
+      const animations=active;active=null;
+      animations?.forEach(animation=>animation.cancel());
+      if(shown!==target||animations)show(target);
+    }else roll();
+  };
+}
+
 export function pivotAt(clientY,top,height){return Math.max(0,Math.min(height,clientY-top));}
 export function swipeAway(card,action,dx,{width,height=800,reducedMotion=false,axis='horizontal',dy=0}){
   if(reducedMotion||!card.animate)return {finished:Promise.resolve(),cancel:()=>{}};

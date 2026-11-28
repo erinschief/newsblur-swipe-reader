@@ -114,8 +114,16 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
 @media (forced-colors: active), (prefers-contrast: more) {
   .scope-picker:has(> #picker:focus){outline:2px solid Highlight;outline-offset:3px;border-radius:4px}
 }
-.stack-count{flex:none;display:flex;flex-direction:column;align-items:center;gap:1px;margin-right:10px}
-.picker-row #count{font:normal calc(var(--scope-title-size)*.76)/1 Georgia,serif;color:var(--picker-ink);font-variant-numeric:tabular-nums}
+.stack-count{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:1px;margin-right:10px}
+.picker-row .stack-count-digits{
+  --count-digit-slot:.66em;
+  display:flex;justify-content:flex-end;min-inline-size:2.64em;block-size:1.12em;
+  font:normal calc(var(--scope-title-size)*.76)/1.12 Georgia,serif;color:var(--picker-ink);
+  perspective:150px;overflow:hidden;transform:translateX(var(--count-edge-offset,2px));
+  mask-image:linear-gradient(transparent,#000 12%,#000)
+}
+.stack-count-digits > span{display:inline-grid;place-items:center;flex:0 0 var(--count-digit-slot);inline-size:var(--count-digit-slot);min-inline-size:0}
+.stack-count-face{grid-area:1/1;display:block}
 .stack-count-label{font-size:11px;line-height:1;color:var(--muted);white-space:nowrap}
 @media(max-width:600px){.picker-row{--scope-title-size:28px}}
 
