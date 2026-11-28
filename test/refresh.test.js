@@ -76,15 +76,18 @@ test('article cleanup keeps styled photos without dimensions and removes explici
 });
 
 test('adding a feed shows provider errors, prevents duplicate submits and refreshes subscriptions after success',async()=>{
-  const r=await reader(),form=r.get('addFeedForm'),input=r.get('addFeedUrl'),status=r.get('addFeedStatus');
-  r.requests[0].resolve(metadata(1));await flush();
+  const r=await reader(),form=r.get('addFeedForm'),input=r.get('addFeedUrl'),status=r.get('addFeedStatus'),folder=r.get('addFeedFolder');
+  r.get('addFeedSection').open=true;
+  r.requests[0].resolve({...metadata(1),folders:[{Fixture:[1,{Nested:[]}]},{Empty:[]}]});await flush();
   r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();
+  assert.deepEqual(folder.children.map(option=>option.textContent),['Top Level','Empty','Fixture','\u00a0\u00a0\u00a0Nested']);
   const event={preventDefault(){}};
-  input.value='example.com/feed';
+  input.value='example.com/feed';folder.value='["Fixture","Nested"]';
   const first=form.onsubmit(event);
   await form.onsubmit(event);
   assert.equal(r.requests.length,3);
   assert.equal(r.requests[2].path,'add-feed');
+  assert.equal(JSON.stringify(r.requests[2].body),'{"url":"example.com/feed","folder":["Fixture","Nested"]}');
   r.requests[2].reject(new Error('No feed found.'));await first;
   assert.equal(status.textContent,'No feed found.');
   assert.equal(input.value,'example.com/feed','leave the URL available after a failed attempt');

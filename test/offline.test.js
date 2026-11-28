@@ -18,6 +18,10 @@ test('project-path installation precaches every shipped asset and relaunches off
   for(const path of ['', 'app.js','pwa.js','newsblur.js','styles.css','manifest.webmanifest','on-deck.svg','on-deck-180.png','on-deck-192.png','on-deck-512.png']){
     let result;const request=new Request(scope+path);if(/\.(png|svg)$/.test(path))Object.defineProperty(request,'destination',{value:'image'});handlers.fetch({request,respondWith:promise=>result=promise});assert.ok(result,path+' must be intercepted');assert.equal((await result).status,200);
   }
+  const feedLaunch=new Request(scope+'?url=https%3A%2F%2Fexample.com%2Frss');
+  Object.defineProperty(feedLaunch,'mode',{value:'navigate'});
+  let feedShell;handlers.fetch({request:feedLaunch,respondWith:promise=>feedShell=promise});
+  assert.match(await (await feedShell).text(),/id="addFeedForm"/);
   assert.equal(networkCalls,0);
   for(const [url,method]of [['https://www.newsblur.com/api/login','POST'],['https://www.newsblur.com/reader/feeds','GET'],[scope+'api/login','POST'],[scope+'?password=secret','GET'],['https://erinschief.github.io/other-site/','GET'],['https://publisher.example/image.png','GET']]){
     let intercepted=false;handlers.fetch({request:new Request(url,{method}),respondWith:()=>intercepted=true});assert.equal(intercepted,false,url);

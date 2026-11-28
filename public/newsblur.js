@@ -1,7 +1,9 @@
+import {feedAddress} from './logic.js';
 import {trainingFields} from './training-rules.js';
 
 // Bearer tokens are attached only by the device-local OAuth manager.
 const origin='https://www.newsblur.com';
+const validPath=path=>Array.isArray(path)&&path.every(part=>typeof part==='string'&&part.length);
 let auth;
 export function configureAuth(manager){auth=manager;}
 export function requestFor(path,body){
@@ -28,22 +30,15 @@ export function requestFor(path,body){
     fields=trainingFields(body?.feed,body?.changes);
   }
   else if(operation==='add-feed'){
-    const address=typeof body?.url==='string'?body.url.trim():'';
-    const web=/^https?:\/\//i.test(address);
-    const otherScheme=/^[a-z][a-z0-9+.-]*:(?!\d+(?:[/?#]|$))/i.test(address);
-    let url;
-    if(address&&!/^[/?#]/.test(address)&&(web||!otherScheme)){
-      try{url=new URL(web?address:'https://'+address);}catch{}
-    }
-    if(!url||url.username||url.password){
-      throw new Error('Enter a website or RSS feed address.');
-    }
-    url.hash='';
+    const url=feedAddress(body?.url),folder=body?.folder??[];
+    if(!url)throw new Error('Enter a website or RSS feed address.');
+    if(!validPath(folder))throw new Error('Choose a valid NewsBlur folder.');
     remote='/reader/add_url';
-    fields={url:url.href};
+    fields={url};
+    if(folder.length)fields.folder_path=JSON.stringify(folder);
   }
   else if(operation==='move-feed'){
-    const feed=String(body?.feed??''),validPath=path=>Array.isArray(path)&&path.every(part=>typeof part==='string'&&part.length);
+    const feed=String(body?.feed??'');
     if(!/^[1-9]\d*$/.test(feed)||!Array.isArray(body.from)||!body.from.every(validPath)||!validPath(body.to)){
       throw new Error('Choose a valid NewsBlur folder.');
     }

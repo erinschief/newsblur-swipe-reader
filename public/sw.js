@@ -1,5 +1,5 @@
 // App shell and explicitly approved article images only. Never cache NewsBlur API/auth traffic.
-const VERSION='fieldnotes-shell-v118';
+const VERSION='fieldnotes-shell-v119';
 // Real backing-card pocket shuffle and timed three-second return tidy.
 const base=new URL('./',self.location.href);
 const assets=['./','index.html','app.js','logic.js','gestures.js','image-viewer.js','motion.js','undo.js','offline.js','deck.js','resume.js','library.js','visibility.js','preferences.js','icon-license.txt','newsblur.js','training.js','training-rules.js','auth.js','callback.js','oauth-callback.html','oauth-setup.html','pwa.js','styles.css','manifest.webmanifest','on-deck.svg','on-deck-180.png','on-deck-192.png','on-deck-512.png'];
@@ -40,10 +40,13 @@ self.addEventListener('fetch',event=>{
       return response;
     })());return;
   }
-  if(request.method!=='GET'||url.origin!==base.origin||url.search||!allowed.has(url.href))return;
+  const feedLaunch=request.mode==='navigate'&&url.origin===base.origin&&url.searchParams.has('url')&&
+    (url.pathname===base.pathname||url.pathname===new URL('index.html',base).pathname);
+  const cacheKey=feedLaunch?base.href:url.href;
+  if(request.method!=='GET'||url.origin!==base.origin||url.search&&!feedLaunch||!allowed.has(cacheKey))return;
   event.respondWith((async()=>{
     const cache=await caches.open(VERSION);
-    const cached=await cache.match(request,{ignoreVary:true});
+    const cached=await cache.match(feedLaunch?new Request(base):request,{ignoreVary:true});
     return cached||fetch(request);
   })());
 });

@@ -57,6 +57,19 @@ export function articleImageKey(value){
   }catch{return '';}
 }
 
+export function feedAddress(value){
+  const address=typeof value==='string'?value.trim():'';
+  const web=/^https?:\/\//i.test(address);
+  const otherScheme=/^[a-z][a-z0-9+.-]*:(?!\d+(?:[/?#]|$))/i.test(address);
+  if(!address||/^[/?#]/.test(address)||(!web&&otherScheme))return '';
+  try{
+    const url=new URL(web?address:'https://'+address);
+    if(url.username||url.password)return '';
+    url.hash='';
+    return url.href;
+  }catch{return '';}
+}
+
 export function newsletterImageSource(value,base,secureImages){
   const source=typeof value==='string'?value.trim():'';
   if(!source)return '';

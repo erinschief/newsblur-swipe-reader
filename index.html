@@ -1,1 +1,7 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="0;url=./public/"><meta name="referrer" content="no-referrer"><title>On Deck</title><link rel="icon" href="./public/on-deck.svg"></head><body><p><a href="./public/">Open On Deck</a></p></body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><script>
+const url=new URL('./public/',location.href);
+const feed=new URL(location.href).searchParams.get('url');
+if(feed!==null)url.searchParams.set('url',feed);
+url.hash=location.hash;
+location.replace(url.href);
+</script><noscript><meta http-equiv="refresh" content="0;url=./public/"></noscript><title>On Deck</title><link rel="icon" href="./public/on-deck.svg"></head><body><p><a href="./public/">Open On Deck</a></p></body></html>

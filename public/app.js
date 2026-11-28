@@ -6,7 +6,7 @@ import {createAuth} from './auth.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
-import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isXkcdComicImage,isNewsletter,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
+import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
 import {appendUnread,libraryOptions,feedFolderPaths,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
@@ -27,7 +27,7 @@ let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:
 let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null,syncController=null;
 let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null,edgeAwaitingTap=false,navigationSaved=false,navigationInProgress=false,edgeOpenTimer=null,edgeArticleUrl='';
 let appUpdating=Boolean(window.fieldnotesUpdate?.active);const articleRequests=new Set(),warmedImages=new Set();
-let trainingKeepHash=null;
+let trainingKeepHash=null,addingFeed=false,feedLinkOpen=false;
 let offlineDownloading=false,offlineDownloadAgain=false,offlineScan=null,offlineScanError='',initialReconcile=true,imageTimer=null,imagePlan=0;
 let imageSizes=new Map(),measuringImages=false,unreadRevision=0;
 const scopeDialDragLimit=.8;
@@ -178,17 +178,20 @@ function closeMoveFeed(){
 function requestMoveClose(offset=0){
   if(movingFeed&&!moveSaving)moveSheet.dismiss(offset);
 }
-function moveChoices(){
+function folderChoices(){
   return libraryOptions(rawFolders,feeds,{includeEmpty:true}).folders;
 }
 const folderIndent=depth=>'\u00a0\u00a0\u00a0'.repeat(depth);
+function fillFolderPicker(select,rootLabel,folders=folderChoices()){
+  select.replaceChildren(new Option(rootLabel,'[]'));
+  for(const folder of folders){
+    const key=folder.value.slice('folder:'.length);
+    select.append(new Option(folderIndent(folder.depth)+folder.title,key));
+  }
+}
 function setMoveChoices(){
   const paths=feedFolderPaths(rawFolders,movingFeed);
-  moveFolder.replaceChildren(new Option('No folder','[]'));
-  for(const folder of moveChoices()){
-    const key=folder.value.slice('folder:'.length);
-    moveFolder.append(new Option(folderIndent(folder.depth)+folder.title,key));
-  }
+  fillFolderPicker(moveFolder,'No folder');
   if(paths.length>1){
     const prompt=new Option('Choose a folder','');prompt.disabled=true;
     moveFolder.prepend(prompt);moveFolder.value='';
@@ -212,7 +215,7 @@ moveFolder.onchange=async()=>{
   moveDialog.dataset.pending='save';moveStatus.textContent='Moving feed…';
   try{
     if(!navigator.onLine)throw new Error('Reconnect to move this feed.');
-    if(key!=='[]'&&!moveChoices().some(folder=>folder.value==='folder:'+key))throw new Error('That folder has changed. Choose it again.');
+    if(key!=='[]'&&!folderChoices().some(folder=>folder.value==='folder:'+key))throw new Error('That folder has changed. Choose it again.');
     const result=await api('move-feed',{feed,from,to});
     if(movingFeed!==feed)return;
     const paths=Array.isArray(result.folders)?feedFolderPaths(result.folders,feed):[];
@@ -235,7 +238,7 @@ function applyMovedFolders(folders){
   scopePreviewToken++;scopePreview=null;$('scopePreview').hidden=true;
   if(selected.startsWith('folder:')){
     const previous=scopeFeeds;
-    scopeFeeds=moveChoices().find(folder=>folder.value===selected)?.feeds||[];
+    scopeFeeds=folderChoices().find(folder=>folder.value===selected)?.feeds||[];
     if(previous.length!==scopeFeeds.length||previous.some(id=>!scopeFeeds.includes(id))){
       undoToast.clear(false);
       stories=stories.filter(story=>scopeFeeds.includes(String(story.story_feed_id)));
@@ -297,7 +300,10 @@ window.addEventListener('scroll',()=>{
   dismissResumeBanner();
   returnPositionToast.show({title:'Return to position?',hash,y:previous});
 },{passive:true});
-function updateConnection(){settings.connection({connected:auth.hasSession(),issue:issue||(unreadWrites.failed?'Undo is still waiting to save to NewsBlur. Retry in Settings.':''),lastSync,syncing,pending:scanningMore||syncAgain||offline.pending>0||unreadWrites.active});}
+function updateConnection(){
+  settings.connection({connected:auth.hasSession(),issue:issue||(unreadWrites.failed?'Undo is still waiting to save to NewsBlur. Retry in Settings.':''),lastSync,syncing,pending:scanningMore||syncAgain||offline.pending>0||unreadWrites.active});
+  updateAddFeed();
+}
 function noteIssue(error){issue=error.message||'NewsBlur is unavailable. Please retry.';updateConnection();}
 const sample=[['The quiet pleasure of taking the long way home','Maya Chen','The Everyday','Life'],['What a city can learn from its trees','Oliver Reed','Common Ground','Design'],['A small observatory, a very big sky','Nora Ellis','The Everyday','Life']].map(([title,author,publisher,folder],i)=>({story_hash:'sample:'+i,story_feed_id:String(i%2+1),story_title:title,story_authors:author,publisher,folder,story_date:'2026-11-20T09:00:00Z',story_permalink:'https://example.com/?story='+i,story_content:`<p>There is a different kind of attention that comes with slowing down. On an ordinary morning, the familiar can become something worth looking at again.</p><h2>Room to notice</h2>${Array.from({length:7},(_,j)=>`<p>${['A walk without a destination makes space for small discoveries: light moving across a wall, the rhythm of a neighborhood, a garden just beyond the pavement.','The best ideas often begin with a simple question. What would change if we made a little more room for curiosity in the everyday?','These quiet observations add up. Over time, they become a way of understanding the places we share and the people who make them feel like home.'][j%3]}</p>`).join('')}`}));
 // Rebuild remote HTML using a small allowlist; never attach remote nodes or attributes.
@@ -930,6 +936,7 @@ $('footnotePopup').addEventListener('toggle',event=>{
 window.addEventListener('scroll',()=>closeFootnote(),{passive:true});
 window.addEventListener('resize',()=>closeFootnote());
 function options(){
+  if($('addFeedSection').open&&!addingFeed)updateAddFeedFolders();
   const buckets=unreadBuckets(feeds);$('filterSummary').textContent=`Training filters: ${buckets.visible} visible (${buckets.focused} focused + ${buckets.neutral} neutral); ${buckets.hidden} training-hidden and ${buckets.muted} unread from ${buckets.mutedFeeds} muted sites excluded.`;
   menu=libraryOptions(rawFolders,feeds);
   const currentOption=picker.selectedOptions[0];
@@ -2106,25 +2113,81 @@ picker.onchange=()=>{
   render();sync({opening:true});
 };
 bindNativePickerHold(picker);
-let addingFeed=false;
+const feedDraftKey='fieldnotes.add-feed-draft';
+function updateAddFeed(){
+  const connected=auth.hasSession()&&!demo;
+  $('addFeedSection').hidden=!connected&&!feedLinkOpen;
+  $('addFeedSubmit').disabled=!connected||addingFeed;
+  $('addFeedFolder').disabled=!connected||addingFeed;
+}
+function updateAddFeedFolders(){
+  const select=$('addFeedFolder'),previous=select.value,folders=demo?[]:folderChoices();
+  if(select.length===folders.length+1&&folders.every((folder,index)=>{
+    const option=select.options[index+1];
+    return 'folder:'+option.value===folder.value&&option.textContent===folderIndent(folder.depth)+folder.title;
+  }))return;
+  fillFolderPicker(select,'Top Level',folders);
+  select.value=previous;
+  if(select.selectedIndex<0)select.selectedIndex=0;
+}
+$('addFeedSection').addEventListener('toggle',()=>{
+  if($('addFeedSection').open&&!addingFeed)updateAddFeedFolders();
+});
+bindNativePickerHold($('addFeedFolder'));
+function rememberFeedDraft(url){
+  try{
+    if(url)updateStorage.setItem(feedDraftKey,url);
+    else updateStorage.removeItem(feedDraftKey);
+  }catch{/* Keep the URL in the open form when session storage is unavailable. */}
+}
+$('addFeedUrl').oninput=()=>{
+  if(feedLinkOpen)rememberFeedDraft(feedAddress($('addFeedUrl').value));
+};
+function openFeedFromLink(){
+  const page=new URL(location.href),fragment=new URLSearchParams(page.hash.slice(1));
+  const incoming=page.searchParams.get('url')??fragment.get('url');
+  let draft='';
+  if(incoming!==null){
+    page.searchParams.delete('url');
+    if(fragment.has('url')){
+      fragment.delete('url');page.hash=fragment.size?fragment.toString():'';
+    }
+    try{window.history?.replaceState(window.history.state,'',page.href);}catch{/* An embedded browser may restrict history. */}
+    draft=feedAddress(incoming);
+    rememberFeedDraft(draft);
+  }else{
+    try{draft=feedAddress(updateStorage.getItem(feedDraftKey));}catch{/* Session storage is optional. */}
+    if(!draft)return;
+  }
+  feedLinkOpen=true;
+  $('addFeedUrl').value=draft;
+  const connected=auth.hasSession()&&!demo;
+  $('addFeedStatus').textContent=!draft?'Enter a website or RSS feed address.':connected?'':'Connect NewsBlur here, or copy the URL into Add Feed in the Home Screen app.';
+  $('addFeedSection').open=true;
+  if(connected)updateAddFeedFolders();
+  updateAddFeed();
+  if(!$('settings').open)$('settingsButton').onclick();
+  $('addFeedSection').scrollIntoView?.({block:'nearest'});
+}
 $('addFeedForm').onsubmit=async event=>{
   event.preventDefault();
   if(addingFeed||appUpdating||demo||!auth.hasSession())return;
-  const field=$('addFeedUrl'),button=$('addFeedSubmit'),message=$('addFeedStatus');
-  addingFeed=true;button.disabled=true;field.readOnly=true;$('account').disabled=true;
+  const field=$('addFeedUrl'),message=$('addFeedStatus');
+  addingFeed=true;field.readOnly=true;$('account').disabled=true;updateAddFeed();
   message.textContent='Adding feed…';
   try{
     if(!navigator.onLine)throw new Error('Reconnect to add a feed.');
-    const result=await api('add-feed',{url:field.value});
+    const folder=JSON.parse($('addFeedFolder').value);
+    const result=await api('add-feed',{url:field.value,folder});
     if(result.code!==1)throw new Error('NewsBlur could not confirm the subscription.');
-    field.value='';
+    field.value='';$('addFeedFolder').value='[]';feedLinkOpen=false;rememberFeedDraft('');
     const name=result.feed?.feed_title||result.feed?.title;
     message.textContent=name?'Added '+name+'.':'Feed added.';
     if(!$('settings').open)readerStatus(message.textContent,true);
     sync();
   }catch(error){message.textContent=error.message||'Could not add the feed. Please retry.';}
   finally{
-    addingFeed=false;button.disabled=false;field.readOnly=false;$('account').disabled=busy;
+    addingFeed=false;field.readOnly=false;$('account').disabled=busy;updateAddFeed();updateAddFeedFolders();
     window.dispatchEvent(new Event('fieldnotes:idle'));
   }
 };
@@ -2134,18 +2197,18 @@ $('account').onclick=async()=>{
   if(auth.hasSession()){
     stopOfflineScan();clearReadingPosition(deviceStorage);liveReadingPosition=null;resume=null;version++;let message='Disconnected. Local NewsBlur access was cleared.';
     try{await auth.disconnect();}catch(error){message=error.message;}
-    startDemo();readerStatus(message);
+    rememberFeedDraft('');feedLinkOpen=false;startDemo();readerStatus(message);
   }else{$('settings').close();$('clientId').value=auth.getClientId();$('loginError').textContent='';$('login').showModal();}
 };
 $('closeLogin').onclick=()=>$('login').close();
 $('loginForm').onsubmit=async event=>{event.preventDefault();const button=event.currentTarget.querySelector('button');button.disabled=true;try{auth.setClientId($('clientId').value);location.assign(await auth.begin());}catch(error){$('loginError').textContent=error.message;button.disabled=false;}};
 $('returnForm').onsubmit=async event=>{
   event.preventDefault();const button=event.currentTarget.querySelector('button');button.disabled=true;const value=$('pastedCode').value;$('pastedCode').value='';
-  try{await auth.finish(value);demo=false;scopeChecked=false;issue='';version++;consumed.clear();deferred.clear();stories=[];selected='all';render();await sync();$('login').close();}catch(error){$('loginError').textContent=error.message;}finally{button.disabled=false;}
+  try{await auth.finish(value);demo=false;scopeChecked=false;issue='';version++;consumed.clear();deferred.clear();stories=[];selected='all';render();await sync();$('login').close();openFeedFromLink();}catch(error){$('loginError').textContent=error.message;}finally{button.disabled=false;}
 };
 function startDemo(){
   training.close();closeMoveFeed();
-  $('addFeedSection').open=false;$('addFeedUrl').value='';$('addFeedStatus').textContent='';
+  $('addFeedSection').open=false;$('addFeedUrl').value='';$('addFeedFolder').value='[]';$('addFeedStatus').textContent='';
   trainingKeepHash=null;
   allScopeStart=[];recentScopeStarts.clear();
   clearScopeDial();
@@ -2207,6 +2270,10 @@ if(auth.hasSession()){
   }
   resume=null;
 }
+openFeedFromLink();
+window.addEventListener('hashchange',()=>{
+  if(!addingFeed&&new URLSearchParams(new URL(location.href).hash.slice(1)).has('url'))openFeedFromLink();
+});
 // iOS suspends PWAs. Refresh when active again; no promise of OS background jobs.
 let returnTurn=0;
 returnTidy=bindReturnTidy({page:window,document,

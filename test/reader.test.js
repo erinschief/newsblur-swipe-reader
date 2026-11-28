@@ -75,6 +75,10 @@ test('new subscriptions send a cleaned website or RSS URL directly to NewsBlur',
   assert.equal(request.options.method,'POST');
   assert.equal(request.options.credentials,'omit');
   assert.equal(request.options.body.get('url'),'https://example.com/rss');
+  assert.equal(request.options.body.has('folder_path'),false);
+  const nested=requestFor('add-feed',{url:'example.com',folder:['Work','News']});
+  assert.equal(nested.options.body.get('folder_path'),'["Work","News"]');
+  assert.throws(()=>requestFor('add-feed',{url:'example.com',folder:['Work',42]}),/folder/);
   for(const url of ['javascript:alert(1)','ftp://example.com/rss','https://name:secret@example.com/rss','/rss',''])assert.throws(()=>requestFor('add-feed',{url}),/address/);
 });
 
