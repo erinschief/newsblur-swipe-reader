@@ -370,6 +370,25 @@ test('missing full text retries in place without a button and replaces the excer
   assert.equal(r.run('textRetryTimer'),null);
 });
 
+test('a long excerpt with Continue reading opens immediately and replaces its body after extraction',async()=>{
+  const r=await reader();
+  const paragraphs='<p>'+('Original excerpt. '.repeat(55))+'</p>';
+  const teaser=paragraphs+'<p><a href="https://example.test/article"><span>Continue</span>&nbsp;reading</a></p>';
+  r.requests[0].resolve(metadata(1));await flush();
+  r.requests[1].resolve({stories:[{...story('A'),story_content:teaser,story_permalink:'https://example.test/article'}],has_more:false});await flush();
+  assert.equal(r.title(),'Story A','the article opens before the extraction responds');
+  assert.equal(r.requests[2].path,'text?hash=A');
+  r.requests[2].resolve({original_text:paragraphs+'<b>Continue reading</b>'});await flush();
+  assert.equal(r.run('stories[0].body'),teaser,'a rewrapped excerpt is not considered full text');
+  assert.equal(r.run('stories[0].textFailed'),true);
+  r.run('prepared.get("A").retryAt=Date.now()');r.timers[r.run('textRetryTimer')-1]();await flush();
+  assert.equal(r.requests[3].path,'text?hash=A&force=true');
+  const full=paragraphs+'<p>Further details published in the original.</p>';
+  r.requests[3].resolve({original_text:full});await flush();
+  assert.equal(r.run('stories[0].body'),full);
+  assert.equal(r.run('stories[0].textFailed'),false);
+});
+
 test('automatic extraction stops after its retry budget if NewsBlur keeps returning a blank result',async()=>{
   const r=await reader();
   r.requests[0].resolve(metadata(2));await flush();

@@ -7,7 +7,17 @@ export function emptyFeedState({refreshing=false,checked=false,error='',unread=0
 }
 export function direction(dx,dy){if(Math.hypot(dx,dy)<9)return null;if(Math.abs(dx)>Math.abs(dy)*1.25)return 'horizontal';if(Math.abs(dy)>Math.abs(dx)*1.25||Math.hypot(dx,dy)>24)return 'vertical';return null;}
 export function releaseAction(dx,axis){return axis==='horizontal'&&Math.abs(dx)>=threshold?(dx<0?'share':'read'):null;}
-export function excerpt(story){const text=(story.story_content||'').replace(/<[^>]*>/g,' ').trim();return text.length<800||/read (more|the full)|continue reading|\[\.\.\.\]|…\s*$/i.test(text);}
+export function feedText(html=''){
+  return html.replace(/<[^>]*>/g,' ').replace(/&(?:nbsp|ensp|emsp|thinsp|#0*160|#x0*a0);/gi,' ')
+    .replace(/\s+/g,' ').trim();
+}
+export function closingReadingPrompt(text){
+  return /\b(?:continue reading|read (?:more|(?:the )?(?:full|entire) (?:article|story|post|review|piece|report|interview)))\b/i.test(text.slice(-360));
+}
+export function excerpt(story){
+  const text=feedText(story.story_content||'');
+  return text.length<800||closingReadingPrompt(text)||/\[\.\.\.\]|…\s*$/.test(text);
+}
 export function folderOptions(folders,prefix='') {return (folders||[]).flatMap(item=>{if(typeof item!=='object')return [];return Object.entries(item).flatMap(([name,children])=>{const collect=xs=>xs.flatMap(x=>typeof x==='object'?Object.values(x).flatMap(collect):[String(x)]);const label=prefix+name;return [{label,feeds:collect(children)},...folderOptions(children,label+' / ')];});});}
 export async function commitAction(action,{share,mark,advance,defer}){if(action==='defer'){await defer();return;}if(action==='share')await share();await mark();await advance();}
 

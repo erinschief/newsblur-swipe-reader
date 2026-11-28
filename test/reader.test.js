@@ -31,6 +31,15 @@ test('newsletter images can use inline raster data and real NewsBlur attachment 
   assert.equal(newsletterImageSource('/img/header.png',base),'https://www.newsblur.com/img/header.png');
 });
 test('folders include descendants and excerpt heuristic requests short text',()=>{assert.deepEqual(folderOptions([{Design:[1,{Cities:[2]}]}]),[{label:'Design',feeds:['1','2']},{label:'Design / Cities',feeds:['2']}]);assert.equal(excerpt({story_content:'<p>Short excerpt</p>'}),true);});
+test('closing reading cues identify long excerpts despite markup, spacing, and a short footer',()=>{
+  const paragraphs='<p>'+('A feed excerpt. '.repeat(60))+'</p>';
+  const story=story_content=>({story_content});
+  assert.equal(excerpt(story(paragraphs+'<p><strong>Continue</strong>&nbsp;<span>reading</span> →</p><p>Published by Example</p>')),true);
+  assert.equal(excerpt(story(paragraphs+'<a>Read the full report</a>')),true);
+  assert.equal(excerpt(story(paragraphs+'<a>Read full article</a>')),true);
+  assert.equal(excerpt(story('<p>Continue reading to learn more.</p>'+paragraphs)),false);
+});
+
 test('static server rejects all former authentication routes',async()=>{const server=createApp();await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;try{assert.equal((await fetch(base+'/api/feeds')).status,410);assert.equal((await fetch(base+'/.env')).status,404);assert.equal((await fetch(base+'/api/login',{method:'POST',headers:{Origin:'https://evil.example'},body:'{}'})).status,410);const home=await fetch(base);assert.equal(home.status,200);assert.equal((await fetch(base+'/index.html')).status,200);for(const name of ['library.js','image-viewer.js','training.js','training-rules.js'])assert.equal((await fetch(base+'/'+name)).status,200,name);assert.match(home.headers.get('content-security-policy'),/frame-ancestors 'none'/);assert.match(await home.text(),/On Deck/);}finally{await new Promise(r=>server.close(r));}});
 
 test('protected request routes exclude password login and never rely on cross-site cookies',()=>{

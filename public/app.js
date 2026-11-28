@@ -6,7 +6,7 @@ import {createAuth} from './auth.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
-import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isXkcdComicImage,isNewsletter,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
+import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isXkcdComicImage,isNewsletter,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
 import {appendUnread,libraryOptions,feedFolderPaths,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
@@ -1167,7 +1167,9 @@ function retryVisibleText(){
 function extractedText(data,feed){
   const html=data.original_text||data.story_content;
   if(data.failed||typeof html!=='string'||html.trim()===feed.trim())return '';
-  const text=html.replace(/<[^>]*>|&nbsp;|&#160;/gi,'').trim();
+  const text=feedText(html),excerptText=feedText(feed);
+  if(closingReadingPrompt(excerptText)&&
+     (text===excerptText||(closingReadingPrompt(text)&&text.length<=excerptText.length)))return '';
   return (text||/<img\b/i.test(html))?html:'';
 }
 function prepare(s){
@@ -1681,7 +1683,7 @@ async function sync({refill=false,continuation=null,opening=false}={}){
         resume=null;
       }
       updateCount();applyDeck();
-      if(!opening&&!card.dataset.storyHash&&stories.length)await prepare(stories[0]);
+      if(!opening&&!card.dataset.storyHash&&stories.length&&!closingReadingPrompt(feedText(stories[0].story_content||'')))await prepare(stories[0]);
       if(v!==version)return false;
       // Background refresh must never replace the article DOM or its scroll state.
       if((!card.dataset.storyHash||card.dataset.storyHash!==stories[0]?.story_hash||resumeScroll!==null)&&!busy&&!gestureActive){if(resumeScroll===null)scrollReaderTo(0);render();}
