@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl,feedHomepage,articleImageKey,isXkcdComicImage,newsletterImageSource} from '../public/logic.js';
+import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl,feedHomepage,articleImageKey,isXkcdComicImage,newsletterImageSource,shortPostKind,untitledPostHeading} from '../public/logic.js';
 import {api,requestFor} from '../public/newsblur.js';
 import {createApp} from '../server.js';
 test('direction lock protects native scrolling and threshold requires release distance',()=>{assert.equal(direction(4,2),null);assert.equal(direction(20,80),'vertical');assert.equal(direction(80,20),'horizontal');assert.equal(releaseAction(107,'horizontal'),null);assert.equal(releaseAction(-108,'horizontal'),'share');assert.equal(releaseAction(108,'horizontal'),'read');assert.equal(releaseAction(180,'vertical'),null);});
@@ -41,6 +41,23 @@ test('protected request routes exclude password login and never rely on cross-si
   assert.throws(()=>requestFor('login',{username:'test',password:'secret'}),/Unsupported/);
   assert.throws(()=>requestFor('logout',{}),/Unsupported/);
   assert.throws(()=>requestFor('https://evil.example/steal'),/Unsupported/);
+});
+
+test('short posts use verified feed and permalink formats',()=>{
+  const quick={story_permalink:'https://www.theverge.com/games/123/dispatch',id:'https://www.theverge.com/?post_type=vm_quickpost&p=123'};
+  assert.equal(shortPostKind(quick),'verge-quick');
+  assert.equal(shortPostKind({...quick,id:''},{feed_address:'https://www.theverge.com/rss/quickposts/'}),'verge-quick');
+  assert.equal(shortPostKind({...quick,id:''},{feed_address:'https://www.theverge.com/rss/index.xml'}),'');
+  assert.equal(shortPostKind({...quick,story_permalink:'https://theverge.com.example/news/123'}),'');
+  assert.equal(shortPostKind({story_permalink:'https://bsky.app/profile/did:plc:author/post/abc'}),'bluesky-post');
+  assert.equal(shortPostKind({story_permalink:'https://bsky.app/profile/publisher.example'}),'bluesky-profile');
+});
+
+test('untitled posts use a standalone opening line or the first sentence',()=>{
+  assert.equal(untitledPostHeading('First sentence. Still the heading.\n\nBody text.'),'First sentence. Still the heading.');
+  assert.equal(untitledPostHeading('First sentence. Second sentence.\nThird sentence.'),'First sentence.');
+  assert.equal(untitledPostHeading('First line\ncontinues here. Then a new sentence.'),'First line continues here.');
+  assert.equal(untitledPostHeading('  '),'');
 });
 
 test('feed moves use full folder paths, including an empty path for the root',()=>{

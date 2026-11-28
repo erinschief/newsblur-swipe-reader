@@ -74,6 +74,41 @@ export function newsletterImageSource(value,base,secureImages){
   return direct?.href||'';
 }
 
+export function blueskyDestination(url){
+  if(!url||url.username||url.password||!['https:','http:'].includes(url.protocol)||url.hostname!=='bsky.app')return '';
+  const path=url.pathname.match(/^\/profile\/([a-z0-9.:_-]+)(?:\/post\/([a-z0-9_-]+))?\/?$/i);
+  return path?(path[2]?'post':'profile'):'';
+}
+
+export function shortPostKind(story,feed={}){
+  try{
+    const url=new URL(story.story_permalink);
+    const bluesky=blueskyDestination(url);
+    if(bluesky)return 'bluesky-'+bluesky;
+    if(!['http:','https:'].includes(url.protocol)||url.username||url.password||
+       !['theverge.com','www.theverge.com'].includes(url.hostname))return '';
+    for(const value of [feed.feed_address,story.id]){
+      try{
+        const source=new URL(value);
+        if(['theverge.com','www.theverge.com'].includes(source.hostname)&&
+           (/^\/rss\/quickposts(?:\/index\.xml)?\/?$/i.test(source.pathname)||source.searchParams.get('post_type')==='vm_quickpost'))return 'verge-quick';
+      }catch{}
+    }
+  }catch{}
+  return '';
+}
+
+export function untitledPostHeading(text){
+  const [first,following]=text.trim().split(/\r?\n[ \t]*\r?\n/,2);
+  if(!first)return '';
+  if(following&&!first.includes('\n'))return first.trim();
+  const line=first.replace(/\s+/g,' ').trim();
+  if(typeof Intl.Segmenter==='function'){
+    return [...new Intl.Segmenter(undefined,{granularity:'sentence'}).segment(line)][0]?.segment.trim()||line;
+  }
+  return line.split(/(?<=[.!?])\s+/,1)[0];
+}
+
 export function isXkcdComicImage(value,base){
   try{
     const url=new URL(value,base);

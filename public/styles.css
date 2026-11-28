@@ -601,3 +601,20 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 }
 #moveFeedStatus { margin:10px 0 0; color:var(--muted); }
 #moveFeedStatus:empty { display:none; }
+
+.body .post-video-link {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  min-height:48px;
+  margin-block:8px 12px;
+  padding:10px 12px;
+  border-radius:10px;
+  background:var(--paper);
+  color:var(--ink);
+  font:14px/1.35 Arial,sans-serif;
+  text-decoration:none;
+}
+.post-video-link svg { flex:none; width:20px; height:20px; color:var(--muted); }
+.post-video-title { display:block; overflow-wrap:anywhere; }
+.post-video-channel { display:block; margin-block-start:3px; color:var(--muted); font-size:12px; }

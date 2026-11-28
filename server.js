@@ -8,7 +8,7 @@ export function createApp(){return http.createServer(async(req,res)=>{
   // Remove the obsolete app cookie from the previous server-session version.
   res.setHeader('Set-Cookie','reader=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
   res.setHeader('Referrer-Policy','no-referrer');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; connect-src 'self' https://www.newsblur.com; worker-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action https://www.newsblur.com");
+  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; connect-src 'self' https://www.newsblur.com https://noembed.com; worker-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action https://www.newsblur.com");
   if(url.pathname==='/sw.js')res.setHeader('Content-Security-Policy',"default-src 'self'; connect-src 'self' https:; script-src 'self'");
   const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));};
   try {

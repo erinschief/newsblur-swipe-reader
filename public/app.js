@@ -6,7 +6,7 @@ import {createAuth} from './auth.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
-import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isXkcdComicImage,isNewsletter,newsletterImageSource} from './logic.js';
+import {threshold,excerpt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isXkcdComicImage,isNewsletter,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
 import {appendUnread,libraryOptions,feedFolderPaths,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
@@ -107,12 +107,13 @@ async function syncOfflineImages(){
   let index=0;await Promise.all([0,1].map(async()=>{while(index<pending.length&&plan===imagePlan&&!appUpdating&&navigator.onLine){const url=pending[index++];warmedImages.add(url);await new Promise(resolve=>{const image=new Image(),timer=setTimeout(()=>{warmedImages.delete(url);resolve();},10000);image.onload=()=>{clearTimeout(timer);resolve();};image.onerror=()=>{warmedImages.delete(url);clearTimeout(timer);resolve();};image.referrerPolicy='no-referrer';image.src=url;});}}));
 }
 function offlineImageUrls(s){
-  const post=linkPost(s),email=newsletterBody(s),urls=post||email?[]:[...(s.image_urls||[])];
-  const bodies=post?[[s.story_content,post.sourceUrl],[linkedText(s),post.targetUrl]]:[[newsletterBody(s)??(s.body||s.story_content),s.story_permalink]];
+  const post=linkPost(s),email=newsletterBody(s),kind=shortPostKind(s,feeds[s.story_feed_id]),urls=post||email||kind?[]:[...(s.image_urls||[])];
+  const bodies=post?[[s.story_content,post.sourceUrl],[linkedText(s),post.targetUrl]]:[[email??(kind?s.story_content||s.body:s.body||s.story_content),s.story_permalink]];
   for(const [html,base] of bodies){
     if(!html)continue;
     const doc=new DOMParser().parseFromString(html,'text/html');
     if(post&&base===post.targetUrl)normalizeLinkedMedia(doc,base);
+    if(kind||/bsky\.app/i.test(html))normalizePostMedia(doc,base,kind);
     cleanArticleControls(doc,base,email);
     if(email)normalizeNewsletterImages(doc,base,s.secure_image_urls);
     for(const image of doc.querySelectorAll?.('img[src]')||[]){const url=webUrl(image.getAttribute('src'),base);if(url)urls.push(url.href);}
@@ -299,7 +300,7 @@ function updateConnection(){settings.connection({connected:auth.hasSession(),iss
 function noteIssue(error){issue=error.message||'NewsBlur is unavailable. Please retry.';updateConnection();}
 const sample=[['The quiet pleasure of taking the long way home','Maya Chen','The Everyday','Life'],['What a city can learn from its trees','Oliver Reed','Common Ground','Design'],['A small observatory, a very big sky','Nora Ellis','The Everyday','Life']].map(([title,author,publisher,folder],i)=>({story_hash:'sample:'+i,story_feed_id:String(i%2+1),story_title:title,story_authors:author,publisher,folder,story_date:'2026-11-20T09:00:00Z',story_permalink:'https://example.com/?story='+i,story_content:`<p>There is a different kind of attention that comes with slowing down. On an ordinary morning, the familiar can become something worth looking at again.</p><h2>Room to notice</h2>${Array.from({length:7},(_,j)=>`<p>${['A walk without a destination makes space for small discoveries: light moving across a wall, the rhythm of a neighborhood, a garden just beyond the pavement.','The best ideas often begin with a simple question. What would change if we made a little more room for curiosity in the everyday?','These quiet observations add up. Over time, they become a way of understanding the places we share and the people who make them feel like home.'][j%3]}</p>`).join('')}`}));
 // Rebuild remote HTML using a small allowlist; never attach remote nodes or attributes.
-const footnotes=new WeakMap();
+const footnotes=new WeakMap(),sourceVideoLinks=new WeakMap(),postVideoLinks=new WeakMap();
 const articleTags=new Set(['P','BR','H2','H3','H4','BLOCKQUOTE','UL','OL','LI','STRONG','B','EM','I','SUP','A','IMG','FIGURE','FIGCAPTION','PRE','CODE','HR']);
 const droppedTags=new Set(['SCRIPT','STYLE','IFRAME','OBJECT','FORM','SVG','MATH']);
 
@@ -382,6 +383,7 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter){
   if(!source&&node.tagName==='A'&&(node.getAttribute('role')==='doc-backlink'||
     /^#(?:fnref|footnote-ref|cite_ref)/i.test(node.getAttribute('href')||'')))return;
   let el=parent;
+  const video=sourceVideoLinks.get(node);
   if(source&&newsletter!=='html'&&isImageCaption(node)){
     el=document.createElement('span');el.className='article-caption';parent.append(el);
   }else if(articleTags.has(node.tagName)||newsletter==='html'&&newsletterLayoutTags.has(node.tagName)||newsletter&&node.tagName==='DIV'){
@@ -430,8 +432,10 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter){
         }
       }catch{/* Leave malformed URLs inactive. */}
     }
+    if(video)formatVideoLink(el,video);
     parent.append(el);
   }
+  if(video)return;
   for(const child of node.childNodes)copyArticleNode(child,el,base,source,descriptions,newsletter);
 }
 function removeTumblrImageLabels(source,base){
@@ -447,9 +451,10 @@ function removeTumblrImageLabels(source,base){
   for(const label of labels)if(label.textContent.trim()==='ALT')label.remove();
   return labels.size>0;
 }
-function clean(html,base=stories[0]?.story_permalink||location.href,descriptions,edit,newsletter,secureImages){
+function clean(html,base=stories[0]?.story_permalink||location.href,descriptions,edit,newsletter,secureImages,kind){
   const source=new DOMParser().parseFromString(html||'','text/html');
   edit?.(source);
+  if(kind||/bsky\.app/i.test(html||''))normalizePostMedia(source,base,kind);
   removeTumblrImageLabels(source,base);
   cleanArticleControls(source,base,newsletter);
   if(newsletter){normalizeNewsletterImages(source,base,secureImages);labelNewsletterImageLinks(source,base);}
@@ -511,7 +516,7 @@ function linkPost(story){
   if(cached?.homepage===homepage)return cached.post;
   let post=null;
   const html=story.story_content||'',target=webUrl(story.story_permalink),home=webUrl(homepage);
-  if(target&&!isNewsletter(story,feed)&&/<blockquote\b/i.test(html)&&(!home||publisherHost(home)!==publisherHost(target))){
+  if(target&&!shortPostKind(story,feed)&&!isNewsletter(story,feed)&&/<blockquote\b/i.test(html)&&(!home||publisherHost(home)!==publisherHost(target))){
     const doc=new DOMParser().parseFromString(html,'text/html');
     const links=Array.from(doc.body.querySelectorAll?.('a[href]')||[],link=>({
       url:webUrl(link.getAttribute('href'),homepage||target.href),
@@ -545,6 +550,137 @@ function removeLinkPostNavigation(doc,post){
   }
 }
 function linkedText(story){return story.body&&story.body!==story.story_content?story.body:'';}
+function mediaDestination(value,base){
+  const url=webUrl(value,base);
+  if(!url)return null;
+  const host=publisherHost(url);
+  const youtube=['youtube.com','youtube-nocookie.com','m.youtube.com'].includes(host);
+  const videoId=youtube?(url.pathname.match(/^\/embed\/([\w-]{11})\/?$/)?.[1]||url.searchParams.get('v')):
+    host==='youtu.be'?url.pathname.slice(1):null;
+  if(/^[\w-]{11}$/.test(videoId||''))return {url:'https://www.youtube.com/watch?v='+videoId,label:'Watch on YouTube',youtube:true};
+  const bluesky=blueskyDestination(url);
+  if(bluesky)return {url:url.href,label:bluesky==='post'?'View post on Bluesky':'View profile on Bluesky'};
+  if(host==='embed.bsky.app'){
+    const post=url.pathname.match(/^\/embed\/(?:at:\/\/)?(did:[\w:.-]+)\/app\.bsky\.feed\.post\/([\w-]+)\/?$/);
+    if(post)return {url:'https://bsky.app/profile/'+post[1]+'/post/'+post[2],label:'View post on Bluesky'};
+  }
+  if(host==='instagram.com'&&/^\/(?:p|reel)\/[\w-]+\/?$/.test(url.pathname)){
+    url.search='';return {url:url.href,label:'View post on Instagram'};
+  }
+  return null;
+}
+function normalizePostMedia(doc,base,kind){
+  const makeLink=({url,label,youtube,title,channel})=>{
+    const link=doc.createElement('a');link.href=url;link.textContent=label;
+    if(youtube)sourceVideoLinks.set(link,{title:title||label,channel});
+    return link;
+  };
+  const replaceEmbed=(node,destination)=>{
+    const paragraph=doc.createElement('p');paragraph.append(makeLink(destination));node.replaceWith(paragraph);
+  };
+  for(const frame of doc.body.querySelectorAll?.('iframe[src]')||[]){
+    const destination=mediaDestination(frame.getAttribute('src'),base);
+    if(!destination||(!kind&&!blueskyDestination(webUrl(destination.url))))continue;
+    if(destination.youtube){
+      destination.title=frame.getAttribute('title')?.trim();
+      destination.channel=frame.getAttribute('data-channel')?.trim();
+    }
+    replaceEmbed(frame,destination);
+  }
+  for(const quote of doc.body.querySelectorAll?.('blockquote.bluesky-embed,blockquote.instagram-media')||[]){
+    const value=quote.getAttribute('data-instgrm-permalink')||quote.getAttribute('data-bluesky-uri')||quote.querySelector('a[href*="bsky.app/profile/"]')?.getAttribute('href');
+    const at=value?.match(/^at:\/\/(did:[\w:.-]+)\/app\.bsky\.feed\.post\/([\w-]+)$/);
+    const destination=mediaDestination(at?'https://bsky.app/profile/'+at[1]+'/post/'+at[2]:value,base);
+    if(destination&&(kind||blueskyDestination(webUrl(destination.url))))replaceEmbed(quote,destination);
+  }
+  for(const link of doc.body.querySelectorAll?.('a[href]')||[]){
+    const url=webUrl(link.getAttribute('href'),base);
+    const type=blueskyDestination(url);
+    if(type&&!link.querySelector('img')&&(!link.textContent.trim()||/^(?:https?:\/\/)?bsky\.app\//i.test(link.textContent.trim()))){
+      link.textContent=type==='post'?'View post on Bluesky':'View @'+url.pathname.split('/')[2]+' on Bluesky';
+    }
+  }
+  if(!kind)return;
+  const bluesky=kind==='bluesky-post',original=webUrl(base);
+  const tokens=bluesky
+    ?/\[contains quote post or other embedded content\]|(?:https?:\/\/|(?:bsky\.app|buff\.ly|bit\.ly|t\.co)\/)[^\s<>]+|\r?\n/gi
+    :/\[Media:\s*(https?:\/\/[^\s\]]+)\]/gi;
+  const walker=doc.createTreeWalker(doc.body,4);
+  const textNodes=[];
+  while(walker.nextNode())if(walker.currentNode.textContent.trim()&&!walker.currentNode.parentElement?.closest('a,script,style,iframe,code,pre'))textNodes.push(walker.currentNode);
+  for(const node of textNodes){
+    const text=node.textContent;
+    const matches=[...text.matchAll(tokens)];
+    if(!matches.length)continue;
+    const fragment=doc.createDocumentFragment();let end=0;
+    for(const match of matches){
+      fragment.append(text.slice(end,match.index));
+      const value=match[0];
+      if(value.includes('\n'))fragment.append(doc.createElement('br'));
+      else if(/^\[contains/i.test(value)&&original)fragment.append(makeLink({url:original.href,label:'View embedded content on Bluesky'}));
+      else{
+        const address=(match[1]||value).replace(/[),.!?;:]+$/,'');
+        const url=webUrl(/^https?:/i.test(address)?address:'https://'+address);
+        if(url){
+          const destination=mediaDestination(url.href)||{url:url.href,label:match[1]?'Open embedded media':address};
+          fragment.append(makeLink(match[1]?destination:{...destination,youtube:false}));
+          if(!match[1])fragment.append(value.slice(address.length));
+        }else fragment.append(value);
+      }
+      end=match.index+value.length;
+    }
+    fragment.append(text.slice(end));node.replaceWith(fragment);
+  }
+}
+function formatVideoLink(link,{title,channel}){
+  link.className='post-video-link';
+  link.innerHTML='<svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><path d="M6 3v14l11-7z"/></svg>';
+  const details=document.createElement('span');
+  const titleLine=document.createElement('span'),channelLine=document.createElement('span');
+  titleLine.className='post-video-title';titleLine.textContent=title;
+  channelLine.className='post-video-channel';channelLine.textContent=channel||'YouTube';
+  details.append(titleLine,channelLine);link.append(details);
+  postVideoLinks.set(link,{titleLine,channelLine});
+}
+const videoMetadata=new Map(),requestedVideoLinks=new WeakSet();
+function hydrateVideoLinks(body){
+  if(appUpdating||!navigator.onLine||document.visibilityState==='hidden')return;
+  for(const link of body.querySelectorAll?.('.post-video-link')||[]){
+    const parts=postVideoLinks.get(link);
+    if(!parts||requestedVideoLinks.has(link))continue;
+    requestedVideoLinks.add(link);
+    const href=link.href;
+    if(!videoMetadata.has(href)){
+      // Public lookup sends only the canonical video URL. Use the feed title
+      // as the immediate label and keep the link usable when metadata is unavailable.
+      const endpoint='https://noembed.com/embed?'+new URLSearchParams({url:href});
+      videoMetadata.set(href,fetch(endpoint,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8000)}).then(async response=>{
+        if(!response.ok)throw new Error('Video metadata unavailable.');
+        const data=await response.json();
+        if(data.provider_name!=='YouTube')throw new Error('Unexpected video provider.');
+        return data;
+      }).catch(()=>{videoMetadata.delete(href);return null;}));
+    }
+    videoMetadata.get(href).then(data=>{
+      if(typeof data?.title==='string'&&data.title.trim())parts.titleLine.textContent=data.title;
+      if(typeof data?.author_name==='string'&&data.author_name.trim())parts.channelLine.textContent=data.author_name;
+    });
+  }
+}
+const shortPostTitles=new WeakMap();
+function shortPostTitle(story){
+  if(shortPostTitles.has(story))return shortPostTitles.get(story);
+  const doc=new DOMParser().parseFromString(story.story_content||'','text/html');
+  for(const node of doc.body.querySelectorAll?.('script,style,iframe,blockquote.bluesky-embed')||[])node.remove();
+  for(const node of doc.body.querySelectorAll?.('br,p')||[]){
+    const line=doc.createTextNode(node.tagName==='BR'?'\n':'\n\n');
+    if(node.tagName==='BR')node.replaceWith(line);else node.after(line);
+  }
+  const text=(doc.body.textContent||'').replace(/\[contains quote post or other embedded content\]/gi,'');
+  const title=untitledPostHeading(text)||decodeStoryTitle(story.story_title||'',document)||'Bluesky post';
+  shortPostTitles.set(story,title);
+  return title;
+}
 function normalizeLinkedMedia(doc,base){
   // Unsung declares <base href="/">, which NewsBlur's extracted HTML omits.
   const target=webUrl(base);
@@ -598,7 +734,10 @@ function newsletterBody(story){
   // A short email can be complete. Extraction from the web view can lose its text.
   if(isNewsletter(story,feeds[story.story_feed_id])&&story.story_content?.trim())return story.story_content;
 }
-function storyBodyHtml(story){return newsletterBody(story)??imageFeedInfo(story).preferred??story.body??story.story_content??'';}
+function storyBodyHtml(story,kind){
+  return newsletterBody(story)??(kind&&story.story_content?.trim()?story.story_content:undefined)??
+    imageFeedInfo(story).preferred??story.body??story.story_content??'';
+}
 const newsletterSenderKey='fieldnotes.newsletterViews';
 let senderViews;
 function newsletterView(story){
@@ -646,7 +785,7 @@ function cleanArticleControls(doc,base,newsletter){
       const table=link.closest('table');
       if(table&&table.textContent.trim().length<400&&/your referral link/i.test(table.textContent))table.remove();
       else link.remove();
-    }else if(sharing||social.test(text)||social.test(label)||/^share this (?:article|post|newsletter)$/i.test(text))link.remove();
+    }else if(sharing||(social.test(text)&&!(text.toLowerCase()==='bluesky'&&blueskyDestination(url)))||social.test(label)||/^share this (?:article|post|newsletter)$/i.test(text))link.remove();
     else if(newsletter&&headerNav.test(text)){
       const table=link.closest('table');
       const links=Array.from(table?.querySelectorAll('a[href]')||[]);
@@ -997,7 +1136,8 @@ function extractedText(data,feed){
 function prepare(s){
   if(!s||appUpdating||!navigator.onLine)return Promise.resolve(s);
   const post=linkPost(s),cachedLinkedText=post&&linkedText(s),email=newsletterBody(s);
-  const feed=s.story_content??'',feedBody=email??(post?null:imageFeedInfo(s).preferred);
+  const kind=shortPostKind(s,feeds[s.story_feed_id]);
+  const feed=s.story_content??'',feedBody=email??(kind&&feed.trim()?feed:undefined)??(post?null:imageFeedInfo(s).preferred);
   const needsText=!demo&&(post?!cachedLinkedText:!feedBody&&excerpt(s));
   if(s.offlineReady&&s.body!==undefined&&(!post||s.linkedTextChecked)&&(!email||s.body===email)&&
      (!needsText||!s.textFailed&&s.body.trim()!==feed.trim()))return Promise.resolve(s);
@@ -1036,7 +1176,7 @@ function prepare(s){
           }
         }
         s.body=body;s.offlineReady=!s.textFailed;s.offlineImages=offlineImageUrls(s);offline.updateStory(s);
-        const image=post||email?null:s.image_urls?.[0];if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
+        const image=post||email||kind?null:s.image_urls?.[0];if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
         return s;
       }finally{preparing--;if(!preparing)window.dispatchEvent(new Event('fieldnotes:idle'));}
     })();
@@ -1062,11 +1202,12 @@ function removeDuplicateComicCaption(fragment,text){
 }
 function storyBodyState(story){
   const post=linkPost(story);
-  return {post,html:post?linkedText(story):storyBodyHtml(story),checked:post&&Boolean(story.linkedTextChecked||story.textFailed),view:newsletterView(story)};
+  const kind=shortPostKind(story,feeds[story.story_feed_id]);
+  return {post,kind,html:post?linkedText(story):storyBodyHtml(story,kind),checked:post&&Boolean(story.linkedTextChecked||story.textFailed),view:newsletterView(story)};
 }
 function bodyChanged(body,story){
   const before=renderedBodies.get(body),after=storyBodyState(story);
-  return !before||before.post!==after.post||before.html!==after.html||before.checked!==after.checked||before.view!==after.view;
+  return !before||before.post!==after.post||before.html!==after.html||before.checked!==after.checked||before.view!==after.view||before.kind!==after.kind;
 }
 function storyTitleLink(title,url){
   if(!url)return document.createTextNode(title);
@@ -1129,7 +1270,7 @@ function renderStoryBody(body,story){
   const state=storyBodyState(story);
   if(state.post){renderLinkedStory(body,story,state);updateReadingTime(body);return;}
   const base=story.story_permalink||location.href;
-  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,undefined,state.view,story.secure_image_urls);
+  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,undefined,state.view,story.secure_image_urls,state.kind);
   const viewButton=newsletterButtons.get(body);
   if(viewButton){
     const label=state.view==='html'?'Switch sender to plain text':'Switch sender to HTML';
@@ -1152,10 +1293,12 @@ function renderStoryBody(body,story){
     (image.closest('a')||image).after(caption);
   }
   body.replaceChildren(fragment);renderedBodies.set(body,state);updateReadingTime(body);
+  if(content.contains(body))hydrateVideoLinks(body);
 }
 function fillStory(target,s){
   const feed=feeds[s.story_feed_id]||{},post=linkPost(s),linkUrl=post?.sourceUrl||articleUrl(s,feed);
-  const storyTitle=decodeStoryTitle(s.story_title||'',document);
+  const kind=shortPostKind(s,feed);
+  const storyTitle=kind==='bluesky-post'||(kind&&!s.story_title)?shortPostTitle(s):decodeStoryTitle(s.story_title||'',document);
   const h=document.createElement('h1');h.className='article-title';
   const body=document.createElement('div');body.className='body';
   h.append(storyTitleLink(storyTitle,linkUrl));
@@ -1205,7 +1348,7 @@ function fillStory(target,s){
   m.append(details);
   target.append(m);
   const url=s.image_urls?.[0],key=articleImageKey(url);
-  if(key&&!post&&!newsletterView(s)){
+  if(key&&!post&&!kind&&!newsletterView(s)){
     const image=document.createElement('img');image.className='thumbnail';
     image.alt=imageFeedInfo(s).descriptions?.get(key)||'';
     if(image.alt)image.title=image.alt;
@@ -1247,6 +1390,7 @@ function flushPreparedBody(){
 }
 function watchPreparedBody(s){
   const node=Array.from(content.children).find(child=>child.className==='body');
+  if(node)hydrateVideoLinks(node);
   prepare(s).then(()=>{
     if(stories[0]===s&&node&&bodyChanged(node,s)){pendingBody={story:s,node};flushPreparedBody();}
     scheduleTextRetry();
