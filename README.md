@@ -442,7 +442,7 @@ The toolbar shows the selected folder/feed's unread total at the same size as it
 
 The list title and unread total use larger matching type (28px on phones). The chevron sits beside the title, the count moves slightly inward, and the daily ritual eyebrow is removed. Long list names still truncate to preserve room for the unread count; the menu stays native.
 
-## Raindrop collection sync (v127)
+## Raindrop collection sync (v128)
 
 In **Settings → Connected Apps → Raindrop.io**, open [Raindrop Integrations](https://app.raindrop.io/settings/integrations), create a personal application and copy its **Test token**. Enter only that token in On Deck, connect, choose a collection, optionally include subcollections, and choose **Sync collection**. The personal-token path needs no backend, client secret, callback URL, or native app. Raindrop's normal OAuth flow still requires a client secret and is not used here.
 
