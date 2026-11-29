@@ -87,6 +87,39 @@ test('article cleanup keeps styled photos without dimensions and removes explici
   assert.equal(removed,'2,3');
 });
 
+test('article cleanup removes flattened follow cards and standalone related lists without losing neighboring content',async()=>{
+  const r=await reader({demo:true});
+  const remaining=r.run(`(()=>{
+    const blocks=[
+      ['p','The end of the article.'],
+      ['h2','See More'],
+      ['a','An unrelated story'],
+      ['a','Another unrelated story'],
+      ['p','Follow topics and authors from this story to see more like this in your personalized homepage feed and to receive email updates.'],
+      ['p','Victoria Song'],['p','Senior Reviewer, Wearable Tech'],
+      ['p','Posts from this author will be added to your daily email digest and your homepage feed.'],
+      ['a','See All by Victoria Song'],
+      ['p','Posts from this topic will be added to your daily email digest and your homepage feed.'],
+      ['a','See All Science'],
+      ['a','Unsubscribe'],
+      ['h2','See More'],['p','A section of the story with its own prose.'],
+      ['a','See More']
+    ];
+    const nodes=[];
+    const body={contains:node=>nodes.includes(node),querySelectorAll:selector=>selector.startsWith('h1,')?nodes.filter(node=>node.tag!=='a'):[]};
+    for(const [tag,textContent] of blocks){
+      const node={tag,textContent,nodeType:1,parentElement:body,querySelector:()=>null,closest:()=>null,
+        matches:selector=>tag==='a'&&selector==='a[href]',
+        get nextSibling(){return nodes[nodes.indexOf(node)+1]||null;},
+        remove(){nodes.splice(nodes.indexOf(node),1);}};
+      nodes.push(node);
+    }
+    removeArticleRecommendations(body);
+    return nodes.map(node=>node.textContent).join('|');
+  })()`);
+  assert.equal(remaining,'The end of the article.|Unsubscribe|See More|A section of the story with its own prose.|See More');
+});
+
 test('adding a feed shows provider errors, prevents duplicate submits and refreshes subscriptions after success',async()=>{
   const r=await reader(),form=r.get('addFeedForm'),input=r.get('addFeedUrl'),status=r.get('addFeedStatus'),folder=r.get('addFeedFolder');
   r.get('addFeedSection').open=true;

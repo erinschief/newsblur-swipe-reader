@@ -967,9 +967,79 @@ function archivedArticleText(html,feed){
   }
   return '';
 }
+const followFooterIntro=/^follow topics and authors\s*from this story to see more like this in your personalized homepage feed and to receive email updates\b[.!]?/i;
+const followFooterDigest=/posts from this (?:author|topic) will be added to your daily email digest and your homepage feed\b[.!]?/i;
+const followFooterCard='[id^="follow-author-article_footer"],[id^="follow-category-article_footer"],[id^="follow-topic-article_footer"]';
+const relatedHeading=/^(?:see more(?: (?:articles|stories|posts))?(?: from [^.!?]{1,60})?|(?:related|recommended|more) (?:articles|stories|posts)|read next|up next|you might also like|recommended for you)[\s:.]*$/i;
+const relatedModules='.related-articles,.related-stories,.related-posts,.recommended-articles,.recommended-stories,.read-next,.more-stories,[aria-label="Related articles" i],[aria-label="Related stories" i],[aria-label="Related posts" i]';
+const navigationHeadings='h1,h2,h3,h4,h5,h6,[role="heading"]';
+const navigationText=node=>node.textContent.replace(/\s+/g,' ').trim();
+function navigationLabel(node,body){
+  const text=navigationText(node);
+  while(node.parentElement&&node.parentElement!==body&&navigationText(node.parentElement)===text&&
+    !node.parentElement.querySelector('img,hr,a[href]'))node=node.parentElement;
+  return node;
+}
+function removeNavigationRange(body,first,last){
+  let parent=first.parentElement;
+  const end=last.nextSibling;
+  for(let node=first;node!==end;){const next=node.nextSibling;node.remove();node=next;}
+  while(parent&&parent!==body&&!navigationText(parent)&&!parent.querySelector('img,a[href],hr')){
+    const next=parent.parentElement;parent.remove();parent=next;
+  }
+}
+function followFooterEntry(node,text){
+  if(node.nodeType===1&&(node.matches(followFooterCard)||
+    node.matches('li')&&Array.from(node.children).some(child=>child.matches(followFooterCard))))return true;
+  if(node.nodeType===1&&node.matches('ul,ol')&&node.children.length){
+    return Array.from(node.children).every(item=>followFooterEntry(item,navigationText(item)));
+  }
+  const seeAll=/^see all\b[^.!?]{0,85}$/i;
+  if(seeAll.test(text))return true;
+  const actions=/^(?:(?:un)?follow\s*|close\s*)*(?:see all\b[^.!?]{0,85})?$/i;
+  const parts=text.split(followFooterDigest);
+  return parts.length>1&&parts[0].length<=160&&parts.slice(1).every(part=>actions.test(part.trim()));
+}
+function linkedRecommendations(node){
+  if(node.nodeType!==1)return false;
+  const single=node.matches('a[href]');
+  const links=single?[node]:Array.from(node.querySelectorAll?.('a[href]')||[]);
+  const utility=/^(?:unsubscribe\b|manage (?:your )?(?:email|newsletter|subscription|preferences)\b|privacy(?: policy)?$|continue reading$|read (?:the )?full (?:article|story|post)$)/i;
+  if(!links.length||links.some(link=>utility.test(navigationText(link))))return false;
+  if(single)return true;
+  if(node.matches('ul,ol')&&Array.from(node.children).every(item=>item.querySelector('a[href]')&&navigationText(item).length<=350))return true;
+  const copy=node.cloneNode(true);
+  for(const link of copy.querySelectorAll('a[href]'))link.remove();
+  return !navigationText(copy);
+}
+function removeArticleRecommendations(body){
+  for(const node of body.querySelectorAll?.(relatedModules)||[]){
+    if(body.contains(node)&&node.matches('aside,div,footer,nav,ol,section,ul')&&node.querySelector('a[href]'))removeNavigationRange(body,node,node);
+  }
+  const labels=Array.from(body.querySelectorAll?.(navigationHeadings+',p,strong,span,div,td,pre')||[]).reverse();
+  for(const node of labels){
+    if(!body.contains(node))continue;
+    const text=navigationText(node),isFollow=followFooterIntro.test(text);
+    if(!isFollow&&(!relatedHeading.test(text)||node.closest('a[href]')||
+      (node.querySelector('a[href]')&&!node.matches(navigationHeadings))))continue;
+    const first=navigationLabel(node,body);
+    let last=first,labelsSinceEntry=0;
+    for(let next=first.nextSibling;next;next=next.nextSibling){
+      if(next.nodeType===8)continue;
+      const value=navigationText(next);
+      if(!value&&!next.querySelector?.('img,hr,a[href]')&&!next.matches?.('img,hr,a[href]'))continue;
+      if(isFollow?followFooterEntry(next,value):linkedRecommendations(next)){last=next;labelsSinceEntry=0;continue;}
+      // A flattened follow card can put the author's name and role before the digest copy.
+      if(isFollow&&value&&labelsSinceEntry<2&&value.length<=85&&!/[.!?]/.test(value)){labelsSinceEntry++;continue;}
+      break;
+    }
+    if(isFollow||last!==first)removeNavigationRange(body,first,last);
+  }
+}
 function cleanArticleControls(doc,base,newsletter){
   const body=doc.body;
   for(const node of body.querySelectorAll?.(cookieControls)||[])node.remove();
+  removeArticleRecommendations(body);
   if(newsletter==='plain')removeNewsletterSocialButtons(body,base);
   for(const node of body.querySelectorAll?.('[hidden],[style],img[width][height],.mcnFollowBlock,.mcnShareBlock,[class*="social-links"],[class*="social-icons"]')||[]){
     const style=node.getAttribute('style')||'';
