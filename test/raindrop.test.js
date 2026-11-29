@@ -110,8 +110,8 @@ function view(sync){
   const create=()=>({textContent:'',value:'',checked:false,hidden:false,disabled:false,children:[],handlers:{},replaceChildren(){this.children=[];},append(node){this.children.push(node);},addEventListener(name,fn){this.handlers[name]=fn;}});
   const get=id=>{if(!nodes.has(id))nodes.set(id,create());return nodes.get(id);};
   const document={getElementById:get,createElement:create,addEventListener(name,fn){this[name]=fn;}};
-  bindRaindrop({document,storage:savedStorage(),sync});
-  return {get,document};
+  const binding=bindRaindrop({document,storage:savedStorage(),sync});
+  return {get,document,binding};
 }
 
 test('settings connects, remembers the selected collection, renders safe content and disconnects',async()=>{
@@ -155,12 +155,34 @@ test('archive requires an explicit destination outside the reading tree and pres
   failure.status=0;const record=await f.sync.archive(1);await f.sync.select('13');await assert.rejects(f.sync.unarchive(record),/changed/);
 });
 
-test('imported article bodies persist locally and survive metadata-only refreshes without leaving the device',async()=>{
+const articleHTML='<html><head><title>Downloaded article</title></head><body><article>'+('<p>A full paragraph downloaded directly from the publisher. It contains enough readable content to extract with Mozilla Readability and retain offline.</p>'.repeat(8))+'</article></body></html>';
+const publisherResponse=()=>new Response(articleHTML,{headers:{'Content-Type':'text/html'}});
+function publishers(f,handler){const fetchImpl=async(url,options)=>new URL(url).hostname==='example.com'?handler(url,options):f.options.fetchImpl(url,options);return createRaindropSync({...f.options,fetchImpl});}
+
+test('background downloads save the entire collection, retain failures, and restore bodies offline',async()=>{
+  const f=fixture();await f.sync.connect('token');await f.sync.select('12');f.setRows([bookmark(1),bookmark(2),bookmark(3)]);await f.sync.sync();
+  const calls=[],sync=publishers(f,async(url,options)=>{calls.push({url,options});if(url.endsWith('/2'))throw Error('CORS');return publisherResponse();});await sync.restore();
+  const progress=[];await sync.downloadArticles((state,value)=>progress.push(value));
+  assert.equal(calls.length,3);assert.equal(f.saved.items.filter(row=>row.article).length,2);assert.equal(f.saved.items[1].articleFailed,true);
+  assert.equal(progress.at(-1).saved,2);assert.equal(progress.at(-1).failed,1);assert.equal(sync.state().downloading,false);
+  for(const {options} of calls){assert.equal(options.credentials,'omit');assert.equal(options.headers,undefined);}
+  const restored=createRaindropSync({...f.options,fetchImpl:()=>assert.fail('offline must not request')});await restored.restore();assert.match((await restored.article(1)).content,/full paragraph/);await assert.rejects(restored.article(2),/Could not be saved offline/);
+  await sync.sync();assert.match(f.saved.items[0].article.content,/full paragraph/);const before=calls.length;await sync.downloadArticles();assert.equal(calls.length,before+1);
+});
+
+test('background downloads use two workers and share requests with the visible reader',async()=>{
+  const f=fixture();await f.sync.connect('token');await f.sync.select('12');f.setRows([bookmark(1),bookmark(2),bookmark(3)]);await f.sync.sync();
+  const pending=[];let active=0,max=0,calls=0;
+  const sync=publishers(f,()=>new Promise(resolve=>{active++;calls++;max=Math.max(max,active);pending.push(()=>{active--;resolve(publisherResponse());});}));await sync.restore();
+  const download=sync.downloadArticles();await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,2);
+  const front=sync.article(1);assert.equal(calls,2);pending.shift()();await front;await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,3);
+  while(pending.length)pending.shift()();await download;assert.equal(max,2);assert.equal(f.saved.items.every(row=>row.article),true);
+});
+
+test('disconnect aborts publisher downloads and late responses cannot resurrect bookmarks',async()=>{
   const f=fixture();await f.sync.connect('token');await f.sync.select('12');f.setRows([bookmark(1)]);await f.sync.sync();
-  const before=f.calls.length,html='<html><head><title>Local title</title></head><body><article>'+('<p>A full paragraph imported from the user browser. It contains enough readable content to extract with Mozilla Readability and retain offline.</p>'.repeat(8))+'</article></body></html>';
-  const article=await f.sync.article(1,html);assert.match(article.content,/full paragraph/);assert.equal(article.source,'import');assert.equal(f.calls.length,before);
-  await f.sync.sync();assert.match(f.saved.items[0].article.content,/full paragraph/);
-  const restored=createRaindropSync({...f.options,fetchImpl:()=>assert.fail('must use cached article')});await restored.restore();assert.match((await restored.article(1)).content,/full paragraph/);
+  let finish,signal;const sync=publishers(f,(url,options)=>{signal=options.signal;return new Promise(resolve=>finish=resolve);});await sync.restore();
+  const task=sync.downloadArticles();const rejected=assert.rejects(task,/cancelled|stopped/);await new Promise(resolve=>setImmediate(resolve));await sync.disconnect();assert.equal(signal.aborted,true);finish(publisherResponse());await rejected;assert.equal(f.saved,null);assert.equal(sync.state().snapshot,null);
 });
 
  test('mark read defaults to Raindrop Trash and Undo restores the original nested folder',async()=>{
@@ -174,4 +196,11 @@ test('existing connections migrate to Trash without losing their selected collec
   const f=fixture();await f.sync.connect('token');await f.sync.select('12',true);f.setRows([bookmark(1,13)]);await f.sync.sync();
   const key='fieldnotes.raindrop.connection',saved=JSON.parse(f.storage.getItem(key));delete saved.archiveId;f.storage.setItem(key,JSON.stringify(saved));
   const upgraded=createRaindropSync(f.options);await upgraded.restore();assert.equal(upgraded.state().archiveId,'-99');assert.equal(upgraded.state().collectionId,'12');assert.equal(upgraded.state().snapshot.items.length,1);
+});
+
+test('Settings starts article downloads automatically after sync and reports the saved offline count',async()=>{
+  const f=fixture();await f.sync.connect('token');await f.sync.select('12');
+  const sync=publishers(f,async url=>{if(url.endsWith('/2'))throw Error('CORS');return publisherResponse();}),v=view(sync);
+  await new Promise(resolve=>setImmediate(resolve));f.setRows([bookmark(1),bookmark(2),bookmark(3)]);await v.get('raindropSync').handlers.click();await v.binding.download();
+  assert.match(v.get('raindropSaved').textContent,/3 bookmarks · 2 articles saved offline/);assert.equal(v.get('raindropStop').hidden,true);assert.equal(f.saved.items[1].articleFailed,true);
 });

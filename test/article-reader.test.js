@@ -12,8 +12,8 @@ test('direct article fetching never sends account tokens, cookies or referrers',
     return new Response(page,{headers:{'Content-Type':'text/html'}});
   }});assert.match(result.content,/actual article/);assert.equal(result.source,'publisher');
 });
-test('blocked browser access gives an honest import fallback, while unsafe and oversized sources are rejected',async()=>{
-  await assert.rejects(fetchArticle('https://publisher.example/article',{fetchImpl:async()=>{throw Error('CORS');}}),/import a saved HTML/);
+test('blocked browser access gives a browser fallback, while unsafe and oversized sources are rejected',async()=>{
+  await assert.rejects(fetchArticle('https://publisher.example/article',{fetchImpl:async()=>{throw Error('CORS');}}),/Open in browser/);
   for(const url of ['http://publisher.example','https://localhost/test','https://127.0.0.1/test','https://192.168.1.1/test','https://user:password@publisher.example/test'])assert.throws(()=>articleSource(url),/public HTTPS/);
   assert.throws(()=>extractArticle('x'.repeat(2*1024*1024+1),'https://publisher.example'),/2 MB/);
   await assert.rejects(fetchArticle('https://publisher.example',{fetchImpl:async()=>new Response('PDF',{headers:{'Content-Type':'application/pdf'}})}),/not an HTML/);

@@ -25,7 +25,7 @@ const imageViewer=bindImageViewer({
 });
 $('imageViewer').addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
 const deviceStorage={getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value),removeItem:key=>localStorage.removeItem(key)};
-const raindropSettings=bindRaindrop({document,storage:deviceStorage,onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle')),onChange:onRaindropChanged,onOpen:openRaindrop});
+const raindropSettings=bindRaindrop({document,storage:deviceStorage,onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle')),onChange:onRaindropChanged,onOpen:openRaindrop,canDownload:()=>!window.fieldnotesUpdate?.active});
 const auth=createAuth({storage:deviceStorage,baseUrl:new URL('./',location.href).href});
 configureAuth(auth);
 let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:0};
@@ -1021,8 +1021,8 @@ window.addEventListener('scroll',()=>closeFootnote(),{passive:true});
 window.addEventListener('resize',()=>closeFootnote());
 function raindropState(){return raindropSettings.service.state();}
 function rdScopeKey(){const state=raindropState();return [state.user?.id,state.collectionId,state.nested].join(':');}
-function rdStories(){const state=raindropState(),previous=new Map(stories.filter(story=>story.source==='raindrop').map(story=>[story.raindropId,story]));return (state.snapshot?.items||[]).map(item=>{const next=raindropStory(item,state.collections),old=previous.get(item.id);if(old&&old.story_permalink===next.story_permalink){const body=old.body,failed=old.textFailed,error=old.articleError;Object.assign(old,next);if(!next.body&&body)old.body=body;if(!next.articleReady){old.textFailed=failed;old.articleError=error;}return old;}return next;});}
-function onRaindropChanged(state){
+function rdStories(){const state=raindropState(),previous=new Map(stories.filter(story=>story.source==='raindrop').map(story=>[story.raindropId,story]));return (state.snapshot?.items||[]).map(item=>{const next=raindropStory(item,state.collections),old=previous.get(item.id);return old&&old.story_permalink===next.story_permalink?Object.assign(old,next):next;});}
+function onRaindropChanged(state,{articles=false}={}){
   if(!raindropRestored){
     raindropRestored=true;
     try{if(deviceStorage.getItem('fieldnotes.reader.source')==='raindrop'&&state.snapshot){openRaindrop();return;}}catch{}
@@ -1030,9 +1030,9 @@ function onRaindropChanged(state){
   if(selected==='raindrop'){
     if(!state.connected||!state.collectionId){picker.value='all';picker.onchange();return;}
     if(raindropScopeKey!==rdScopeKey()){openRaindrop();return;}
-    if(!busy&&!gestureActive){const current=stories[0]?.story_hash,byline=stories[0]?.publisher,title=stories[0]?.story_title;stories=rdStories();const pinned=stories.find(story=>story.story_hash===current);if(pinned)stories=[pinned,...stories.filter(story=>story!==pinned)];if(card.dataset.storyHash!==stories[0]?.story_hash||byline!==stories[0]?.publisher||title!==stories[0]?.story_title)render();}
+    if(!busy&&!gestureActive){const current=stories[0]?.story_hash,byline=stories[0]?.publisher,title=stories[0]?.story_title;stories=rdStories();const pinned=stories.find(story=>story.story_hash===current);if(pinned)stories=[pinned,...stories.filter(story=>story!==pinned)];if(card.dataset.storyHash!==stories[0]?.story_hash||byline!==stories[0]?.publisher||title!==stories[0]?.story_title)render();else if(stories[0]){watchPreparedBody(stories[0]);renderNext();}}
   }
-  options();
+  if(!articles)options();
 }
 function openRaindrop(id){
   if(busy||gestureActive)return;
@@ -1042,7 +1042,7 @@ function openRaindrop(id){
   undoToast?.clear(false);version++;selected='raindrop';scopeFeeds=[];raindropScopeKey=rdScopeKey();completedScope=null;scopeChecked=Boolean(state.snapshot);issue='';prepared.clear();consumed.clear();deferred.clear();resume=null;
   stories=rdStories();const chosen=stories.find(story=>story.raindropId===id);if(chosen)stories=[chosen,...stories.filter(story=>story!==chosen)];
   try{deviceStorage.setItem('fieldnotes.reader.source','raindrop');}catch{}
-  $('settings').close();options();scrollReaderTo(0);render();readerStatus('Raindrop collection · mark read moves bookmarks to Raindrop Trash or your chosen destination.');
+  $('settings').close();options();scrollReaderTo(0);render();raindropSettings.download?.();readerStatus('Raindrop collection · mark read moves bookmarks to Raindrop Trash or your chosen destination.');
 }
 async function syncRaindrop(){
   if(raindropSyncing||busy||gestureActive||appUpdating)return false;
@@ -1051,7 +1051,7 @@ async function syncRaindrop(){
     if(!navigator.onLine)throw new Error('Offline · showing your saved Raindrop collection. Connect to sync or archive.');
     await raindropSettings.service.sync();
     if(revision!==version||selected!=='raindrop')return false;
-    scopeChecked=true;lastSync=Date.now();onRaindropChanged(raindropState());raindropSettings.refresh();return true;
+    scopeChecked=true;lastSync=Date.now();onRaindropChanged(raindropState());raindropSettings.refresh();raindropSettings.download?.();return true;
   }catch(error){if(revision===version&&selected==='raindrop'){issue=error.message;readerStatus(issue);if(!raindropState().connected)onRaindropChanged(raindropState());}return false;}
   finally{raindropSyncing=false;if(selected==='raindrop'){options();updateRefresh();if(!stories.length)render();}window.dispatchEvent(new Event('fieldnotes:idle'));}
 }
@@ -1066,25 +1066,11 @@ async function prepareRaindropStory(story){
     return story;
   })();prepared.set(story.story_hash,task);return task;
 }
-function raindropReaderMessage(story){return story.articleReady?'Article extracted locally and saved on this device.':story.articleError||(!navigator.onLine?'Offline · import a saved HTML page, or reconnect to fetch article text.':'Fetching article text directly from the publisher. If browser access is blocked, import a saved HTML page.');}
+function raindropReaderMessage(story){return story.articleReady?'Saved offline.':story.textFailed||!navigator.onLine?'Could not be saved offline. Open in browser to read.':'Saving article text for offline reading…';}
 function raindropReaderTools(target,story){
   const controls=document.createElement('div');controls.className='raindrop-reader-tools';
   const note=document.createElement('p');note.className='raindrop-reader-note';note.textContent=raindropReaderMessage(story);controls.append(note);
-  const retry=document.createElement('button');retry.type='button';retry.textContent='Fetch article';
-  retry.onclick=async()=>{retry.disabled=true;story.textFailed=false;story.articleReady=false;prepared.delete(story.story_hash);await prepareRaindropStory(story);if(stories[0]===story)render();};controls.append(retry);
-  const label=document.createElement('label');label.textContent='Import saved HTML for this article';
-  const input=document.createElement('input');input.type='file';input.accept='.html,.htm,text/html';
-  input.onchange=async()=>{
-    const file=input.files?.[0];if(!file)return;
-    input.disabled=true;preparing++;
-    try{
-      if(file.size>2*1024*1024)throw new Error('Choose an HTML page smaller than 2 MB.');
-      const article=await raindropSettings.service.article(story.raindropId,await file.text());story.body=article.content;story.story_authors=article.byline;story.articleReady=true;story.textFailed=false;
-      if(stories[0]===story)render();raindropSettings.refresh();
-    }catch(error){note.textContent=error.message;}
-    finally{preparing--;input.disabled=false;input.value='';window.dispatchEvent(new Event('fieldnotes:idle'));}
-  };
-  label.append(input);controls.append(label);target.append(controls);
+  const link=document.createElement('a');link.className='raindrop-browser-link';link.href=story.story_permalink;link.target='_self';link.rel='noopener noreferrer';link.textContent='Open in browser';controls.append(link);target.append(controls);
 }
 async function undoRaindrop(record){
   if(record.scope!==selected||busy)throw new Error('This reading selection has changed.');
@@ -1093,7 +1079,7 @@ async function undoRaindrop(record){
     if(record.action!=='defer')await raindropSettings.service.unarchive(record.raindropArchive);
     const restored=restoreUndoQueue(record,stories,consumed);consumed.clear();restored.consumed.forEach(hash=>consumed.add(hash));deferred.clear();restored.deferred.forEach(hash=>deferred.add(hash));
     stories=restored.stories;deckTurn=record.deckTurn;options();render(record);readerStatus('Action undone. Bookmark restored to its original folder.',true);raindropSettings.refresh();
-  }finally{busy=false;resetDrag();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;}
+  }finally{busy=false;resetDrag();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;raindropSettings.download?.();}
 }
 function options(){
   if($('addFeedSection').open&&!addingFeed)updateAddFeedFolders();
@@ -1950,7 +1936,7 @@ async function act(action,releaseDx=0,motion={}){
       }
     }
   }catch(error){if(marking){unreadWrites.readFailed(s.story_hash);noteIssue(error);}readerStatus(error.name==='AbortError'?'Share cancelled. Kept unread.':error.message||'Sharing failed. Kept unread.');}
-  finally{tuck?.cancel();departure.cancel();busy=false;resetDrag();if(selected.startsWith('folder:'))checkpointReadingPosition();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;updateConnection();}
+  finally{tuck?.cancel();departure.cancel();busy=false;resetDrag();if(selected.startsWith('folder:'))checkpointReadingPosition();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;if(s.source==='raindrop')raindropSettings.download?.();updateConnection();}
 }
 function undoAction(record){
   if(record.story.source==='raindrop')return undoRaindrop(record);
