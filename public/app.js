@@ -3,6 +3,7 @@ import {bindImageViewer} from './image-viewer.js';
 import {createOfflineLibrary,collectOfflineWindow,OFFLINE_LIMIT,offlineLimit,cachedImageSizes} from './offline.js';
 import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
+import {bindInstapaperTest} from './instapaper.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose,bindStackCount} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
@@ -12,6 +13,7 @@ import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate
 import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
 import {initSettings} from './preferences.js';
 import {createUndoToast,restoreUndoQueue,createUnreadWrites} from './undo.js';
+bindInstapaperTest({document});
 const $=id=>document.getElementById(id),card=$('card'),content=$('cardContent'),paper=$('cardPaper'),stage=$('stage'),picker=$('picker'),status=$('status'),nextCard=$('nextCard'),nextContent=$('nextContent'),nextPaper=$('nextPaper');
 const updateStackCount=bindStackCount({document,number:$('count'),digits:$('countDigits'),caption:$('countLabel'),
   reducedMotion:()=>matchMedia('(prefers-reduced-motion: reduce)').matches});
