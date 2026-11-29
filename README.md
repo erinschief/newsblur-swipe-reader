@@ -442,14 +442,8 @@ The toolbar shows the selected folder/feed's unread total at the same size as it
 
 The list title and unread total use larger matching type (28px on phones). The chevron sits beside the title, the count moves slightly inward, and the daily ritual eyebrow is removed. Long list names still truncate to preserve room for the unread count; the menu stays native.
 
-## Instapaper API v2 connection test (v126)
+## Instapaper external sign-in (v127)
 
-Open **Settings → Connected Apps → Instapaper**. In [Instapaper Applications](https://www.instapaper.com/developers/applications), select/create an application and generate a personal access token. Paste the token only, then choose **Test API v2 connection**.
+Settings → Connected Apps → Instapaper now uses external Instapaper sign-in, following NewsBlur's browser return and installed-iPhone copy/paste handoff experience. A Node backend exchanges the authorization code, keeps the client secret and Instapaper access token on the server, and returns an opaque device session. Check connection & pull bookmarks shows the Home count and five recent titles. NewsBlur's reading queue stays independent.
 
-The test sends `GET https://www.instapaper.com/api/2/bookmarks?section=home&limit=1` with a bearer token. On success it displays the Home bookmark count and test time, including a valid empty library. Article contents are not displayed or stored. This is a read-only diagnostic, not an Instapaper reader or save destination. NewsBlur authentication and reading behavior are independent.
-
-The token is held only in the password field/request memory, never in localStorage, IndexedDB, settings backups, URLs, or app caches. It is cleared after every test, on Clear test, when Settings closes, and when the app becomes hidden. Requests time out after 20 seconds; clearing or closing cancels an in-flight test. HTTP 401, 403, 429, malformed responses, and network failures have separate feedback.
-
-**Browser limitation:** Instapaper's API currently does not grant CORS access to browser apps. An unauthenticated OPTIONS preflight from the Pages origin on 2026-11-29 returned HTTP 401 without Access-Control-Allow-Origin. The view allows a direct test so provider support can be checked again; network failure cannot distinguish CORS from offline/network errors. No proxy is provided. A working authenticated connection from the installed app remains unverified and requires provider browser support plus a real token.
-
-References: [API v2 announcement](https://blog.instapaper.com/2026/09/29/instapaper-api-v2/), [OpenAPI specification](https://www.instapaper.com/api/2/openapi.json), [browser runtime support](https://github.com/Instapaper/instapaper-api-js#runtime-support). The request and response shape follow the live OpenAPI bookmark-list operation. Automated tests use mock tokens and cover request privacy, status/error handling, empty libraries, cancellation, timeout, and static-host delivery.
+This replaces the v126 direct-browser token diagnostic. It needs backend hosting, a private persistent disk, and Instapaper application credentials. Those are not configured in the Pages-only deployment yet, so Connect stays unavailable until the public backend origin is set. See [Instapaper setup and callback instructions](docs/instapaper-oauth.md) for the exact environment variables, callback route, deployment options, privacy model, and verification limits. Never put a client secret in the reader or GitHub repository.

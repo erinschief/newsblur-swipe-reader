@@ -1,52 +1,45 @@
-// Deliberately read-only and session-only: no token storage or NewsBlur access.
-export async function testInstapaperConnection(token,{fetchImpl=fetch,signal}={}){
-  token=token.trim();
-  if(!token||token.length>4096||/\s|[^\x21-\x7e]/.test(token))throw new Error('Enter the access token only, without “Bearer” or spaces.');
-  let response;
-  try{
-    response=await fetchImpl('https://www.instapaper.com/api/2/bookmarks?section=home&limit=1',{
-      method:'GET',headers:{Accept:'application/json',Authorization:'Bearer '+token},
-      credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal
-    });
-  }catch{
-    if(signal?.aborted)throw new Error('Connection test stopped or timed out. Try again.');
-    throw new Error('Could not reach Instapaper. Check your connection. Instapaper may block browser requests (CORS); a token cannot fix that restriction.');
-  }
-  if(!response.ok){
-    const messages={401:'Token rejected. Generate a new access token in Instapaper Applications.',403:'Access denied. Check that your Instapaper application is active and permitted to access this account.',429:'Instapaper is rate limiting requests. Wait before testing again.'};
-    // Never display provider response bodies: they can contain private data.
-    throw new Error(messages[response.status]||`Instapaper returned HTTP ${response.status}. Try again later.`);
-  }
-  let data;
-  try{data=await response.json();}catch{throw new Error('Instapaper returned an unreadable response.');}
-  if(!Array.isArray(data?.bookmarks)||!Number.isSafeInteger(data.total)||data.total<0)throw new Error('Instapaper returned an unexpected API v2 response.');
-  return {total:data.total};
-}
+import {createInstapaperAuth} from './instapaper-auth.js';
+import {instapaperBackendOrigin} from './instapaper-config.js';
 
-export function bindInstapaperTest({document,fetchImpl=fetch,timeoutMs=20000}){
-  const $=id=>document.getElementById(id);
-  const form=$('instapaperTestForm'),field=$('instapaperToken'),button=$('instapaperTest'),clear=$('instapaperClear'),status=$('instapaperStatus');
-  let current=null;
-  function reset(message='Not tested. No Instapaper connection is saved.'){
-    current?.abort();current=null;field.value='';button.disabled=false;field.disabled=false;
-    status.textContent=message;form.removeAttribute('aria-busy');
+export function bindInstapaper({document,storage,navigate,backendOrigin=instapaperBackendOrigin,auth=createInstapaperAuth({storage,backendOrigin})}){
+  const $=id=>document.getElementById(id),account=$('instapaperAccount'),refresh=$('instapaperRefresh'),status=$('instapaperStatus'),list=$('instapaperBookmarks'),returnForm=$('instapaperReturnForm');
+  let busy=false,generation=0;
+  function render(){
+    account.textContent=auth.hasSession()?'Disconnect Instapaper':'Connect Instapaper';
+    account.disabled=busy||!auth.configured();refresh.disabled=busy;refresh.hidden=!auth.hasSession();
+    $('instapaperReturnSubmit').disabled=busy;
+    $('instapaperLoginStatus').textContent=auth.hasSession()?'Connected as '+auth.username():'Not connected';
+    $('instapaperSetup').hidden=auth.configured();
   }
-  clear.addEventListener('click',()=>reset('Token and test result cleared.'));
-  $('settings').addEventListener('close',()=>reset());
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')reset();});
-  form.addEventListener('submit',async event=>{
-    event.preventDefault();if(current)return;
-    const controller=new AbortController();current=controller;
-    button.disabled=true;field.disabled=true;form.setAttribute('aria-busy','true');
-    status.textContent='Testing Instapaper API v2…';
-    const deadline=setTimeout(()=>controller.abort(),timeoutMs);
+  async function pull(){
+    if(busy)return;busy=true;render();const started=generation;
+    status.textContent='Checking Instapaper and loading recent bookmarks…';
     try{
-      const {total}=await testInstapaperConnection(field.value,{fetchImpl,signal:controller.signal});
-      if(current===controller&&!controller.signal.aborted)status.textContent=`Test passed · API v2 accepted your token. ${total} bookmark${total===1?'':'s'} in Home. Tested ${new Date().toLocaleTimeString()}.`;
-    }catch(error){if(current===controller)status.textContent=error.message;}
-    finally{
-      clearTimeout(deadline);
-      if(current===controller){current=null;field.value='';field.disabled=false;button.disabled=false;form.removeAttribute('aria-busy');}
-    }
-  });
+      const data=await auth.bookmarks();if(started!==generation)return;
+      if(!Array.isArray(data.bookmarks)||!Number.isSafeInteger(data.total))throw new Error('Unexpected Instapaper bookmark response.');
+      list.replaceChildren();
+      for(const bookmark of data.bookmarks){const item=document.createElement('li');item.textContent=bookmark.title||'Untitled';list.append(item);}
+      status.textContent=`Connected · ${data.total} bookmark${data.total===1?'':'s'} in Home. ${data.bookmarks.length?'Most recent titles are shown below.':'Your Home list is empty.'}`;
+    }catch(error){if(started===generation){status.textContent=error.message;list.replaceChildren();}}
+    finally{busy=false;render();}
+  }
+  account.onclick=async()=>{
+    if(busy)return;busy=true;render();status.textContent='';
+    try{
+      if(auth.hasSession()){
+        generation++;list.replaceChildren();await auth.disconnect();status.textContent='Disconnected. Instapaper access was removed from this device and its backend session.';
+      }else{status.textContent='Opening Instapaper sign-in…';navigate(await auth.begin());}
+    }catch(error){status.textContent=error.message;}
+    finally{busy=false;render();}
+  };
+  refresh.onclick=pull;
+  returnForm.onsubmit=async event=>{
+    event.preventDefault();if(busy)return;busy=true;render();
+    const field=$('instapaperPastedCode'),value=field.value;field.value='';
+    try{await auth.finish(value);$('instapaperReturn').open=false;busy=false;await pull();}
+    catch(error){status.textContent=error.message;}
+    finally{busy=false;render();}
+  };
+  render();if(auth.hasSession())pull();
+  return {pull};
 }
