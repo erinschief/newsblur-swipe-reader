@@ -97,7 +97,7 @@ Authenticated requests call only the fixed `https://www.newsblur.com` origin:
 - `GET /rss_feeds/original_text?story_hash=…` for short/excerpt-like feed bodies; retain feed text and offer retry on failure.
 - `POST /reader/mark_story_hashes_as_read` with form-encoded `story_hash` only after release or successful share resolution.
 
-Requests omit referrers, bypass the browser HTTP cache, and never put login credentials in URLs. The static host's CSP permits API connections only to NewsBlur. The extraction heuristic is under 800 text characters or a “read more/continue reading” marker; APIs do not consistently flag excerpts.
+Requests omit referrers, bypass the browser HTTP cache, and never put login credentials in URLs. The static host's CSP permits the fixed NewsBlur and Instapaper API origins, plus noembed for media metadata. The extraction heuristic is under 800 text characters or a “read more/continue reading” marker; APIs do not consistently flag excerpts.
 
 The first two stories are prepared before initial display. The next body's extraction and image are prefetched; the queue refills below three stories by rereading the first unread page and deduplicating buffered stories, avoiding offset skips as read stories leave the unread list. Article HTML is reconstructed with an allowlist, stripping scripts, handlers, frames, styles, unsafe URLs and arbitrary attributes. CSP adds another boundary. External images can contact their publishers. Folder/feed pagination is oldest-first; refreshed lists reconcile read state with NewsBlur.
 
@@ -441,3 +441,15 @@ The toolbar shows the selected folder/feed's unread total at the same size as it
 ## v52: larger, simpler stack toolbar
 
 The list title and unread total use larger matching type (28px on phones). The chevron sits beside the title, the count moves slightly inward, and the daily ritual eyebrow is removed. Long list names still truncate to preserve room for the unread count; the menu stays native.
+
+## Instapaper API v2 connection test (v126)
+
+Open **Settings → Connected Apps → Instapaper**. In [Instapaper Applications](https://www.instapaper.com/developers/applications), select/create an application and generate a personal access token. Paste the token only, then choose **Test API v2 connection**.
+
+The test sends `GET https://www.instapaper.com/api/2/bookmarks?section=home&limit=1` with a bearer token. On success it displays the Home bookmark count and test time, including a valid empty library. Article contents are not displayed or stored. This is a read-only diagnostic, not an Instapaper reader or save destination. NewsBlur authentication and reading behavior are independent.
+
+The token is held only in the password field/request memory, never in localStorage, IndexedDB, settings backups, URLs, or app caches. It is cleared after every test, on Clear test, when Settings closes, and when the app becomes hidden. Requests time out after 20 seconds; clearing or closing cancels an in-flight test. HTTP 401, 403, 429, malformed responses, and network failures have separate feedback.
+
+**Browser limitation:** Instapaper's API currently does not grant CORS access to browser apps. An unauthenticated OPTIONS preflight from the Pages origin on 2026-11-29 returned HTTP 401 without Access-Control-Allow-Origin. The view allows a direct test so provider support can be checked again; network failure cannot distinguish CORS from offline/network errors. No proxy is provided. A working authenticated connection from the installed app remains unverified and requires provider browser support plus a real token.
+
+References: [API v2 announcement](https://blog.instapaper.com/2026/09/29/instapaper-api-v2/), [OpenAPI specification](https://www.instapaper.com/api/2/openapi.json), [browser runtime support](https://github.com/Instapaper/instapaper-api-js#runtime-support). The request and response shape follow the live OpenAPI bookmark-list operation. Automated tests use mock tokens and cover request privacy, status/error handling, empty libraries, cancellation, timeout, and static-host delivery.
