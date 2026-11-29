@@ -1042,7 +1042,7 @@ function openRaindrop(id){
   undoToast?.clear(false);version++;selected='raindrop';scopeFeeds=[];raindropScopeKey=rdScopeKey();completedScope=null;scopeChecked=Boolean(state.snapshot);issue='';prepared.clear();consumed.clear();deferred.clear();resume=null;
   stories=rdStories();const chosen=stories.find(story=>story.raindropId===id);if(chosen)stories=[chosen,...stories.filter(story=>story!==chosen)];
   try{deviceStorage.setItem('fieldnotes.reader.source','raindrop');}catch{}
-  $('settings').close();options();scrollReaderTo(0);render();raindropSettings.download?.();readerStatus('Raindrop collection · mark read moves bookmarks to Raindrop Trash or your chosen destination.');
+  $('settings').close();options();scrollReaderTo(0);render();raindropSettings.download?.();readerStatus('');
 }
 async function syncRaindrop(){
   if(raindropSyncing||busy||gestureActive||appUpdating)return false;
