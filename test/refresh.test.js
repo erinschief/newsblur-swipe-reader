@@ -1497,6 +1497,30 @@ test('a visible article-end hint does not claim scrolling before the page bottom
   assert.equal(r.run('consumed.size'),1);
 });
 
+test('a pull-up still marks read when the finishing touch arrives before its animation frame',async()=>{
+  const r=await reader({demo:true});await flush();
+  r.run(`document.scrollingElement={scrollHeight:2500,clientHeight:800,scrollTop:1700};
+    requestAnimationFrame=fn=>{window.pendingFrame=fn;return 1;};`);
+  const card=r.get('card');
+  r.get('articleEnd').getBoundingClientRect=()=>{
+    const applied=Number(card.style.transform.match(/translate3d\(0,(-?[\d.]+)px/)?.[1]||0);
+    return {top:710+applied,bottom:774+applied};
+  };
+  const fire=(type,clientY)=>{
+    const touch={identifier:1,clientX:200,clientY};
+    card.handlers[type]({target:card,cancelable:true,preventDefault(){},touches:type==='touchend'?[]:[touch],changedTouches:[touch]});
+  };
+  fire('touchstart',550);
+  fire('touchmove',500);r.run('window.pendingFrame()');
+  assert.match(card.style.transform,/translate3d\(0,-50px/);
+  fire('touchmove',410);
+  assert.match(card.style.transform,/translate3d\(0,-50px/);
+  fire('touchend',410);
+  await flush();
+  assert.equal(r.run('consumed.size'),1);
+  assert.equal(r.get('undoToast').hidden,false);
+});
+
 test('training dismisses only from the sheet background and protects unfinished edits',async()=>{
   const r=await reader({demo:true});
   const dialog=r.get('training'),input=r.get('trainingPhrase');

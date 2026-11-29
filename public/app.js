@@ -41,6 +41,7 @@ let scopeDial=null;
 let completedScope=null,completionPull=0,completionTarget=null,completionDirection='up',scopePreview=null,scopePreviewToken=0,scopePreviewTop=0,pendingScopeEnter=null,scopeEntryAnimation=null,scopePreviewHideTimer=null;
 let deckPose=deckLayout(0),previewStory=null,pendingBody=null;
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
+let paintedCardY=0;
 const prepared=new Map(),consumed=new Set(),deferred=new Set(),renderedBodies=new WeakMap(),readingBadges=new WeakMap();
 const storyThumbnails=new WeakMap(),imageFeedBodies=new WeakMap(),comicAltText=new WeakMap(),linkPosts=new WeakMap(),newsletterButtons=new WeakMap();
 let allScopeStart=[];
@@ -1721,7 +1722,7 @@ function refreshStoryByline(target,story){
   if(byline?.className==='feed-byline')fillStoryByline(meta,byline,story);
 }
 const feedActions=[
-  {key:'editFeed',dialog:'editFeed',label:'Edit feed title',path:'M4 20h16m-4.5-4.5L7 7l3-3 8.5 8.5L20 17zM9 9l3-3'},
+  {key:'editFeed',dialog:'editFeed',label:'Edit feed title',path:'M3.5 7.5l4-4L18 14l2.5 6.5L14 18zm3 3 4-4M14 18l4-4'},
   {key:'moveFeed',dialog:'moveFeed',label:'Move feed',path:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'},
   {key:'trainStory',dialog:'training',label:'Train from story',path:'M12 3H6a2 2 0 0 0-2 2v4h1a2 2 0 0 1 0 4H4v5a2 2 0 0 0 2 2h4v-1a2 2 0 0 1 4 0v1h4a2 2 0 0 0 2-2v-5h-1a2 2 0 0 1 0-4h1V5a2 2 0 0 0-2-2h-2v1a2 2 0 0 1-4 0z'}
 ];
@@ -2182,7 +2183,9 @@ function paint(){
   frame=0;
   stage.classList.toggle('engaged',gestureActive||busy);
   const visual=cardFrame({axis:dragAxis,dx,dy,pose:deckPose.top,height:paperHeight});
-  card.style.transform=dragging||busy?visual.card:'none';paper.style.transform=visual.paper;
+  const moving=dragging||busy;
+  paintedCardY=moving&&dragAxis!=='horizontal'?dy:0;
+  card.style.transform=moving?visual.card:'none';paper.style.transform=visual.paper;
   const bubble=$('bubble'),action=dragAxis==='down'?'defer':dragAxis==='up'?'read':dx<0?'share':'read';
   const progress=Math.min((dragAxis!=='horizontal'?pullDistance:Math.abs(dx))/threshold,1);
   if(bubble.dataset.action!==action){const icon=(action==='defer'?$('deferIcon'):$(action).querySelector('svg'))?.cloneNode(true);if(icon){icon.removeAttribute('id');bubble.replaceChildren(icon);}bubble.dataset.action=action;}
@@ -2206,12 +2209,13 @@ function readerAtBottom(){
 const cardSwipe=bindSwipe(card,{
   allowLinkStart:true,allowImageTap:true,onTap:activateArticleTarget,
   canStart:({x})=>!imageViewer.active&&!edgeAwaitingTap&&!openingEdge(x,window.innerWidth)&&!busy&&!scopeEntryAnimation&&stories.length>0,
-  canPullDown:()=>atArticleTop(card.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis!=='horizontal'?dy:0),
-  canPullUp:()=>readerAtBottom()&&atArticleEnd($('articleEnd')?.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,dragAxis==='up'?dy:0),
+  canPullDown:()=>atArticleTop(card.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,paintedCardY),
+  // The last touch move can be ahead of the animation frame at release.
+  canPullUp:()=>readerAtBottom()&&atArticleEnd($('articleEnd')?.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,paintedCardY),
   onStart:({y})=>{
     gestureActive=true;stage.classList.add('engaged');alignNext();card.classList.add('held');
     if(frame){cancelAnimationFrame(frame);frame=0;}
-    dx=dy=pullDistance=0;dragAxis='horizontal';card.style.transition='none';card.style.transform='none';setPivot(y);
+    dx=dy=pullDistance=paintedCardY=0;dragAxis='horizontal';card.style.transition='none';card.style.transform='none';setPivot(y);
     topAnchor=Math.max(80,Math.min(window.innerHeight-80,card.getBoundingClientRect().top+30));
     const end=$('articleEnd');pullAnchor=Math.max(80,Math.min(window.innerHeight-80,(end?.getBoundingClientRect().bottom||window.innerHeight)-62));
   },
