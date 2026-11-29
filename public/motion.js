@@ -72,13 +72,21 @@ export function bindStackCount({document,number,digits,caption,reducedMotion}){
       paint(from);
       digits.replaceChildren(...columns.map(({column})=>column));
     }
-    const duration=Math.min(1500,180+48*distance);
+    const travelTime=Math.min(1500,180+48*distance);
+    const easingTime=distance>1?Math.min(90,travelTime/5):0;
+    const duration=travelTime+easingTime;
     let start;
     function tick(timestamp){
       start??=timestamp;
-      const elapsed=(timestamp-start)/duration;
-      if(elapsed>=1){frame=null;show(to);return;}
-      const progress=distance<=1?1-(1-elapsed)**3:elapsed;
+      const elapsed=timestamp-start;
+      if(elapsed>=duration){frame=null;show(to);return;}
+      let progress=elapsed/travelTime;
+      if(!easingTime)progress=1-(1-progress)**3;
+      else if(elapsed>travelTime-easingTime){
+        // Take twice as long over the last stretch, easing to a stop.
+        const remaining=(duration-elapsed)/(2*easingTime);
+        progress=1-(easingTime/travelTime)*remaining**2;
+      }
       position=from+(to-from)*progress;
       paint(position);
       frame=page.requestAnimationFrame(tick);

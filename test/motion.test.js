@@ -119,7 +119,16 @@ test('a fifteen-count roll traverses each number and moves higher digits at carr
       const lower=String(Math.min(before,after)).padStart(3),higher=String(Math.max(before,after)).padStart(3);
       assert.deepEqual(movingPlaces,Array.from(lower,(digit,index)=>digit!==higher[index]));
     }
+    const restingFace=()=>counter.digits.children.at(-1).children[sign>0?1:0];
     counter.advance(900);
+    const first=restingFace().style.opacity;
+    counter.advance(930);
+    const next=restingFace().style.opacity;
+    counter.advance(960);
+    const last=restingFace().style.opacity;
+    assert.equal(restingFace().textContent,String(to).at(-1));
+    assert.ok(next-first>last-next&&last>next,'the last digit slows as it settles');
+    counter.advance(990);
     assert.equal(counter.read(),String(to));
     assert.equal(counter.callbacks.size,0);
   }
