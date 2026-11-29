@@ -14,6 +14,7 @@ import * as resume from '../public/resume.js';
 import * as undo from '../public/undo.js';
 import * as offlineModule from '../public/offline.js';
 import * as raindrop from '../public/raindrop-settings.js';
+import * as articleReader from '../public/article-reader.js';
 
 class Element{
   constructor(tag='div'){this.tagName=tag;this.children=[];this.dataset={};this.style={};this.attributes={};this.value='';this.offsetHeight=320;const names=new Set();this.classList={toggle:(name,on)=>on?names.add(name):names.delete(name),add:(...values)=>values.forEach(name=>names.add(name)),remove:(...values)=>values.forEach(name=>names.delete(name)),contains:name=>names.has(name)};}
@@ -24,6 +25,7 @@ class Element{
   add(child){this.append(child);}
   contains(node){return this===node||this.children.some(child=>child===node||child.contains?.(node));}
   focus(){}
+  close(){this.open=false;}
   hasAttribute(name){return Object.hasOwn(this.attributes,name);}
   get selectedOptions(){return [];}
   setAttribute(name,value){this.attributes[name]=value;}
@@ -37,7 +39,7 @@ class Element{
 const metadata=count=>({feeds:{1:{feed_title:'Fixture feed',active:true,nt:count}},folders:[{Fixture:[1]}]});
 const story=hash=>({story_hash:hash,story_feed_id:'1',story_title:'Story '+hash,story_timestamp:100,read_status:0,story_content:'<p>'+'Test article. '.repeat(100)+'</p>'});
 const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
-async function reader({demo=false,share,updating=false,offlineBackend,online=true,deviceStorage:providedStorage,animateCount=false}={}){
+async function reader({demo=false,share,updating=false,offlineBackend,online=true,deviceStorage:providedStorage,animateCount=false,raindropService}={}){
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
   const trainingDialog=get('training');
   trainingDialog.showModal=()=>{trainingDialog.open=true;};
@@ -49,7 +51,7 @@ async function reader({demo=false,share,updating=false,offlineBackend,online=tru
   if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
   const storage=providedStorage||{getItem:()=>null,setItem:()=>{},removeItem:()=>{}},sessionValues=new Map();
   const session={getItem:key=>sessionValues.get(key)||null,setItem:(key,value)=>sessionValues.set(key,value),removeItem:key=>sessionValues.delete(key)};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...offlineModule,...raindrop,bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createElementNS:(namespace,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...offlineModule,...raindrop,...articleReader,bindRaindrop:args=>raindropService?{service:raindropService,refresh:()=>{},syncing:false}:raindrop.bindRaindrop(args),bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createElementNS:(namespace,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
   const countFrames=new Map();
   if(animateCount){
     let frame=0;
@@ -1430,4 +1432,33 @@ test('training dismisses only from the sheet background and protects unfinished 
   assert.equal(drag(background,swipeDown),true);
   assert.equal(dialog.open,false);
   assert.equal(r.run('window.scrollY'),530);
+});
+
+function rdReaderFixture({fail=false}={}){
+  const item=id=>({id,title:'Raindrop '+id,link:'https://publisher.example/'+id,excerpt:'A saved excerpt.',tags:[],created:'2026-11-29T00:00:00Z',collectionId:13,article:{content:'<p>'+('An imported article paragraph. '.repeat(50))+'</p>'}});
+  const state={connected:true,user:{id:42,name:'Reader'},collections:[{id:12,title:'Reading'},{id:13,title:'Reading / Essays'},{id:20,title:'Archive'}],collectionId:'12',nested:true,archiveId:'20',snapshot:{items:[item(1),item(2)]}};
+  const calls=[];
+  return {calls,state:()=>state,sync:async()=>state,archive:async id=>{calls.push(['archive',id]);if(fail)throw Error('Move failed');const record={item:state.snapshot.items.find(row=>row.id===id)};state.snapshot.items=state.snapshot.items.filter(row=>row.id!==id);return record;},unarchive:async record=>{calls.push(['restore',record.item.id,record.item.collectionId]);state.snapshot.items=[record.item,...state.snapshot.items];},article:async id=>state.snapshot.items.find(row=>row.id===id).article};
+}
+test('Raindrop deck shows nested folder byline, archives on read, and Undo restores without NewsBlur requests',async()=>{
+  const rd=rdReaderFixture(),r=await reader({demo:true,raindropService:rd});r.run('openRaindrop()');
+  assert.equal(r.title(),'Raindrop 1');assert.match(r.get('cardContent').children.find(node=>node.className==='meta').dataset.byline,/Reading \/ Essays/);
+  await r.run("act('read')");assert.equal(r.title(),'Raindrop 2');assert.deepEqual(rd.calls[0],['archive',1]);assert.equal(r.requests.length,0);
+  await r.get('undoToast').onclick();assert.equal(r.title(),'Raindrop 1');assert.deepEqual(rd.calls[1],['restore',1,13]);assert.equal(r.requests.length,0);assert.equal(r.get('picker').disabled,false);assert.equal(r.get('account').disabled,false);
+});
+test('Raindrop archive failure preserves the current card and offline archiving is explicit',async()=>{
+  const rd=rdReaderFixture({fail:true}),r=await reader({demo:true,raindropService:rd});r.run('openRaindrop()');
+  await r.run("act('read')");assert.equal(r.title(),'Raindrop 1');assert.match(r.get('status').textContent,/Move failed/);
+  r.navigator.onLine=false;await r.run("act('read')");assert.equal(r.title(),'Raindrop 1');assert.match(r.get('status').textContent,/Connect to the internet/);assert.equal(rd.calls.length,1);
+});
+
+test('Raindrop refresh reconciles external moves and folder paths in the current deck',async()=>{
+  const rd=rdReaderFixture(),r=await reader({demo:true,raindropService:rd});r.run('openRaindrop()');
+  rd.state().collections.find(row=>row.id===13).title='Reading / Updated';await r.run('syncRaindrop()');
+  assert.match(r.get('cardContent').children.find(node=>node.className==='meta').dataset.byline,/Reading \/ Updated/);
+  rd.state().snapshot.items=rd.state().snapshot.items.filter(row=>row.id!==1);await r.run('syncRaindrop()');assert.equal(r.title(),'Raindrop 2');
+});
+test('cancelled native sharing leaves Raindrop bookmarks in the reading folder',async()=>{
+  const rd=rdReaderFixture(),r=await reader({demo:true,raindropService:rd,share:async()=>{throw Object.assign(Error('Cancelled'),{name:'AbortError'});}});r.run('openRaindrop()');
+  await r.run("act('share')");assert.equal(r.title(),'Raindrop 1');assert.equal(rd.calls.length,0);assert.match(r.get('status').textContent,/Share cancelled/);
 });
