@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {articleSource,extractArticle,fetchArticle,raindropStory} from '../public/article-reader.js';
+import {articleSource,extractArticle,fetchArticle,raindropStory,raindropScopes} from '../public/article-reader.js';
 const paragraph='This is the actual article paragraph. It provides enough coherent words and punctuation for local extraction, without contacting a hosted parser. ';
 const page='<html><head><title>Local article</title><base href="https://unrelated.example/"></head><body><nav>Menu</nav><article><h1>Local article</h1>'+('<p>'+paragraph+'</p>').repeat(10)+'<p><a href="/further">Further reading</a></p></article><script>throw new Error("must not execute")</script></body></html>';
 test('Mozilla extraction runs locally and resolves links against the selected original',()=>{
@@ -21,4 +21,10 @@ test('blocked browser access gives a browser fallback, while unsafe and oversize
 test('Raindrop story metadata uses the complete original collection path and escapes excerpts',()=>{
   const story=raindropStory({id:7,collectionId:13,title:'Article',link:'https://publisher.example/article',excerpt:'<script>bad</script>',created:'2026-11-29T00:00:00Z'},[{id:13,title:'Reading / Essays'}]);
   assert.equal(story.source,'raindrop');assert.equal(story.publisher,'Reading / Essays');assert.equal(story.story_hash,'raindrop:7');assert.match(story.story_content,/&lt;script&gt;/);assert.equal(story.articleReady,false);
+});
+
+test('Raindrop folder scopes preserve hierarchy, subtree counts, empty children and exclude unrelated trees',()=>{
+  const state={connected:true,collectionId:'12',nested:true,collections:[{id:12,title:'Reading',parentId:null},{id:13,title:'Reading / Essays',parentId:12},{id:14,title:'Reading / Essays / Long reads',parentId:13},{id:15,title:'Reading / Empty',parentId:12},{id:20,title:'Other',parentId:null}],snapshot:{items:[{collectionId:12},{collectionId:13},{collectionId:14},{collectionId:20}]}};
+  const rows=raindropScopes(state);assert.deepEqual(rows.map(row=>row.value),['raindrop','raindrop:15','raindrop:13','raindrop:14']);assert.equal(rows[0].count,4);assert.equal(rows.find(row=>row.value==='raindrop:13').count,2);assert.equal(rows.find(row=>row.value==='raindrop:14').depth,2);assert.equal(rows.find(row=>row.value==='raindrop:15').count,0);
+  state.nested=false;assert.equal(raindropScopes(state).find(row=>row.value==='raindrop:13').count,null);
 });

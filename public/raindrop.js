@@ -11,7 +11,7 @@ export function collectionOptions(roots,children){
     visited.add(row._id);const parent=all.get(row.parent?.$id);
     return (parent&&!visited.has(parent._id)?path(parent,visited)+' / ':'')+String(row.title||'Untitled collection');
   };
-  return [{id:-1,title:'Unsorted'},...[...all.values()].map(row=>({id:row._id,title:path(row),parentId:row.parent?.$id||null})).sort((a,b)=>a.title.localeCompare(b.title))];
+  return [{id:-1,title:'Unsorted'},...[...all.values()].map(row=>({id:row._id,title:path(row),label:String(row.title||'Untitled collection'),parentId:row.parent?.$id||null})).sort((a,b)=>a.title.localeCompare(b.title))];
 }
 export function archiveCollections(collections,collectionId,nested){
   const all=new Map(collections.map(row=>[String(row.id),row])),selected=all.get(String(collectionId));

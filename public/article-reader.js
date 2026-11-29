@@ -41,3 +41,26 @@ export function raindropStory(bookmark,collections=[]){
     story_content:'<p>'+escape(bookmark.excerpt)+'</p>',body:bookmark.article?.content,story_authors:bookmark.article?.byline||'',story_timestamp:Date.parse(bookmark.created)/1000,read_status:0,
     publisher:collections.find(row=>Number(row.id)===Number(bookmark.collectionId))?.title||'Raindrop',articleReady:Boolean(bookmark.article?.content),textFailed:Boolean(bookmark.articleFailed)};
 }
+
+export function raindropScopes(state){
+  if(!state.connected||!state.collectionId)return [];
+  const rows=state.collections||[],all=new Map(rows.map(row=>[String(row.id),row])),root=all.get(String(state.collectionId));
+  if(!root)return [];
+  function below(row,parent){
+    if(String(row.id)===String(parent.id))return true;
+    const visited=new Set();let current=row;
+    while(current?.parentId&&!visited.has(String(current.id))){
+      visited.add(String(current.id));if(String(current.parentId)===String(parent.id))return true;current=all.get(String(current.parentId));
+    }
+    return row.parentId===undefined&&row.title.startsWith(parent.title+' / ');
+  }
+  const folders=rows.filter(row=>below(row,root)).sort((a,b)=>a.title.localeCompare(b.title));
+  return [root,...folders.filter(row=>row!==root)].map(row=>{
+    const ids=new Set(folders.filter(child=>below(child,row)).map(child=>Number(child.id))),isRoot=row===root;
+    let depth=0,current=row;const visited=new Set();
+    while(!isRoot&&current?.parentId&&!visited.has(String(current.id))){visited.add(String(current.id));depth++;if(String(current.parentId)===String(root.id))break;current=all.get(String(current.parentId));}
+    if(!isRoot&&!depth)depth=Math.max(1,row.title.slice(root.title.length+3).split(' / ').length);
+    return {value:isRoot?'raindrop':'raindrop:'+row.id,title:row.title,label:isRoot?row.title:row.label||row.title.split(' / ').at(-1),depth,ids,
+      count:isRoot?(state.snapshot?.items.length||0):state.nested?(state.snapshot?.items||[]).filter(item=>ids.has(Number(item.collectionId))).length:null};
+  });
+}
