@@ -18,6 +18,18 @@ test('article image matching recognizes resize variants without merging distinct
   assert.equal(isXkcdComicImage('//imgs.xkcd.com/comics/sample.png','https://xkcd.com/123/'),true);
   assert.equal(isXkcdComicImage('https://imgs.xkcd.com.example/comics/sample.png'),false);
 });
+test('article image matching unwraps Substack and NewsBlur renditions without conflating different originals',()=>{
+  const original='https://substack-post-media.s3.amazonaws.com/public/images/photo_1600x900.jpg?asset=5';
+  const thumbnail='https://substackcdn.com/image/fetch/w_192,c_fill,f_auto/'+encodeURIComponent(original);
+  const inline='https://cdn.substack.com/image/fetch/w_1200,c_limit,f_auto/'+original;
+  const wrapped='https://imageproxy.newsblur.com/192,sc,s'+'A'.repeat(43)+'=/'+thumbnail;
+  for(const rendition of [thumbnail,inline,wrapped])assert.equal(articleImageKey(rendition),articleImageKey(original));
+  assert.notEqual(articleImageKey(thumbnail.replace('asset%3D5','asset%3D6')),articleImageKey(original));
+  assert.notEqual(articleImageKey(thumbnail.replace('photo_','another_')),articleImageKey(original));
+  const otherHost=thumbnail.replace('substackcdn.com','substackcdn.com.example');
+  assert.notEqual(articleImageKey(otherHost),articleImageKey(original));
+});
+
 test('newsletter images can use inline raster data and real NewsBlur attachment URLs',()=>{
   const base='https://www.newsblur.com/newsletters/story/1:example';
   const raster='data:image/png;base64,iVBORw0KGgo=';

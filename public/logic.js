@@ -38,10 +38,30 @@ export function decodeStoryTitle(title='',document=globalThis.document){
   return textarea.value;
 }
 
+function proxiedArticleImage(url){
+  let source;
+  if(url.hostname==='substackcdn.com'||url.hostname==='cdn.substack.com'){
+    source=url.pathname.match(/^\/image\/fetch\/[^/]+\/(.+)$/)?.[1];
+  }else if(url.hostname==='imageproxy.newsblur.com'){
+    source=url.pathname.match(/^\/(?:[^/]+,)?sc,s[\w-]{43}(?:=|%3D)\/(.+)$/i)?.[1];
+  }
+  if(!source)return null;
+  try{
+    // An unescaped target carries its query in the outer URL.
+    const original=new URL(/^https?:\/\//i.test(source)?source+url.search:decodeURIComponent(source));
+    return ['http:','https:'].includes(original.protocol)&&!original.username&&!original.password?original:null;
+  }catch{return null;}
+}
+
 export function articleImageKey(value){
   try{
-    const url=new URL(value);
+    let url=new URL(value);
     if(!['http:','https:'].includes(url.protocol))return '';
+    for(let depth=0;depth<3;depth++){
+      const original=proxiedArticleImage(url);
+      if(!original)break;
+      url=original;
+    }
     if(/(?:^|\.)media\.tumblr\.com$/.test(url.hostname)){
       const modern=url.pathname.match(/^(\/[a-f\d]{16,}\/[^/]+)\/s\d+x\d+(?:_[^/]*)?\/[^/]+$/i);
       if(modern)return 'tumblr:'+modern[1];
