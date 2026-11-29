@@ -1,10 +1,11 @@
 import {createRaindropSync,bookmarkUrl,archiveCollections} from './raindrop.js';
 
-export function bindRaindrop({document,storage,onIdle=()=>{},onChange=()=>{},onOpen=()=>{},canDownload=()=>true,sync=createRaindropSync({storage})}){
+export function bindRaindrop({document,storage,onIdle=()=>{},onChange=()=>{},onOpen=()=>{},canDownload=()=>true,canSync=()=>true,page=globalThis.window,now=Date.now,sync=createRaindropSync({storage})}){
   const $=id=>document.getElementById(id),field=$('raindropToken'),status=$('raindropStatus'),list=$('raindropBookmarks'),picker=$('raindropCollection');
-  let job='',version=0,shown=50;
+  let job='',version=0,shown=50,lastRefresh=0;
   function render(){
     const state=sync.state(),snapshot=state.snapshot;
+    if(snapshot?.syncedAt)lastRefresh=snapshot.syncedAt;
     $('raindropLoginStatus').textContent=state.connected?'Connected as '+state.user.name:'Not connected';
     $('raindropConnectForm').hidden=state.connected;$('raindropControls').hidden=!state.connected;
     $('raindropConnect').disabled=Boolean(job);$('raindropRefreshCollections').disabled=Boolean(job);
@@ -38,15 +39,16 @@ export function bindRaindrop({document,storage,onIdle=()=>{},onChange=()=>{},onO
     $('raindropSaved').textContent=snapshot?`${snapshot.items.length} bookmark${snapshot.items.length===1?'':'s'} · ${offlineCount} article${offlineCount===1?'':'s'} saved offline${state.downloading?' · Saving articles…':''} · ${new Date(snapshot.syncedAt).toLocaleString()}`:'No collection synced on this device yet.';
     $('raindropStop').hidden=job!=='sync'&&!state.downloading;
   }
+  const isOnline=()=>(page?.navigator||globalThis.navigator)?.onLine!==false;
   function download(){
-    if(!canDownload()||document.visibilityState==='hidden'||globalThis.navigator?.onLine===false||!sync.downloadArticles)return Promise.resolve();
+    if(!canDownload()||document.visibilityState==='hidden'||!isOnline()||!sync.downloadArticles)return Promise.resolve();
     return sync.downloadArticles(state=>{renderSaved(state);onChange(state,{articles:true});}).catch(()=>{}).finally(()=>onIdle());
   }
   async function run(name,work,success){
     const started=++version;job=name;status.textContent='';
-    try{const task=work(count=>{if(started===version)status.textContent=`Downloading bookmarks… ${count} received`;});render();await task;if(started===version)status.textContent=typeof success==='function'?success():success;}
-    catch(error){if(started===version)status.textContent=error.message;}
-    finally{if(started===version){job='';render();onChange(sync.state());if(['sync','restore'].includes(name))download();onIdle();}}
+    try{const task=work(count=>{if(started===version)status.textContent=`Downloading bookmarks… ${count} received`;});render();if(name==='sync')onChange(sync.state());await task;if(started===version)status.textContent=typeof success==='function'?success():success;return started===version;}
+    catch(error){if(started===version)status.textContent=error.message;return false;}
+    finally{if(started===version){job='';render();onChange(sync.state());if(name==='sync')download();onIdle();}}
   }
   $('raindropConnectForm').addEventListener('submit',event=>{
     event.preventDefault();if(job)return;
@@ -62,13 +64,32 @@ export function bindRaindrop({document,storage,onIdle=()=>{},onChange=()=>{},onO
   $('raindropRead').addEventListener('click',()=>onOpen());
   picker.addEventListener('change',select);$('raindropNested').addEventListener('change',select);
   $('raindropRefreshCollections').addEventListener('click',()=>run('collections',()=>sync.refreshCollections(),'Collections refreshed.'));
-  $('raindropSync').addEventListener('click',()=>{if(job)return;shown=50;return run('sync',progress=>sync.sync(progress),()=>sync.state().snapshot?.items.length?'Collection synced. Saving article text in the background where sites allow access.':'Collection synced. This collection is empty.');});
+  async function syncCollection(progress){
+    await sync.refreshCollections();
+    if(sync.state().collectionId)await sync.sync(progress);
+  }
+  async function includeSubcollections(){
+    if(job||!canSync()||!canDownload()||!isOnline())return false;
+    const state=sync.state();if(!state.connected||!state.collectionId)return false;
+    return run('sync',async progress=>{await sync.select(state.collectionId,true);await syncCollection(progress);},syncedMessage);
+  }
+  const syncedMessage=()=>sync.state().snapshot?.items.length?'Collection synced. Saving article text in the background where sites allow access.':'Collection synced. This collection is empty.';
+  function refreshConnection({force=false}={}){
+    const state=sync.state();
+    if(job||!canSync()||!canDownload()||!state.connected||!state.collectionId||document.visibilityState==='hidden'||!isOnline())return Promise.resolve(false);
+    if(!force&&now()-lastRefresh<=15000){download();return Promise.resolve(false);}
+    return run('sync',syncCollection,syncedMessage);
+  }
+  $('raindropSync').addEventListener('click',()=>{if(job)return;shown=50;return run('sync',syncCollection,syncedMessage);});
   $('raindropStop').addEventListener('click',()=>{version++;sync.cancel();job='';status.textContent='Stopped. Bookmarks and article text already saved were kept.';render();onChange(sync.state());onIdle();});
   $('raindropMore').addEventListener('click',()=>{shown+=50;render();});
   $('settings').addEventListener('close',()=>{field.value='';});
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')field.value='';else download();});
-  globalThis.addEventListener?.('online',download);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')field.value='';else refreshConnection();});
+  page?.addEventListener('pageshow',event=>{if(event.persisted)refreshConnection();});
+  page?.addEventListener('online',()=>refreshConnection({force:true}));
+  page?.addEventListener('fieldnotes:update-state',()=>{if(canDownload())refreshConnection();});
+  page?.setInterval?.(()=>refreshConnection({force:true}),120000);
   render();
-  if(sync.state().connected)run('restore',()=>sync.restore(),'Showing the last saved collection. Choose Sync collection to check for changes.');
-  return {service:sync,refresh:render,download,get syncing(){return Boolean(job)||sync.state().downloading;}};
+  if(sync.state().connected)run('restore',()=>sync.restore(),'Showing the last saved collection.').then(()=>refreshConnection({force:true})).then(download);
+  return {service:sync,refresh:render,download,includeSubcollections,get working(){return Boolean(job);},get syncing(){return Boolean(job)||sync.state().downloading;}};
 }

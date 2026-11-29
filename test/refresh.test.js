@@ -1469,3 +1469,14 @@ test('Raindrop cards replace manual fetch and import controls with offline statu
   delete rd.state().snapshot.items[0].article;rd.state().snapshot.items[0].articleFailed=true;r.run('onRaindropChanged(raindropState());render()');
   tools=r.get('cardContent').children.find(node=>node.className==='raindrop-reader-tools');assert.equal(tools.children[0].textContent,'Could not be saved offline. Open in browser to read.');assert.equal(tools.children[1].target,'_self');
 });
+
+test('Raindrop nested picker folders filter their subtree, preserve the view on sync, and keep counts through read and Undo',async()=>{
+  const rd=rdReaderFixture();rd.state().collections.push({id:14,title:'Reading / Essays / Long reads',parentId:13},{id:15,title:'Reading / Other',parentId:12});rd.state().collections.find(row=>row.id===13).parentId=12;
+  rd.state().snapshot.items[1].collectionId=14;rd.state().snapshot.items.push({...rd.state().snapshot.items[0],id:3,title:'Other folder article',collectionId:15});
+  const r=await reader({demo:true,raindropService:rd});r.run('openRaindrop()');
+  const group=r.get('picker').children.find(node=>node.label==='Raindrop');assert.deepEqual(group.children.map(node=>node.value),['raindrop','raindrop:13','raindrop:14','raindrop:15']);
+  r.get('picker').value='raindrop:13';await r.get('picker').onchange();assert.equal(r.run('selected'),'raindrop:13');assert.equal(r.run('stories.length'),2);assert.equal(r.get('scopeTitle').textContent,'Reading / Essays');assert.equal(r.run('scopeUnread()'),2);
+  await r.run("act('read')");assert.equal(r.run('scopeUnread()'),1);await r.get('undoToast').onclick();assert.equal(r.run('scopeUnread()'),2);await r.run('syncRaindrop()');assert.equal(r.run('selected'),'raindrop:13');assert.equal(r.run('stories.length'),2);
+  r.get('picker').value='raindrop:14';await r.get('picker').onchange();assert.equal(r.title(),'Raindrop 2');assert.equal(r.run('scopeUnread()'),1);
+  r.get('picker').value='raindrop';await r.get('picker').onchange();assert.equal(r.run('stories.length'),3);assert.equal(r.requests.length,0);
+});

@@ -105,12 +105,12 @@ test('rendered bookmark URLs permit only ordinary HTTP links without credentials
   assert.equal(bookmarkUrl('https://example.com/a'),'https://example.com/a');
 });
 
-function view(sync){
+function view(sync,options={}){
   const nodes=new Map();
   const create=()=>({textContent:'',value:'',checked:false,hidden:false,disabled:false,children:[],handlers:{},replaceChildren(){this.children=[];},append(node){this.children.push(node);},addEventListener(name,fn){this.handlers[name]=fn;}});
   const get=id=>{if(!nodes.has(id))nodes.set(id,create());return nodes.get(id);};
   const document={getElementById:get,createElement:create,addEventListener(name,fn){this[name]=fn;}};
-  const binding=bindRaindrop({document,storage:savedStorage(),sync});
+  const binding=bindRaindrop({document,storage:savedStorage(),sync,...options});
   return {get,document,binding};
 }
 
@@ -203,4 +203,40 @@ test('Settings starts article downloads automatically after sync and reports the
   const sync=publishers(f,async url=>{if(url.endsWith('/2'))throw Error('CORS');return publisherResponse();}),v=view(sync);
   await new Promise(resolve=>setImmediate(resolve));f.setRows([bookmark(1),bookmark(2),bookmark(3)]);await v.get('raindropSync').handlers.click();await v.binding.download();
   assert.match(v.get('raindropSaved').textContent,/3 bookmarks · 2 articles saved offline/);assert.equal(v.get('raindropStop').hidden,true);assert.equal(f.saved.items[1].articleFailed,true);
+});
+
+function scheduledView({paused=false,online=true,updating=false}={}){
+  let time=100000,allowed=!paused,hold=null,appUpdating=updating;
+  const calls=[],intervals=[],page=new EventTarget();page.navigator={onLine:online};page.setInterval=(callback,delay)=>intervals.push({callback,delay});
+  const state={connected:true,user:{id:42,name:'Reader'},collections:[{id:12,title:'Reading'}],collectionId:'12',nested:true,archiveId:'-99',snapshot:null,downloading:false};
+  const service={state:()=>state,restore:async()=>{calls.push('restore');state.snapshot={items:[],syncedAt:1};},refreshCollections:async()=>{calls.push('collections');},sync:async()=>{calls.push('sync');if(hold)await hold;state.snapshot={items:[],syncedAt:time};},cancel:()=>{}};
+  const v=view(service,{page,now:()=>time,canSync:()=>allowed,canDownload:()=>!appUpdating});
+  return {...v,state,calls,page,intervals,time:value=>time=value,allow:value=>allowed=value,updating:value=>appUpdating=value,hold:promise=>hold=promise};
+}
+const settle=()=>new Promise(resolve=>setImmediate(resolve));
+test('Raindrop syncs on launch, visible returns after 15 seconds, every two minutes, and reconnection',async()=>{
+  const v=scheduledView();await settle();assert.deepEqual(v.calls,['restore','collections','sync']);
+  v.time(114999);v.document.visibilitychange();await settle();assert.equal(v.calls.filter(value=>value==='sync').length,1);
+  v.time(115001);v.document.visibilitychange();await settle();assert.equal(v.calls.filter(value=>value==='sync').length,2);
+  assert.equal(v.intervals.length,1);assert.equal(v.intervals[0].delay,120000);v.intervals[0].callback();await settle();assert.equal(v.calls.filter(value=>value==='sync').length,3);
+  v.page.dispatchEvent(new Event('online'));await settle();assert.equal(v.calls.filter(value=>value==='sync').length,4);
+  v.time(131000);const event=new Event('pageshow');event.persisted=true;v.page.dispatchEvent(event);await settle();assert.equal(v.calls.filter(value=>value==='sync').length,5);
+});
+test('automatic Raindrop refresh skips hidden, busy and duplicate work without touching the cached selection',async()=>{
+  const v=scheduledView({paused:true});await settle();assert.equal(v.calls.includes('sync'),false);assert.ok(v.state.snapshot);
+  v.allow(true);v.document.visibilityState='hidden';v.intervals[0].callback();await settle();assert.equal(v.calls.includes('sync'),false);
+  v.document.visibilityState='visible';let release;v.hold(new Promise(resolve=>release=resolve));v.intervals[0].callback();await settle();
+  v.page.dispatchEvent(new Event('online'));v.document.visibilitychange();await settle();assert.equal(v.calls.filter(value=>value==='sync').length,1);release();await settle();assert.equal(v.binding.working,false);
+});
+
+test('Raindrop launch keeps cached data offline and resumes account sync after reconnect or an app update',async()=>{
+  const offline=scheduledView({online:false});await settle();assert.deepEqual(offline.calls,['restore']);assert.ok(offline.state.snapshot);
+  offline.page.navigator.onLine=true;offline.page.dispatchEvent(new Event('online'));await settle();assert.deepEqual(offline.calls,['restore','collections','sync']);
+  const updating=scheduledView({updating:true});await settle();assert.deepEqual(updating.calls,['restore']);updating.updating(false);updating.page.dispatchEvent(new Event('fieldnotes:update-state'));await settle();assert.deepEqual(updating.calls,['restore','collections','sync']);
+  updating.state.collectionId='';updating.page.dispatchEvent(new Event('online'));await settle();assert.equal(updating.calls.filter(value=>value==='sync').length,1);
+});
+test('choosing an unsynced nested view enables subcollections and downloads the tree',async()=>{
+  const f=fixture();await f.sync.connect('token');await f.sync.select('12');
+  const sync=publishers(f,async()=>publisherResponse()),v=view(sync);await settle();f.setRows([bookmark(1,13)]);
+  assert.equal(await v.binding.includeSubcollections(),true);assert.equal(sync.state().nested,true);assert.equal(sync.state().snapshot.items[0].collectionId,13);await v.binding.download();
 });
