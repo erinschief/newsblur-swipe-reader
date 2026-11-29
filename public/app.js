@@ -3,7 +3,7 @@ import {bindImageViewer} from './image-viewer.js';
 import {createOfflineLibrary,collectOfflineWindow,OFFLINE_LIMIT,offlineLimit,cachedImageSizes} from './offline.js';
 import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
-import {bindInstapaperTest} from './instapaper.js';
+import {bindRaindrop} from './raindrop-settings.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose,bindStackCount} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
@@ -13,7 +13,6 @@ import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate
 import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
 import {initSettings} from './preferences.js';
 import {createUndoToast,restoreUndoQueue,createUnreadWrites} from './undo.js';
-bindInstapaperTest({document});
 const $=id=>document.getElementById(id),card=$('card'),content=$('cardContent'),paper=$('cardPaper'),stage=$('stage'),picker=$('picker'),status=$('status'),nextCard=$('nextCard'),nextContent=$('nextContent'),nextPaper=$('nextPaper');
 const updateStackCount=bindStackCount({document,number:$('count'),digits:$('countDigits'),caption:$('countLabel'),
   reducedMotion:()=>matchMedia('(prefers-reduced-motion: reduce)').matches});
@@ -25,6 +24,7 @@ const imageViewer=bindImageViewer({
 });
 $('imageViewer').addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
 const deviceStorage={getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value),removeItem:key=>localStorage.removeItem(key)};
+const raindropSettings=bindRaindrop({document,storage:deviceStorage,onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle'))});
 const auth=createAuth({storage:deviceStorage,baseUrl:new URL('./',location.href).href});
 configureAuth(auth);
 let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:0};
@@ -2323,7 +2323,7 @@ window.addEventListener('fieldnotes:update-state',()=>{
     sync();
   });
 });
-window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=addingFeed||training.active||moveDialog.open||imageViewer.active||navigationInProgress||!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||undoToast?.active||unreadWrites.active||offline.writing||offline.saving||scopeEntryAnimation||$('login').open||$('settings').open;});
+window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=raindropSettings.syncing||addingFeed||training.active||moveDialog.open||imageViewer.active||navigationInProgress||!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||undoToast?.active||unreadWrites.active||offline.writing||offline.saving||scopeEntryAnimation||$('login').open||$('settings').open;});
 window.addEventListener('fieldnotes:save-update',()=>saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:stories[0]?.story_hash||'',scope:selected,scrollY:window.scrollY,createdAt:Date.now(),authenticated:auth.hasSession(),deckTurn,consumedDemo:demo?[...consumed]:[]}));
 for(const id of ['login','settings'])$(id).addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
 if(auth.hasSession()){

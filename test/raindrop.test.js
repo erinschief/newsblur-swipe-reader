@@ -1,0 +1,137 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {bookmarkUrl,collectionOptions,createRaindropClient,createRaindropSync} from '../public/raindrop.js';
+import {bindRaindrop} from '../public/raindrop-settings.js';
+import {createApp} from '../server.js';
+const savedStorage=()=>{const values=new Map();return {values,getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};};
+function fixture({failure,fetchImpl}={}){
+  const storage=savedStorage();let saved=null,rows=[];const calls=[];
+  const cache={read:async()=>saved,write:async value=>{if(failure?.write)throw Error('Storage full');saved=structuredClone(value);},clear:async()=>{saved=null;}};
+  const request=fetchImpl||(async(url,options)=>{
+    calls.push({url,options});if(failure?.status)return new Response('do not show private response',{status:failure.status});
+    const path=new URL(url).pathname;
+    if(path.endsWith('/user'))return Response.json({result:true,user:{_id:42,fullName:'Reader'}});
+    if(path.endsWith('/collections'))return Response.json({result:true,items:[{_id:12,title:'Reading'},{_id:20,title:'Other'}]});
+    if(path.endsWith('/collections/childrens'))return Response.json({result:true,items:[{_id:13,title:'Essays',parent:{$id:12}}]});
+    if(path.endsWith('/raindrops/12')||path.endsWith('/raindrops/13')){
+      const page=Number(new URL(url).searchParams.get('page'));
+      return Response.json({result:true,items:rows.slice(page*50,page*50+50)});
+    }
+    assert.fail('Unexpected request '+url);
+  });
+  const options={storage,cache,fetchImpl:request,pause:async()=>{},now:()=>123456789};
+  return {storage,cache,calls,options,sync:createRaindropSync(options),setRows:value=>rows=value,get saved(){return saved;}};
+}
+const bookmark=(id,collectionId=12)=>({_id:id,title:'Article '+id,link:'https://example.com/'+id,excerpt:'Description',tags:['Reading'],created:'2026-01-01T00:00:00Z',collection:{$id:collectionId},token:'never cache extra fields'});
+
+test('Raindrop requests are read-only, direct, private, and constrained to fixed API routes',async()=>{
+  const f=fixture();await f.sync.connect(' mock-token ');await f.sync.select('12');f.setRows([bookmark(1)]);await f.sync.sync();
+  for(const {url,options} of f.calls){
+    assert.equal(new URL(url).origin,'https://api.raindrop.io');assert.equal(options.method,'GET');
+    assert.equal(options.headers.Authorization,'Bearer mock-token');assert.equal(options.credentials,'omit');
+    assert.equal(options.cache,'no-store');assert.equal(options.redirect,'error');assert.equal(options.referrerPolicy,'no-referrer');
+    assert.ok(options.signal);assert.doesNotMatch(url,/mock-token/);
+  }
+  const query=new URL(f.calls.at(-1).url).searchParams;assert.equal(query.get('sort'),'created');assert.equal(query.get('nested'),'false');assert.equal(query.get('perpage'),'50');
+  assert.equal(f.sync.state().user.id,42);assert.equal(f.saved.items[0].token,undefined);
+  assert.equal(JSON.stringify(f.saved).includes('mock-token'),false);
+  assert.equal(Object.hasOwn(f.sync.state(),'token'),false);
+});
+
+test('invalid tokens and invalid collection paths never call the network',async()=>{
+  for(const token of ['', 'Bearer a','a\nb','a'.repeat(4097),'é'])assert.throws(()=>createRaindropClient(token),/Test token/);
+  const api=createRaindropClient('token',{fetchImpl:()=>assert.fail('network')});
+  for(const id of ['https://evil.example','../user',0,-99,''])await assert.rejects(api.page(id,false,0),/collection/);
+});
+
+test('collection options include nested paths, Unsorted, orphaned folders and tolerate cycles',()=>{
+  const options=collectionOptions([{_id:12,title:'Reading'},{_id:2,title:'Zebra'},{_id:9,title:'Write only',access:{level:3}}],[{_id:13,title:'Essays',parent:{$id:12}},{_id:14,title:'Orphan',parent:{$id:999}},{_id:21,title:'Cycle1',parent:{$id:22}},{_id:22,title:'Cycle2',parent:{$id:21}}]);
+  assert.equal(options[0].id,-1);assert.equal(options.find(row=>row.id===13).title,'Reading / Essays');assert.equal(options.some(row=>row.id===9),false);assert.ok(options.find(row=>row.id===21));assert.equal(options.some(row=>row.id===0||row.id===-99),false);
+});
+
+test('sync paginates, deduplicates, reconciles updates/deletions and persists an offline snapshot',async()=>{
+  const f=fixture();await f.sync.connect('token');await f.sync.select('12');
+  f.setRows([...Array.from({length:50},(_,i)=>bookmark(i+1)),bookmark(1),bookmark(51)]);
+  const progress=[];await f.sync.sync(count=>progress.push(count));assert.deepEqual(progress,[50,51]);assert.equal(f.saved.items.length,51);
+  const restored=createRaindropSync({...f.options,fetchImpl:()=>assert.fail('offline must not request')});await restored.restore();assert.equal(restored.state().snapshot.items.length,51);assert.equal(restored.state().collectionId,'12');
+  f.setRows([{...bookmark(2),title:'Updated'}]);await f.sync.sync();assert.equal(f.saved.items.length,1);assert.equal(f.saved.items[0].title,'Updated');
+  f.setRows([]);await f.sync.sync();assert.deepEqual(f.saved.items,[]);
+});
+
+test('selection, subcollection setting, and account changes cannot expose a previous snapshot',async()=>{
+  const f=fixture();await f.sync.connect('token');await f.sync.select('12');f.setRows([bookmark(1)]);await f.sync.sync();
+  await f.sync.select('13',true);assert.equal(f.saved,null);assert.equal(f.sync.state().snapshot,null);
+  f.setRows([bookmark(2,13),bookmark(3,99)]);await f.sync.sync();assert.equal(f.saved.nested,true);
+  await f.sync.connect('different-token');assert.equal(f.sync.state().collectionId,'');assert.equal(f.saved,null);assert.equal(f.sync.state().snapshot,null);
+});
+
+test('switching selection during pagination cancels and never publishes the old collection',async()=>{
+  const f=fixture();await f.sync.connect('token');await f.sync.select('12');f.setRows(Array.from({length:50},(_,i)=>bookmark(i+1)));
+  await assert.rejects(f.sync.sync(()=>{f.sync.select('13');}),/stopped/);
+  assert.equal(f.sync.state().collectionId,'13');assert.equal(f.sync.state().snapshot,null);assert.equal(f.saved,null);
+});
+
+test('disconnect stops in-flight authentication and cannot be undone by a late response',async()=>{
+  let resolve;const f=fixture({fetchImpl:()=>new Promise(done=>resolve=done)});
+  const connecting=f.sync.connect('secret');await f.sync.disconnect();resolve(Response.json({result:true,user:{_id:42,fullName:'Reader'}}));
+  await assert.rejects(connecting,/stopped/);assert.equal(f.sync.state().connected,false);assert.equal(f.storage.values.size,0);assert.equal(f.saved,null);
+});
+
+test('authentication failures remove local credentials and data, rate limits preserve the saved snapshot',async()=>{
+  const failure={},f=fixture({failure});await f.sync.connect('secret');await f.sync.select('12');f.setRows([bookmark(1)]);await f.sync.sync();
+  failure.status=429;await assert.rejects(f.sync.sync(),/rate limiting/);assert.equal(f.saved.items.length,1);assert.equal(f.sync.state().connected,true);
+  failure.status=401;await assert.rejects(f.sync.sync(),/revoked/);assert.equal(f.sync.state().connected,false);assert.equal(f.saved,null);assert.equal(f.storage.values.size,0);
+});
+
+test('network, storage, and malformed data failures do not replace the last successful snapshot',async()=>{
+  const failure={},f=fixture({failure});await f.sync.connect('token');await f.sync.select('12');f.setRows([bookmark(1)]);await f.sync.sync();
+  f.setRows([bookmark(2)]);failure.write=true;await assert.rejects(f.sync.sync(),/Storage full/);assert.equal(f.sync.state().snapshot.items[0].id,1);assert.equal(f.saved.items[0].id,1);
+  failure.write=false;f.setRows([bookmark(3,20)]);await assert.rejects(f.sync.sync(),/outside/);assert.equal(f.saved.items[0].id,1);
+  for(const response of [new Response('not json'),Response.json({result:true,items:null}),Response.json({result:false,errorMessage:'private-provider-error'})]){
+    const client=createRaindropClient('token',{fetchImpl:async()=>response});await assert.rejects(client.page(12,false,0),/response|confirm/);
+  }
+  await assert.rejects(createRaindropClient('token',{fetchImpl:async()=>{throw Error('secret');}}).account(),/connection/);
+});
+
+test('blocked credential storage does not leave a connected session',async()=>{
+  const f=fixture();f.storage.setItem=()=>{throw Error('blocked');};
+  await assert.rejects(f.sync.connect('secret'),/local website storage/);assert.equal(f.sync.state().connected,false);
+});
+
+test('rendered bookmark URLs permit only ordinary HTTP links without credentials',()=>{
+  for(const value of ['javascript:alert(1)','data:text/html,test','https://user:secret@example.com','not a url'])assert.equal(bookmarkUrl(value),'');
+  assert.equal(bookmarkUrl('https://example.com/a'),'https://example.com/a');
+});
+
+function view(sync){
+  const nodes=new Map();
+  const create=()=>({textContent:'',value:'',checked:false,hidden:false,disabled:false,children:[],handlers:{},replaceChildren(){this.children=[];},append(node){this.children.push(node);},addEventListener(name,fn){this.handlers[name]=fn;}});
+  const get=id=>{if(!nodes.has(id))nodes.set(id,create());return nodes.get(id);};
+  const document={getElementById:get,createElement:create,addEventListener(name,fn){this[name]=fn;}};
+  bindRaindrop({document,storage:savedStorage(),sync});
+  return {get,document};
+}
+
+test('settings connects, remembers the selected collection, renders safe content and disconnects',async()=>{
+  const f=fixture(),v=view(f.sync);v.get('raindropToken').value='secret';await v.get('raindropConnectForm').handlers.submit({preventDefault(){}});
+  assert.equal(v.get('raindropToken').value,'');assert.equal(v.get('raindropConnectForm').hidden,true);
+  v.get('raindropCollection').value='12';await v.get('raindropCollection').handlers.change();assert.equal(f.sync.state().collectionId,'12');
+  f.setRows([{...bookmark(1),title:'<script>title</script>',excerpt:'<img onerror=alert(1)>',link:'javascript:alert(1)'}]);
+  await v.get('raindropSync').handlers.click();const item=v.get('raindropBookmarks').children[0];
+  assert.equal(item.children[0].textContent,'<script>title</script>');assert.equal(item.children[0].href,undefined);assert.equal(item.children[1].textContent,'<img onerror=alert(1)>');
+  assert.match(v.get('raindropSaved').textContent,/1 bookmark/);
+  await v.get('raindropDisconnect').handlers.click();assert.equal(v.get('raindropControls').hidden,true);assert.equal(f.sync.state().connected,false);
+});
+
+test('static host serves Raindrop assets, excludes Instapaper, and permits only the fixed Raindrop origin',async()=>{
+  const server=createApp();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try{
+    const base='http://127.0.0.1:'+server.address().port,response=await fetch(base);
+    const html=await response.text();assert.match(html,/id="raindropCollection"/);assert.doesNotMatch(html,/instapaper/i);
+    assert.match(response.headers.get('content-security-policy'),/https:\/\/api.raindrop.io/);assert.match(html,/https:\/\/api.raindrop.io/);
+    for(const file of ['raindrop.js','raindrop-settings.js'])assert.equal((await fetch(base+'/'+file)).status,200);
+    assert.equal((await fetch(base+'/instapaper.js')).status,404);
+    const sw=await readFile(new URL('../public/sw.js',import.meta.url),'utf8');assert.match(sw,/'raindrop.js','raindrop-settings.js'/);assert.doesNotMatch(sw,/instapaper/);
+  }finally{await new Promise(resolve=>server.close(resolve));}
+});
