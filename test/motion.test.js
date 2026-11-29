@@ -85,31 +85,70 @@ test('a next-folder deck continues upward from its release offset without a fade
  await riseStack({animate:()=>assert.fail()},{fromY:420,reducedMotion:true}).finished;await riseStack({animate:()=>assert.fail()},{fromY:0}).finished;
 });
 
-test('the count rolls changed digits in the correct direction and clears old motion on a scope change',async()=>{
-  const calls=[];
-  const element=()=>({children:[],setAttribute(){},append(...children){this.children.push(...children);},
-    replaceChildren(...children){this.children=children;},
-    animate(frames){
-      let finish;
-      const animation={frames,finished:new Promise(resolve=>{finish=resolve;}),finish,cancel(){this.cancelled=true;finish();}};
-      calls.push(animation);return animation;
-    }
-  });
+function stackCountTest(){
+  const callbacks=new Map();
+  let nextFrame=0,reduced=false;
+  const element=()=>({children:[],style:{},setAttribute(){},append(...children){this.children.push(...children);},
+    replaceChildren(...children){this.children=children;}});
+  const defaultView={
+    requestAnimationFrame(callback){callbacks.set(++nextFrame,callback);return nextFrame;},
+    cancelAnimationFrame(id){callbacks.delete(id);}
+  };
   const number=element(),digits=element();
-  const setCount=bindStackCount({document:{createElement:element},number,digits,caption:element(),reducedMotion:()=>false});
-  setCount(98,'all',false);
-  assert.equal(calls.length,0);
-  setCount(99,'all',true);
-  assert.equal(calls.length,2);
-  assert.match(calls[0].frames[1].transform,/translateY\(-100%\)/);
-  assert.match(calls[1].frames[0].transform,/translateY\(100%\)/);
-  calls.forEach(call=>call.finish());await Promise.resolve();await Promise.resolve();
-  setCount(98,'all',true);
-  assert.equal(calls.length,4);
-  assert.match(calls[2].frames[1].transform,/translateY\(100%\)/);
-  assert.match(calls[3].frames[0].transform,/translateY\(-100%\)/);
-  setCount(7,'feed:1',true);
-  assert.ok(calls.slice(2).every(call=>call.cancelled));
-  assert.equal(number.textContent,'7');
-  assert.equal(digits.children.map(child=>child.textContent).join(''),'7');
+  const setCount=bindStackCount({document:{createElement:element,defaultView},number,digits,caption:element(),reducedMotion:()=>reduced});
+  return {number,digits,setCount,callbacks,reduce(){reduced=true;},
+    advance(timestamp){const pending=[...callbacks.values()];callbacks.clear();pending.forEach(callback=>callback(timestamp));},
+    read:()=>digits.children.map(child=>child.textContent).join(''),
+    face:index=>digits.children.map(column=>column.children[index].textContent).join('').trim()};
+}
+
+test('a fifteen-count roll traverses each number and moves higher digits at carries and borrows',()=>{
+  for(const [from,to] of [[97,112],[112,97]]){
+    const counter=stackCountTest();
+    counter.setCount(from,'all',false);
+    counter.setCount(to,'all',true);
+    counter.advance(0);
+    assert.equal(counter.number.textContent,String(to));
+    const sign=Math.sign(to-from);
+    for(let step=0;step<15;step++){
+      counter.advance(step*60+30);
+      const before=from+sign*step,after=before+sign;
+      assert.equal(counter.face(0),String(Math.min(before,after)));
+      assert.equal(counter.face(1),String(Math.max(before,after)));
+      const movingPlaces=counter.digits.children.map(column=>Boolean(column.children[0].style.transform));
+      const lower=String(Math.min(before,after)).padStart(3),higher=String(Math.max(before,after)).padStart(3);
+      assert.deepEqual(movingPlaces,Array.from(lower,(digit,index)=>digit!==higher[index]));
+    }
+    counter.advance(900);
+    assert.equal(counter.read(),String(to));
+    assert.equal(counter.callbacks.size,0);
+  }
+});
+
+test('the unread count reverses from its current pose and clears old motion on scope changes or reduced motion',()=>{
+  const counter=stackCountTest();
+  counter.setCount(98,'all',false);
+  assert.equal(counter.callbacks.size,0);
+  counter.setCount(99,'all',true);
+  counter.advance(0);
+  counter.advance(60);
+  const outgoing=counter.digits.children.at(-1).children[0];
+  const position=()=>parseFloat(outgoing.style.transform.slice('translateY('.length));
+  const beforeReverse=position();
+  assert.ok(beforeReverse<0);
+  counter.setCount(98,'all',true);
+  assert.equal(counter.callbacks.size,1);
+  counter.advance(60);
+  assert.equal(position(),beforeReverse);
+  counter.advance(100);
+  assert.ok(position()>beforeReverse);
+  counter.setCount(7,'feed:1',true);
+  assert.equal(counter.callbacks.size,0);
+  assert.equal(counter.number.textContent,'7');
+  assert.equal(counter.read(),'7');
+  counter.setCount(12,'feed:1',true);
+  counter.reduce();
+  counter.setCount(12,'feed:1',true);
+  assert.equal(counter.callbacks.size,0);
+  assert.equal(counter.read(),'12');
 });

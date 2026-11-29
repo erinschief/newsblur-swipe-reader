@@ -7,7 +7,8 @@ export function cardFrame({axis='horizontal',dx=0,dy=0,pose,height}){
 }
 
 export function bindStackCount({document,number,digits,caption,reducedMotion}){
-  let shown=null,target=null,scope=null,active=null;
+  const page=document.defaultView;
+  let position=null,target=null,scope=null,frame=null,columns=[];
   function digit(text,className=''){
     const node=document.createElement('span');node.className=className;node.textContent=text;return node;
   }
@@ -17,7 +18,7 @@ export function bindStackCount({document,number,digits,caption,reducedMotion}){
     const context=document.createElement('canvas').getContext?.('2d');
     if(!context)return;
     function ink(node,text){
-      const style=document.defaultView.getComputedStyle(node);
+      const style=page.getComputedStyle(node);
       context.font=`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
       return context.measureText(text);
     }
@@ -30,53 +31,72 @@ export function bindStackCount({document,number,digits,caption,reducedMotion}){
   if(typeof ResizeObserver!=='undefined')new ResizeObserver(alignEdge).observe(digits);
   document.fonts?.ready.then(alignEdge);
   function show(value){
-    const first=shown===null;
+    const first=position===null;
     digits.replaceChildren(...Array.from(String(value),character=>digit(character)));
-    shown=value;
+    position=value;
+    columns=[];
     if(first)alignEdge();
   }
-  function roll(){
-    if(active||shown===target)return;
-    if(reducedMotion()||!digits.animate){show(target);return;}
-    const next=target,sign=next>shown?1:-1;
-    const width=Math.max(String(shown).length,String(next).length);
-    const before=String(shown).padStart(width),after=String(next).padStart(width);
-    const columns=Array.from(before,(character,index)=>{
-      if(character===after[index])return digit(character);
-      const column=digit('');
-      column.append(digit(character,'stack-count-face'),digit(after[index],'stack-count-face'));
-      return column;
-    });
-    digits.replaceChildren(...columns);
-    const animations=[];
+  function stop(){
+    if(frame!==null)page.cancelAnimationFrame(frame);
+    frame=null;
+  }
+  function paint(value){
+    const lower=Math.floor(value),progress=value-lower;
+    const before=String(lower).padStart(columns.length);
+    const after=progress?String(lower+1).padStart(columns.length):before;
+    // Both directions use the same two faces between adjacent counts. Higher
+    // places only move when this step crosses their carry or borrow boundary.
     const transform=y=>`translateY(${y*100}%) rotateX(${-y*34}deg)`;
-    const timing={duration:280,easing:'cubic-bezier(.2,.72,.22,1)',fill:'both'};
-    for(const column of columns){
-      if(!column.children.length)continue;
-      const [outgoing,incoming]=column.children;
-      animations.push(
-        outgoing.animate([{transform:transform(0),opacity:1},{transform:transform(-sign),opacity:0}],timing),
-        incoming.animate([{transform:transform(sign),opacity:0},{transform:transform(0),opacity:1}],timing)
-      );
-    }
-    active=animations;
-    Promise.allSettled(animations.map(animation=>animation.finished)).then(()=>{
-      if(active!==animations)return;
-      active=null;show(next);roll();
+    columns.forEach(({outgoing,incoming},index)=>{
+      if(outgoing.textContent!==before[index])outgoing.textContent=before[index];
+      if(incoming.textContent!==after[index])incoming.textContent=after[index];
+      const rolling=before[index]!==after[index];
+      outgoing.style.transform=rolling?transform(-progress):'';
+      outgoing.style.opacity=rolling?1-progress:1;
+      incoming.style.transform=rolling?transform(1-progress):'';
+      incoming.style.opacity=rolling?progress:0;
     });
   }
+  function roll(){
+    stop();
+    if(position===target){show(target);return;}
+    const from=position,to=target,distance=Math.abs(to-from);
+    const width=String(Math.max(Math.ceil(from),to)).length;
+    if(columns.length<width){
+      columns=Array.from({length:width},()=>{
+        const column=digit(''),outgoing=digit('','stack-count-face'),incoming=digit('','stack-count-face');
+        column.append(outgoing,incoming);
+        return {column,outgoing,incoming};
+      });
+      paint(from);
+      digits.replaceChildren(...columns.map(({column})=>column));
+    }
+    const duration=Math.min(1500,180+48*distance);
+    let start;
+    function tick(timestamp){
+      start??=timestamp;
+      const elapsed=(timestamp-start)/duration;
+      if(elapsed>=1){frame=null;show(to);return;}
+      const progress=distance<=1?1-(1-elapsed)**3:elapsed;
+      position=from+(to-from)*progress;
+      paint(position);
+      frame=page.requestAnimationFrame(tick);
+    }
+    frame=page.requestAnimationFrame(tick);
+  }
   return (value,nextScope,animate)=>{
-    if(value!==target){
+    const changed=value!==target;
+    if(changed){
       target=value;
       number.textContent=String(value);
       number.setAttribute('aria-label',`${value} unread articles in stack`);
     }
-    if(scope!==nextScope||!animate||reducedMotion()){
+    if(scope!==nextScope||!animate||reducedMotion()||!page?.requestAnimationFrame){
       scope=nextScope;
-      const animations=active;active=null;
-      animations?.forEach(animation=>animation.cancel());
-      if(shown!==target||animations)show(target);
-    }else roll();
+      stop();
+      if(position!==target||columns.length)show(target);
+    }else if(changed)roll();
   };
 }
 
