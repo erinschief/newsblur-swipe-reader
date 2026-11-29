@@ -1,5 +1,5 @@
 import {requestSignal} from './auth.js';
-import {fetchArticle,extractArticle} from './article-reader.js';
+import {fetchArticle} from './article-reader.js';
 const API='https://api.raindrop.io/rest/v1',KEY='fieldnotes.raindrop.connection';
 const validId=id=>Number.isSafeInteger(Number(id))&&(Number(id)>0||String(id)==='-1');
 const tokenValue=value=>{const token=value.trim();if(!token||token.length>4096||/[^\x21-\x7e]/.test(token))throw new Error('Enter the Raindrop Test token only, without “Bearer” or spaces.');return token;};
@@ -92,15 +92,16 @@ const wait=(ms,signal)=>new Promise((resolve,reject)=>{
   signal.addEventListener('abort',aborted,{once:true});
 });
 export function createRaindropSync({storage,cache=createRaindropCache(),fetchImpl=fetch,now=Date.now,pause=wait}={}){
-  let saved=null,snapshot=null,generation=0,active=null,articleWrites=Promise.resolve();
+  let saved=null,snapshot=null,generation=0,active=null,articleWrites=Promise.resolve(),downloadJob=null;
+  const articleRequests=new Map();
   try{
     const value=JSON.parse(storage.getItem(KEY)||'null');
     if(value?.user?.id>0&&Array.isArray(value.collections)&&typeof value.token==='string'){
       tokenValue(value.token);saved={...value,collectionId:validId(value.collectionId)?String(value.collectionId):'',nested:value.nested===true,archiveId:value.archiveId===''?'':validId(value.archiveId)||String(value.archiveId)==='-99'?String(value.archiveId):'-99'};
     }
   }catch{/* Invalid or blocked storage starts disconnected. */}
-  const state=()=>({connected:Boolean(saved),user:saved?.user,collections:saved?.collections||[],collectionId:saved?.collectionId||'',nested:saved?.nested===true,archiveId:saved?.archiveId||'',snapshot});
-  const cancel=()=>{generation++;active?.abort();active=null;};
+  const state=()=>({connected:Boolean(saved),user:saved?.user,collections:saved?.collections||[],collectionId:saved?.collectionId||'',nested:saved?.nested===true,archiveId:saved?.archiveId||'',snapshot,downloading:Boolean(downloadJob)});
+  const cancel=()=>{generation++;active?.abort();active=null;downloadJob?.controller.abort();downloadJob=null;for(const request of articleRequests.values())request.controller.abort();articleRequests.clear();};
   const check=version=>{if(version!==generation)throw new Error('Raindrop sync stopped.');};
   const write=value=>{try{storage.setItem(KEY,JSON.stringify(value));}catch{throw new Error('Allow local website storage to remember your Raindrop connection.');}saved=value;};
   const client=()=>createRaindropClient(saved.token,{fetchImpl});
@@ -109,27 +110,58 @@ export function createRaindropSync({storage,cache=createRaindropCache(),fetchImp
     throw error;
   }
   function archiveAllowed(id){return String(id)==='-99'||archiveCollections(saved?.collections||[],saved?.collectionId,saved?.nested).some(row=>String(row.id)===String(id));}
-  function commitArticle(id,article,version){
+  function commitArticle(id,patch,version){
     const task=articleWrites.catch(()=>{}).then(async()=>{
       check(version);
       if(!snapshot?.items.some(row=>row.id===id))throw new Error('This bookmark is no longer in the selected collection.');
-      const next={...snapshot,items:snapshot.items.map(row=>row.id===id?{...row,article}:row)};
-      await cache.write(next);check(version);snapshot=next;return article;
+      const next={...snapshot,items:snapshot.items.map(row=>row.id===id?{...row,...patch}:row)};
+      await cache.write(next);check(version);snapshot=next;return patch.article;
     });articleWrites=task;return task;
   }
+  async function article(id,{retry=false}={}){
+    if(!saved||!snapshot)throw new Error('Sync the collection before downloading article text.');
+    const item=snapshot.items.find(row=>row.id===id),version=generation;
+    if(!item)throw new Error('This bookmark is no longer available.');
+    if(item.article)return item.article;
+    if(item.articleFailed&&!retry)throw new Error('Could not be saved offline. Open in browser to read.');
+    const existing=articleRequests.get(id);if(existing)return existing.task;
+    const controller=new AbortController(),request={controller,task:null};
+    request.task=(async()=>{
+      try{
+        const result=await fetchArticle(item.link,{fetchImpl,signal:controller.signal});check(version);
+        return await commitArticle(id,{article:{...result,savedAt:now()},articleFailed:false},version);
+      }catch(error){
+        if(version!==generation||controller.signal.aborted)throw new DOMException('Article download cancelled.','AbortError');
+        await commitArticle(id,{articleFailed:true},version);throw error;
+      }finally{if(articleRequests.get(id)===request)articleRequests.delete(id);}
+    })();articleRequests.set(id,request);return request.task;
+  }
+  function downloadArticles(onProgress=()=>{}){
+    if(downloadJob)return downloadJob.task;
+    if(!saved||!snapshot)return Promise.resolve(state());
+    const version=generation,controller=new AbortController(),job={controller,task:null};downloadJob=job;
+    const pending=snapshot.items.filter(item=>!item.article&&!item.articleFailed),progress={total:pending.length,finished:0,saved:0,failed:0};let cursor=0;
+    const notify=()=>onProgress(state(),{...progress});
+    job.task=Promise.resolve().then(async()=>{
+      notify();
+      async function worker(){
+        while(cursor<pending.length){
+          check(version);if(controller.signal.aborted)return;
+          const item=pending[cursor++];
+          try{await article(item.id,{retry:true});progress.saved++;}
+          catch(error){if(version!==generation||controller.signal.aborted)throw error;progress.failed++;}
+          check(version);progress.finished++;notify();
+        }
+      }
+      try{await Promise.all([worker(),worker()]);return state();}
+      finally{if(downloadJob===job){downloadJob=null;notify();}}
+    });return job.task;
+  }
   return {
-    state,cancel,
+    state,cancel,article,downloadArticles,
     async setArchiveCollection(id){
       if(!saved||id!==''&&!archiveAllowed(id))throw new Error('Choose an Archive collection outside the synced folder tree.');
       write({...saved,archiveId:String(id)});return state();
-    },
-    async article(id,html){
-      if(!saved||!snapshot)throw new Error('Sync the collection before downloading article text.');
-      const item=snapshot.items.find(row=>row.id===id),version=generation;
-      if(!item)throw new Error('This bookmark is no longer available.');
-      if(html===undefined&&item.article)return item.article;
-      const result=html===undefined?await fetchArticle(item.link,{fetchImpl}):{...extractArticle(html,item.link),source:'import'};
-      check(version);return commitArticle(id,{...result,savedAt:now()},version);
     },
     async archive(id){
       if(!saved||!archiveAllowed(saved.archiveId))throw new Error('Choose an Archive destination in Raindrop settings before marking read.');

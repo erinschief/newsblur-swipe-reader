@@ -1462,3 +1462,10 @@ test('cancelled native sharing leaves Raindrop bookmarks in the reading folder',
   const rd=rdReaderFixture(),r=await reader({demo:true,raindropService:rd,share:async()=>{throw Object.assign(Error('Cancelled'),{name:'AbortError'});}});r.run('openRaindrop()');
   await r.run("act('share')");assert.equal(r.title(),'Raindrop 1');assert.equal(rd.calls.length,0);assert.match(r.get('status').textContent,/Share cancelled/);
 });
+
+test('Raindrop cards replace manual fetch and import controls with offline status and a browser link',async()=>{
+  const rd=rdReaderFixture(),r=await reader({demo:true,raindropService:rd});r.run('openRaindrop()');
+  let tools=r.get('cardContent').children.find(node=>node.className==='raindrop-reader-tools');assert.equal(tools.children[0].textContent,'Saved offline.');assert.equal(tools.children[1].textContent,'Open in browser');assert.equal(tools.children[1].href,'https://publisher.example/1');assert.equal(tools.children.length,2);
+  delete rd.state().snapshot.items[0].article;rd.state().snapshot.items[0].articleFailed=true;r.run('onRaindropChanged(raindropState());render()');
+  tools=r.get('cardContent').children.find(node=>node.className==='raindrop-reader-tools');assert.equal(tools.children[0].textContent,'Could not be saved offline. Open in browser to read.');assert.equal(tools.children[1].target,'_self');
+});
