@@ -142,6 +142,16 @@ test('feed moves use full folder paths, including an empty path for the root',()
   assert.throws(()=>requestFor('move-feed',{feed:42,from:[[]],to:['']}),/valid/);
 });
 
+test('renaming a feed posts its id and editable title to NewsBlur',()=>{
+  const {url,options}=requestFor('rename-feed',{feed:'42',title:'  Puzzle Digest 📧  '});
+  assert.equal(url,'https://www.newsblur.com/reader/rename_feed');
+  assert.equal(options.method,'POST');
+  assert.equal(options.body.get('feed_id'),'42');
+  assert.equal(options.body.get('feed_title'),'Puzzle Digest 📧');
+  assert.throws(()=>requestFor('rename-feed',{feed:'sample',title:'Name'}),/valid feed title/);
+  assert.throws(()=>requestFor('rename-feed',{feed:'42',title:'  '}),/valid feed title/);
+});
+
 test('only extraction retries request a fresh NewsBlur parse',()=>{
   const normal=new URL(requestFor('text?hash=1%3Aabc').url);
   const retry=new URL(requestFor('text?hash=1%3Aabc&force=true').url);

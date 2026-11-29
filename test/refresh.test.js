@@ -135,6 +135,39 @@ test('Move Feed includes empty nested folders and applies a confirmed root move 
   assert.equal(r.run('JSON.stringify(feedFolderPaths(rawFolders,1))'),'[[]]');
 });
 
+test('the feed title editor appends the email marker and updates the current and next cards after a confirmed save',async()=>{
+  const r=await reader(),dialog=r.get('editFeed'),input=r.get('editFeedTitle');
+  dialog.showModal=()=>{dialog.open=true;};dialog.close=()=>{dialog.open=false;};
+  input.setSelectionRange=(start,end)=>{input.selectionStart=start;input.selectionEnd=end;};
+  r.requests[0].resolve(metadata(2));await flush();
+  r.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});await flush();
+  const meta=id=>r.get(id).children.find(node=>node.className==='meta');
+  const actions=meta('cardContent').children.find(node=>node.className==='train-story-control');
+  assert.deepEqual(actions.children.map(node=>node.attributes['aria-label']||node.textContent),[' · ','Edit feed title',' · ','Move feed',' · ','Train from story']);
+  const pencil=actions.children[1];
+  r.documentHandlers.click({target:{closest:selector=>selector==='button[data-edit-feed]'?pencil:null},button:0,detail:1});
+  assert.equal(dialog.open,true);
+  assert.equal(input.value,'Fixture feed');
+  input.onfocus();assert.equal(input.selectionStart,input.value.length);
+  r.get('appendFeedEmail').onclick();r.get('appendFeedEmail').onclick();
+  assert.equal(input.value,'Fixture feed 📧');
+  const title=r.get('cardContent').children[0],nextTitle=r.get('nextContent').children[0];
+  r.run('window.scrollY=430');
+  const save=r.get('editFeedForm').onsubmit({preventDefault(){}});
+  await r.get('editFeedForm').onsubmit({preventDefault(){}});
+  assert.equal(r.requests.length,3);
+  assert.equal(r.requests[2].path,'rename-feed');
+  assert.equal(JSON.stringify(r.requests[2].body),'{"feed":"1","title":"Fixture feed 📧"}');
+  r.requests[2].resolve({code:1});await save;
+  assert.equal(dialog.open,false);
+  assert.equal(r.get('cardContent').children[0],title);
+  assert.equal(r.get('nextContent').children[0],nextTitle);
+  assert.equal(r.run('window.scrollY'),430);
+  assert.equal(meta('cardContent').dataset.byline,'Fixture feed 📧');
+  assert.equal(meta('nextContent').dataset.byline,'Fixture feed 📧');
+  assert.match(r.get('picker').textContent,/Fixture feed 📧/);
+});
+
 test('empty-feed copy distinguishes refresh, failure, stale positive counts, and confirmed completion',()=>{
   assert.equal(logic.emptyFeedState().title,'Refreshing feed…');
   assert.equal(logic.emptyFeedState({checked:true,refreshing:true}).kind,'refreshing');
@@ -368,6 +401,31 @@ test('a short buffer refills once in the background while deferred cards keep cy
 test('successful sharing can undo its read state without sharing twice; cancellation creates no toast',async()=>{
   let shares=0;const r=await reader({demo:true,share:async()=>{shares++;}}),first=r.title();r.run('dragging=gestureActive=true;');await r.run("act('share',-130)");await r.get('undoToast').onclick();assert.equal(r.title(),first);assert.equal(shares,1);assert.equal(r.run('menu.total'),3);
   const cancelled=await reader({demo:true,share:async()=>{throw Object.assign(new Error('Cancelled'),{name:'AbortError'});}}),before=cancelled.title();cancelled.run('dragging=gestureActive=true;');await cancelled.run("act('share',-130)");assert.equal(cancelled.title(),before);assert.equal(cancelled.get('undoToast').hidden,true);
+});
+
+test('a denied share swipe offers a tap and leaves the story unread until that tap shares successfully',async()=>{
+  const attempts=[];
+  const r=await reader({demo:true,share:async data=>{
+    attempts.push(data.url);
+    if(attempts.length===1)throw new DOMException('Swipe has no activation','NotAllowedError');
+  }});
+  const initial=r.title(),card=r.get('card'),retry=r.get('shareRetry');
+  const point=x=>({identifier:1,clientX:x,clientY:360});
+  function gesture(type,x){
+    const touch=point(x);
+    card.handlers[type]({touches:type==='touchend'?[]:[touch],changedTouches:[touch],target:card,cancelable:true,preventDefault(){}});
+  }
+  gesture('touchstart',295);gesture('touchmove',145);gesture('touchend',145);
+  await flush();
+  assert.equal(r.title(),initial);
+  assert.equal(r.run('menu.total'),3);
+  assert.equal(retry.hidden,false);
+  assert.equal(retry.style.top,'360px');
+  retry.onclick();await flush();
+  assert.notEqual(r.title(),initial);
+  assert.equal(r.run('menu.total'),2);
+  assert.equal(retry.hidden,true);
+  assert.deepEqual(attempts,['https://example.com/?story=0','https://example.com/?story=0']);
 });
 
 test('footer-button reads offer Undo and failed marks leave the story in place',async()=>{
@@ -699,7 +757,7 @@ test('article titles link to their story and feed titles link only to available 
   r.run("feeds['1'].feed_link='https://publisher.example.test/';fillStory(document.getElementById('linkFixture'),{story_title:'Read this',story_feed_id:'1',story_authors:'Writer',story_permalink:'https://publisher.example.test/story',story_content:'Body'})");
   const title=r.get('linkFixture').children[0],meta=r.get('linkFixture').children.find(node=>node.className==='meta');
   assert.equal(title.children[0].tagName,'a');assert.equal(title.children[0].href,'https://publisher.example.test/story');assert.equal(title.textContent,'Read this');
-  const feed=meta.children.find(node=>node.className==='feed-homepage');assert.equal(feed.href,'https://publisher.example.test/');assert.equal(feed.textContent,'The Everyday');assert.equal(feed.rel,'noopener noreferrer');assert.equal(feed.target,'_self');
+  const feed=meta.children[0].children.find(node=>node.className==='feed-homepage');assert.equal(feed.href,'https://publisher.example.test/');assert.equal(feed.textContent,'The Everyday');assert.equal(feed.rel,'noopener noreferrer');assert.equal(feed.target,'_self');
   assert.equal(meta.children.some(node=>node.className==='open-original'),false);
 });
 
@@ -807,7 +865,7 @@ test('feed homepage touches navigate after Back without needing a synthesized cl
   const r=await reader({demo:true});await flush();r.run("feeds['1'].feed_link='https://publisher.example.test/';render();window.opened=[]");
   const restore=()=>r.run("(()=>{const event=new Event('pageshow');event.persisted=true;window.dispatchEvent(event);})()");
   for(let round=0;round<2;round++){
-    const link=r.get('cardContent').children.find(node=>node.className==='meta').children.find(node=>node.className==='feed-homepage');
+    const link=r.get('cardContent').children.find(node=>node.className==='meta').children[0].children.find(node=>node.className==='feed-homepage');
     const target={closest:selector=>selector==='a'?link:null},point=(x,y)=>({identifier:1,clientX:x,clientY:y});let prevented=false;
     r.get('card').handlers.touchstart({target,touches:[point(200,300)],changedTouches:[point(200,300)]});r.get('card').handlers.touchmove({target,cancelable:true,preventDefault:()=>prevented=true,touches:[point(202,303)]});assert.equal(prevented,true);
     const before=r.run('window.opened.length');r.get('card').handlers.touchend({target,cancelable:true,preventDefault:()=>prevented=true,touches:[],changedTouches:[point(202,303)]});assert.equal(prevented,true);assert.equal(r.run('window.opened.length'),before+1);assert.equal(r.run('window.opened.at(-1)[0]'),link.href);
@@ -1276,7 +1334,7 @@ test('the puzzle button opens feed training, stages real story tags, and verifie
   const meta=r.get('cardContent').children.find(node=>node.className==='meta');
   const control=meta.children.find(node=>node.className==='train-story-control');
   assert.equal(control.children[0].textContent,' · ');
-  const button=control.children[1],target={closest:selector=>selector==='button[data-train-story]'?button:null};
+  const button=control.children.find(node=>node.dataset.trainStory),target={closest:selector=>selector==='button[data-train-story]'?button:null};
   r.documentHandlers.click({target,button:0,detail:1});
   assert.equal(r.get('training').open,true);
   assert.equal(r.get('trainingFeedName').textContent,'Fixture feed');
