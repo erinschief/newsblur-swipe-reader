@@ -37,7 +37,7 @@ class Element{
 const metadata=count=>({feeds:{1:{feed_title:'Fixture feed',active:true,nt:count}},folders:[{Fixture:[1]}]});
 const story=hash=>({story_hash:hash,story_feed_id:'1',story_title:'Story '+hash,story_timestamp:100,read_status:0,story_content:'<p>'+'Test article. '.repeat(100)+'</p>'});
 const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
-async function reader({demo=false,share,updating=false,offlineBackend,online=true,deviceStorage:providedStorage}={}){
+async function reader({demo=false,share,updating=false,offlineBackend,online=true,deviceStorage:providedStorage,animateCount=false}={}){
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
   const trainingDialog=get('training');
   trainingDialog.showModal=()=>{trainingDialog.open=true;};
@@ -50,9 +50,18 @@ async function reader({demo=false,share,updating=false,offlineBackend,online=tru
   const storage=providedStorage||{getItem:()=>null,setItem:()=>{},removeItem:()=>{}},sessionValues=new Map();
   const session={getItem:key=>sessionValues.get(key)||null,setItem:(key,value)=>sessionValues.set(key,value),removeItem:key=>sessionValues.delete(key)};
   const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...offlineModule,...raindrop,bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createElementNS:(namespace,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
+  const countFrames=new Map();
+  if(animateCount){
+    let frame=0;
+    context.document.defaultView={
+      requestAnimationFrame(callback){countFrames.set(++frame,callback);return frame;},
+      cancelAnimationFrame(id){countFrames.delete(id);}
+    };
+    context.bindStackCount=options=>motion.bindStackCount({...options,reducedMotion:()=>false});
+  }
   const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
   vm.runInContext('"use strict";\n'+source,context);
-  return {get,requests,timers,documentHandlers,setArrowDirection(value){arrowDirection=value;applyDirections();},get tidyOptions(){return tidyOptions;},update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent||(!get('feedRead').hidden?get('feedReadTitle').textContent:undefined)};
+  return {get,requests,timers,documentHandlers,paintCount(timestamp){const queued=[...countFrames.values()];countFrames.clear();queued.forEach(callback=>callback(timestamp));},setArrowDirection(value){arrowDirection=value;applyDirections();},get tidyOptions(){return tidyOptions;},update(active,phase='downloading'){page.fieldnotesUpdate={active,phase,message:active?'Updating app · '+phase+'…':''};page.dispatchEvent(new Event('fieldnotes:update-state'));},retry:()=>retry(),navigator:context.navigator,run:source=>vm.runInContext(source,context),title:()=>get('cardContent').children.find(child=>child.tagName==='h1')?.textContent||(!get('feedRead').hidden?get('feedReadTitle').textContent:undefined)};
 }
 
 test('article cleanup keeps styled photos without dimensions and removes explicit tracking pixels',async()=>{
@@ -193,7 +202,7 @@ test('an uncached folder renders its first story before metadata or extracted te
 });
 
 test('recent All Unread stories seed a folder while its background check removes stale articles',async()=>{
-  const r=await reader();
+  const r=await reader({animateCount:true});
   const account=metadata(5);
   account.feeds[2]={feed_title:'Second feed',active:true,nt:2};
   account.folders.push({Second:[2]});
@@ -204,16 +213,43 @@ test('recent All Unread stories seed a folder while its background check removes
   const obsolete=r.retry();
   r.get('picker').value='folder:["Second"]';r.get('picker').onchange();
   assert.equal(r.title(),'Story Old');
+  assert.equal(r.get('countDigits').textContent,'2','the picker establishes the new folder count');
   await obsolete;await flush();
   assert.equal(r.requests[2].signal.aborted,true);
   r.requests[3].resolve({stories:[newer],has_more:false});
   r.requests[4].resolve({...account,feeds:{...account.feeds,2:{...account.feeds[2],nt:1}}});await flush();
   assert.equal(r.title(),'Story New');
   assert.equal(r.get('count').textContent,'1');
+  r.paintCount(0);r.paintCount(60);
+  assert.match(r.get('countDigits').children[0].children[1].style.transform,/translateY\([\d.]+%\)/);
   assert.equal(r.run("stories.some(story=>story.story_hash==='Old')"),false);
   r.get('picker').value='all';r.get('picker').onchange();
+  r.paintCount(120);assert.equal(r.get('countDigits').textContent,'6','changing stacks cancels the previous count roll');
   r.get('picker').value='folder:["Second"]';r.get('picker').onchange();
   assert.equal(r.title(),'Story New','the stale article is also removed from the All Unread cache');
+});
+
+test('marking a cached folder article read rolls the count before its background check finishes',async()=>{
+  const r=await reader({animateCount:true});
+  const article=story('A'),following={...story('B'),story_timestamp:101};
+  r.requests[0].resolve(metadata(2));await flush();
+  r.requests[1].resolve({stories:[article,following],has_more:false});await flush();
+  assert.equal(r.get('countDigits').textContent,'2','the initial count establishes a baseline');
+  r.get('picker').value='folder:["Fixture"]';r.get('picker').onchange();
+  assert.equal(r.title(),'Story A');
+  assert.equal(r.run('scopeChecked'),false);
+
+  const action=r.get('read').onclick();
+  assert.equal(r.requests.at(-1).path,'read');
+  r.requests.at(-1).resolve({code:1});await action;
+  assert.equal(r.title(),'Story B');
+  assert.equal(r.get('count').textContent,'1');
+  r.paintCount(0);r.paintCount(60);
+  const [next,current]=r.get('countDigits').children[0].children;
+  assert.equal(next.textContent,'1');assert.equal(current.textContent,'2');
+  assert.match(current.style.transform,/translateY\([\d.]+%\)/);
+  r.paintCount(300);
+  assert.equal(r.get('countDigits').textContent,'1');
 });
 
 test('a new folder request is not held up by extraction for the old stack',async()=>{
@@ -485,9 +521,16 @@ test('cold launch restores cached articles and removes an externally read story 
 });
 
 test('offline reading persists the read before advancing, and undo restores it without any API request',async()=>{
-  const backend=offlineBackendFor([story('A'),story('B')].map(s=>({...s,body:s.story_content,offlineReady:true}))),r=await reader({offlineBackend:backend});await flush();r.update(true);await flush();r.navigator.onLine=false;r.update(false,'idle');await flush();const requests=r.requests.length;
+  const backend=offlineBackendFor([story('A'),story('B')].map(s=>({...s,body:s.story_content,offlineReady:true}))),r=await reader({offlineBackend:backend,animateCount:true});await flush();r.update(true);await flush();r.navigator.onLine=false;r.update(false,'idle');await flush();const requests=r.requests.length;
   r.run('gestureActive=dragging=true;');await r.run("act('read',150)");assert.equal(r.title(),'Story B');assert.equal(backend.saved.pending[0].action,'read');assert.equal(backend.saved.stories.length,1);assert.equal(backend.saved.holds[0].story.story_hash,'A');
+  r.paintCount(0);r.paintCount(60);
+  assert.match(r.get('countDigits').children[0].children[1].style.transform,/translateY\([\d.]+%\)/);
+  r.paintCount(300);
   await r.get('undoToast').onclick();await r.run('offline.commit()');assert.equal(r.title(),'Story A');assert.equal(backend.saved.pending.length,0);assert.equal(backend.saved.stories.length,2);assert.equal(r.requests.length,requests);
+  r.paintCount(300);r.paintCount(360);
+  assert.match(r.get('countDigits').children[0].children[0].style.transform,/translateY\(-[\d.]+%\)/);
+  r.paintCount(600);
+  assert.equal(r.get('countDigits').textContent,'2');
 });
 
 test('refill stores exactly fifty oldest unread articles and preloads their bodies in the background',async()=>{

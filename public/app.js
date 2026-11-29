@@ -30,6 +30,7 @@ configureAuth(auth);
 let demo=true,stories=[],feeds={},rawFolders=[],menu={folders:[],feeds:[],total:0};
 let selected='all',scopeFeeds=[],busy=false,dragging=false,version=0,syncing=false,syncAgain=false,syncTask=null,syncController=null;
 let scanningMore=false,gestureActive=false,scopeChecked=false,returnTidy=null,undoToast=null,edgeAwaitingTap=false,navigationSaved=false,navigationInProgress=false,edgeOpenTimer=null,edgeArticleUrl='';
+let countHasBaseline=false;
 let appUpdating=Boolean(window.fieldnotesUpdate?.active);const articleRequests=new Set(),warmedImages=new Set();
 let trainingKeepHash=null,addingFeed=false,feedLinkOpen=false;
 let offlineDownloading=false,offlineDownloadAgain=false,offlineScan=null,offlineScanError='',initialReconcile=true,imageTimer=null,imagePlan=0;
@@ -1037,7 +1038,7 @@ function options(){
   picker.value=selected;
   if(scope)scopeFeeds=scope.feeds;
   $('scopeTitle').textContent=selected==='all'?'All Unread':scope?.title||chosen.replace(/\s*\(\d+\)\s*$/,'');
-  updateCount();
+  updateCount(true);
 }
 function selectedFeeds(){return (selected==='all'?Object.keys(feeds):scopeFeeds).filter(id=>unreadCount(feeds[id])>0);}
 function scopeStart(pool,ids){
@@ -1201,9 +1202,12 @@ function finishScopeEntry(showStack=true){
   animation.finished.finally(()=>{if(scopeEntryAnimation===animation){animation.cancel();scopeEntryAnimation=null;window.dispatchEvent(new Event('fieldnotes:idle'));}});
 }
 function isRefreshing(){return !scopeRead()&&!appUpdating&&!demo&&!unreadWrites.failed&&(syncing||scanningMore||syncAgain||(!scopeChecked&&!issue));}
-function updateCount(){
+function updateCount(hasSnapshot=false){
   if(pendingScopeEnter?.holdCount||completionPull>0||scopeDial?.phase==='returning')return;
-  updateStackCount(scopeUnread(),selected,scopeChecked);
+  // Cached unread counts are usable as soon as they load, even while the
+  // current folder's stories are still being checked or the app is offline.
+  updateStackCount(scopeUnread(),selected,countHasBaseline);
+  if(hasSnapshot)countHasBaseline=true;
 }
 function updateRefresh(){
   updateAppNotice();updateCompletion();
@@ -1839,7 +1843,7 @@ async function act(action,releaseDx=0,motion={}){
         if(loadReadingPosition(deviceStorage)?.hash===s.story_hash)clearReadingPosition(deviceStorage);
         if(resume?.hash===s.story_hash)resume=null;deferred.delete(s.story_hash);stories=stories.filter(item=>item.story_hash!==s.story_hash);prepared.delete(s.story_hash);
         const feed=feeds[s.story_feed_id],bucket=storyScore(s)>0?'ps':'nt';if(feed)feed[bucket]=Math.max(0,Number(feed[bucket]||0)-1);
-        options();if(!stories.length&&scopeUnread()===0)completedScope=selected;scrollReaderTo(0);readerStatus(action==='share'?'Shared and marked read.':'Marked read.',true);
+        scrollReaderTo(0);options();if(!stories.length&&scopeUnread()===0)completedScope=selected;readerStatus(action==='share'?'Shared and marked read.':'Marked read.',true);
       }
     });
     render();departure.cancel();
@@ -2298,7 +2302,7 @@ $('closeLogin').onclick=()=>$('login').close();
 $('loginForm').onsubmit=async event=>{event.preventDefault();const button=event.currentTarget.querySelector('button');button.disabled=true;try{auth.setClientId($('clientId').value);location.assign(await auth.begin());}catch(error){$('loginError').textContent=error.message;button.disabled=false;}};
 $('returnForm').onsubmit=async event=>{
   event.preventDefault();const button=event.currentTarget.querySelector('button');button.disabled=true;const value=$('pastedCode').value;$('pastedCode').value='';
-  try{await auth.finish(value);demo=false;scopeChecked=false;issue='';version++;consumed.clear();deferred.clear();stories=[];selected='all';render();await sync();$('login').close();openFeedFromLink();}catch(error){$('loginError').textContent=error.message;}finally{button.disabled=false;}
+  try{await auth.finish(value);demo=false;scopeChecked=false;countHasBaseline=false;issue='';version++;consumed.clear();deferred.clear();stories=[];selected='all';render();await sync();$('login').close();openFeedFromLink();}catch(error){$('loginError').textContent=error.message;}finally{button.disabled=false;}
 };
 function startDemo(){
   training.close();closeMoveFeed();
@@ -2308,7 +2312,7 @@ function startDemo(){
   clearScopeDial();
   stopOfflineScan();offlineScanError='';undoToast?.clear(false);unreadWrites.clear();offline.clear().then(()=>syncOfflineImages()).catch(()=>{});initialReconcile=true;
   scopePreviewToken++;scopePreview=null;$('scopePreviewContent').replaceChildren();$('scopePreview').hidden=true;pendingScopeEnter=null;scopeEntryAnimation?.cancel();scopeEntryAnimation=null;
-  version++;completedScope=null;demo=true;scopeChecked=true;scanningMore=false;issue='';lastSync=0;selected='all';scopeFeeds=[];consumed.clear();deferred.clear();prepared.clear();
+  version++;completedScope=null;demo=true;scopeChecked=true;countHasBaseline=false;scanningMore=false;issue='';lastSync=0;selected='all';scopeFeeds=[];consumed.clear();deferred.clear();prepared.clear();
   feeds={'1':{feed_title:'The Everyday',nt:2},'2':{feed_title:'Common Ground',nt:1}};rawFolders=[{Life:[1]},{Design:[2]}];loadSamples();readerStatus('Sample stories · connect in Settings');updateConnection();
 }
 window.addEventListener('fieldnotes:update-state',()=>{
