@@ -11,6 +11,7 @@ function fixture({failure,fetchImpl}={}){
   const request=fetchImpl||(async(url,options)=>{
     calls.push({url,options});if(failure?.status)return new Response('do not show private response',{status:failure.status});
     const path=new URL(url).pathname;
+    if(options.method==='PUT'){const id=Number(path.split('/').at(-1)),collectionId=JSON.parse(options.body).collection.$id;return Response.json({result:true,item:{_id:id,collection:{$id:collectionId}}});}
     if(path.endsWith('/user'))return Response.json({result:true,user:{_id:42,fullName:'Reader'}});
     if(path.endsWith('/collections'))return Response.json({result:true,items:[{_id:12,title:'Reading'},{_id:20,title:'Other'}]});
     if(path.endsWith('/collections/childrens'))return Response.json({result:true,items:[{_id:13,title:'Essays',parent:{$id:12}}]});
@@ -124,14 +125,53 @@ test('settings connects, remembers the selected collection, renders safe content
   await v.get('raindropDisconnect').handlers.click();assert.equal(v.get('raindropControls').hidden,true);assert.equal(f.sync.state().connected,false);
 });
 
-test('static host serves Raindrop assets, excludes Instapaper, and permits only the fixed Raindrop origin',async()=>{
+test('static host serves Raindrop assets, excludes Instapaper, and permits credential-free publisher fetching',async()=>{
   const server=createApp();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   try{
     const base='http://127.0.0.1:'+server.address().port,response=await fetch(base);
     const html=await response.text();assert.match(html,/id="raindropCollection"/);assert.doesNotMatch(html,/instapaper/i);
-    assert.match(response.headers.get('content-security-policy'),/https:\/\/api.raindrop.io/);assert.match(html,/https:\/\/api.raindrop.io/);
-    for(const file of ['raindrop.js','raindrop-settings.js'])assert.equal((await fetch(base+'/'+file)).status,200);
+    assert.match(response.headers.get('content-security-policy'),/connect-src 'self' https:/);assert.match(html,/connect-src 'self' https:/);
+    for(const file of ['raindrop.js','raindrop-settings.js','article-reader.js','vendor/Readability.js','vendor/JSDOMParser.js'])assert.equal((await fetch(base+'/'+file)).status,200);
     assert.equal((await fetch(base+'/instapaper.js')).status,404);
     const sw=await readFile(new URL('../public/sw.js',import.meta.url),'utf8');assert.match(sw,/'raindrop.js','raindrop-settings.js'/);assert.doesNotMatch(sw,/instapaper/);
   }finally{await new Promise(resolve=>server.close(resolve));}
+});
+
+test('mark read moves to the chosen Archive collection and Undo restores the exact original folder',async()=>{
+  const f=fixture();await f.sync.connect('token');await f.sync.select('12',true);await f.sync.setArchiveCollection('20');
+  f.setRows([bookmark(1,13),bookmark(2)]);await f.sync.sync();
+  const record=await f.sync.archive(1),request=f.calls.at(-1);
+  assert.equal(request.options.method,'PUT');assert.equal(request.url,'https://api.raindrop.io/rest/v1/raindrop/1');
+  assert.deepEqual(JSON.parse(request.options.body),{collection:{$id:20}});assert.equal(f.sync.state().snapshot.items.some(row=>row.id===1),false);
+  await f.sync.unarchive(record);assert.deepEqual(JSON.parse(f.calls.at(-1).options.body),{collection:{$id:13}});
+  assert.equal(f.sync.state().snapshot.items.some(row=>row.id===1),true);
+});
+
+test('archive requires an explicit destination outside the reading tree and preserves the bookmark on failure',async()=>{
+  const failure={},f=fixture({failure});await f.sync.connect('token');await f.sync.select('12',true);f.setRows([bookmark(1)]);await f.sync.sync();await f.sync.setArchiveCollection('');
+  await assert.rejects(f.sync.archive(1),/Archive destination/);
+  await assert.rejects(f.sync.setArchiveCollection('13'),/outside/);await assert.rejects(f.sync.setArchiveCollection('12'),/outside/);
+  await f.sync.setArchiveCollection('20');failure.status=429;await assert.rejects(f.sync.archive(1),/rate limiting/);assert.equal(f.saved.items.length,1);
+  failure.status=0;const record=await f.sync.archive(1);await f.sync.select('13');await assert.rejects(f.sync.unarchive(record),/changed/);
+});
+
+test('imported article bodies persist locally and survive metadata-only refreshes without leaving the device',async()=>{
+  const f=fixture();await f.sync.connect('token');await f.sync.select('12');f.setRows([bookmark(1)]);await f.sync.sync();
+  const before=f.calls.length,html='<html><head><title>Local title</title></head><body><article>'+('<p>A full paragraph imported from the user browser. It contains enough readable content to extract with Mozilla Readability and retain offline.</p>'.repeat(8))+'</article></body></html>';
+  const article=await f.sync.article(1,html);assert.match(article.content,/full paragraph/);assert.equal(article.source,'import');assert.equal(f.calls.length,before);
+  await f.sync.sync();assert.match(f.saved.items[0].article.content,/full paragraph/);
+  const restored=createRaindropSync({...f.options,fetchImpl:()=>assert.fail('must use cached article')});await restored.restore();assert.match((await restored.article(1)).content,/full paragraph/);
+});
+
+ test('mark read defaults to Raindrop Trash and Undo restores the original nested folder',async()=>{
+  const f=fixture();await f.sync.connect('token');await f.sync.select('12',true);f.setRows([bookmark(1,13)]);await f.sync.sync();
+  assert.equal(f.sync.state().archiveId,'-99');const record=await f.sync.archive(1);
+  assert.deepEqual(JSON.parse(f.calls.at(-1).options.body),{collection:{$id:-99}});assert.equal(f.saved.items.length,0);
+  await f.sync.unarchive(record);assert.deepEqual(JSON.parse(f.calls.at(-1).options.body),{collection:{$id:13}});assert.equal(f.saved.items.length,1);
+});
+
+test('existing connections migrate to Trash without losing their selected collection',async()=>{
+  const f=fixture();await f.sync.connect('token');await f.sync.select('12',true);f.setRows([bookmark(1,13)]);await f.sync.sync();
+  const key='fieldnotes.raindrop.connection',saved=JSON.parse(f.storage.getItem(key));delete saved.archiveId;f.storage.setItem(key,JSON.stringify(saved));
+  const upgraded=createRaindropSync(f.options);await upgraded.restore();assert.equal(upgraded.state().archiveId,'-99');assert.equal(upgraded.state().collectionId,'12');assert.equal(upgraded.state().snapshot.items.length,1);
 });

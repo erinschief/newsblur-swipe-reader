@@ -1,4 +1,5 @@
 import {requestSignal} from './auth.js';
+import {fetchArticle,extractArticle} from './article-reader.js';
 const API='https://api.raindrop.io/rest/v1',KEY='fieldnotes.raindrop.connection';
 const validId=id=>Number.isSafeInteger(Number(id))&&(Number(id)>0||String(id)==='-1');
 const tokenValue=value=>{const token=value.trim();if(!token||token.length>4096||/[^\x21-\x7e]/.test(token))throw new Error('Enter the Raindrop Test token only, without “Bearer” or spaces.');return token;};
@@ -10,13 +11,28 @@ export function collectionOptions(roots,children){
     visited.add(row._id);const parent=all.get(row.parent?.$id);
     return (parent&&!visited.has(parent._id)?path(parent,visited)+' / ':'')+String(row.title||'Untitled collection');
   };
-  return [{id:-1,title:'Unsorted'},...[...all.values()].map(row=>({id:row._id,title:path(row)})).sort((a,b)=>a.title.localeCompare(b.title))];
+  return [{id:-1,title:'Unsorted'},...[...all.values()].map(row=>({id:row._id,title:path(row),parentId:row.parent?.$id||null})).sort((a,b)=>a.title.localeCompare(b.title))];
+}
+export function archiveCollections(collections,collectionId,nested){
+  const all=new Map(collections.map(row=>[String(row.id),row])),selected=all.get(String(collectionId));
+  return collections.filter(row=>{
+    if(row.id<=0||String(row.id)===String(collectionId))return false;
+    if(!nested)return true;
+    const visited=new Set();let ancestor=row;
+    while(ancestor?.parentId&&!visited.has(String(ancestor.id))){
+      visited.add(String(ancestor.id));
+      if(String(ancestor.parentId)===String(collectionId))return false;
+      ancestor=all.get(String(ancestor.parentId));
+    }
+    // Stored collection lists from earlier versions do not yet contain parent IDs.
+    return !(row.parentId===undefined&&selected&&row.title.startsWith(selected.title+' / '));
+  });
 }
 export function createRaindropClient(token,{fetchImpl=fetch}={}){
   token=tokenValue(token);
-  async function get(path,signal){
+  async function get(path,signal,body){
     let response;
-    try{response=await fetchImpl(API+path,{method:'GET',headers:{Accept:'application/json',Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal:requestSignal(signal,AbortSignal.timeout(20000))});}
+    try{response=await fetchImpl(API+path,{method:body?'PUT':'GET',headers:{Accept:'application/json',Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal:requestSignal(signal,AbortSignal.timeout(20000))});}
     catch{if(signal?.aborted)throw new Error('Raindrop sync stopped.');throw new Error('Could not reach Raindrop. Check your connection and retry.');}
     if(!response.ok){
       const messages={401:'Raindrop token expired or was revoked. Reconnect with a new Test token.',403:'Raindrop denied access to this collection.',404:'This Raindrop collection is no longer available.',429:'Raindrop is rate limiting requests. Wait a minute, then retry.'};
@@ -32,6 +48,12 @@ export function createRaindropClient(token,{fetchImpl=fetch}={}){
       const [root,child]=await Promise.all([get('/collections',signal),get('/collections/childrens',signal)]);
       if(!Array.isArray(root.items)||!Array.isArray(child.items))throw new Error('Unexpected Raindrop collection response.');
       return collectionOptions(root.items,child.items);
+    },
+    async move(id,collectionId,signal){
+      if(!Number.isSafeInteger(Number(id))||Number(id)<=0||!(validId(collectionId)||String(collectionId)==='-99'))throw new Error('Invalid bookmark or destination collection.');
+      const data=await get('/raindrop/'+Number(id),signal,{collection:{$id:Number(collectionId)}});
+      if(Number(data.item?._id)!==Number(id)||Number(data.item?.collection?.$id)!==Number(collectionId))throw new Error('Raindrop did not confirm the bookmark move. Sync before retrying.');
+      return data.item;
     },
     async page(id,nested,page,signal){
       if(!validId(id)||!Number.isSafeInteger(page)||page<0)throw new Error('Select a Raindrop collection first.');
@@ -70,14 +92,14 @@ const wait=(ms,signal)=>new Promise((resolve,reject)=>{
   signal.addEventListener('abort',aborted,{once:true});
 });
 export function createRaindropSync({storage,cache=createRaindropCache(),fetchImpl=fetch,now=Date.now,pause=wait}={}){
-  let saved=null,snapshot=null,generation=0,active=null;
+  let saved=null,snapshot=null,generation=0,active=null,articleWrites=Promise.resolve();
   try{
     const value=JSON.parse(storage.getItem(KEY)||'null');
     if(value?.user?.id>0&&Array.isArray(value.collections)&&typeof value.token==='string'){
-      tokenValue(value.token);saved={...value,collectionId:validId(value.collectionId)?String(value.collectionId):'',nested:value.nested===true};
+      tokenValue(value.token);saved={...value,collectionId:validId(value.collectionId)?String(value.collectionId):'',nested:value.nested===true,archiveId:value.archiveId===''?'':validId(value.archiveId)||String(value.archiveId)==='-99'?String(value.archiveId):'-99'};
     }
   }catch{/* Invalid or blocked storage starts disconnected. */}
-  const state=()=>({connected:Boolean(saved),user:saved?.user,collections:saved?.collections||[],collectionId:saved?.collectionId||'',nested:saved?.nested===true,snapshot});
+  const state=()=>({connected:Boolean(saved),user:saved?.user,collections:saved?.collections||[],collectionId:saved?.collectionId||'',nested:saved?.nested===true,archiveId:saved?.archiveId||'',snapshot});
   const cancel=()=>{generation++;active?.abort();active=null;};
   const check=version=>{if(version!==generation)throw new Error('Raindrop sync stopped.');};
   const write=value=>{try{storage.setItem(KEY,JSON.stringify(value));}catch{throw new Error('Allow local website storage to remember your Raindrop connection.');}saved=value;};
@@ -86,8 +108,51 @@ export function createRaindropSync({storage,cache=createRaindropCache(),fetchImp
     if(error.status===401){cancel();saved=null;snapshot=null;try{storage.removeItem(KEY);}catch{}try{await cache.clear();}catch{}}
     throw error;
   }
+  function archiveAllowed(id){return String(id)==='-99'||archiveCollections(saved?.collections||[],saved?.collectionId,saved?.nested).some(row=>String(row.id)===String(id));}
+  function commitArticle(id,article,version){
+    const task=articleWrites.catch(()=>{}).then(async()=>{
+      check(version);
+      if(!snapshot?.items.some(row=>row.id===id))throw new Error('This bookmark is no longer in the selected collection.');
+      const next={...snapshot,items:snapshot.items.map(row=>row.id===id?{...row,article}:row)};
+      await cache.write(next);check(version);snapshot=next;return article;
+    });articleWrites=task;return task;
+  }
   return {
     state,cancel,
+    async setArchiveCollection(id){
+      if(!saved||id!==''&&!archiveAllowed(id))throw new Error('Choose an Archive collection outside the synced folder tree.');
+      write({...saved,archiveId:String(id)});return state();
+    },
+    async article(id,html){
+      if(!saved||!snapshot)throw new Error('Sync the collection before downloading article text.');
+      const item=snapshot.items.find(row=>row.id===id),version=generation;
+      if(!item)throw new Error('This bookmark is no longer available.');
+      if(html===undefined&&item.article)return item.article;
+      const result=html===undefined?await fetchArticle(item.link,{fetchImpl}):{...extractArticle(html,item.link),source:'import'};
+      check(version);return commitArticle(id,{...result,savedAt:now()},version);
+    },
+    async archive(id){
+      if(!saved||!archiveAllowed(saved.archiveId))throw new Error('Choose an Archive destination in Raindrop settings before marking read.');
+      const item=snapshot?.items.find(row=>row.id===id);if(!item)throw new Error('This bookmark is no longer in the synced collection.');
+      cancel();const version=generation,controller=new AbortController();active=controller;
+      const record={item,account:saved.user.id,destination:Number(saved.archiveId),collectionId:saved.collectionId,nested:saved.nested};
+      try{
+        await client().move(id,record.destination,controller.signal);check(version);await articleWrites.catch(()=>{});check(version);
+        const next={...snapshot,items:snapshot.items.filter(row=>row.id!==id)};
+        await cache.write(next);check(version);snapshot=next;return record;
+      }catch(error){check(version);return invalidate(error);}
+      finally{if(version===generation)active=null;}
+    },
+    async unarchive(record){
+      if(!saved||record.account!==saved.user.id||record.collectionId!==saved.collectionId||record.nested!==saved.nested)throw new Error('This Raindrop account or reading collection has changed.');
+      cancel();const version=generation,controller=new AbortController();active=controller;
+      try{
+        await client().move(record.item.id,record.item.collectionId,controller.signal);check(version);
+        const items=[record.item,...(snapshot?.items||[]).filter(row=>row.id!==record.item.id)].sort((a,b)=>(Date.parse(a.created)||0)-(Date.parse(b.created)||0)||a.id-b.id);
+        const next={...snapshot,items};await cache.write(next);check(version);snapshot=next;return state();
+      }catch(error){check(version);return invalidate(error);}
+      finally{if(version===generation)active=null;}
+    },
     async restore(){
       const version=generation,data=await cache.read();check(version);
       if(saved&&data?.account===saved.user.id&&data.collectionId===saved.collectionId&&data.nested===saved.nested&&Array.isArray(data.items))snapshot=data;
@@ -99,14 +164,14 @@ export function createRaindropSync({storage,cache=createRaindropCache(),fetchImp
       try{
         const user=await api.account(controller.signal),collections=await api.collections(controller.signal);check(version);
         await cache.clear();check(version);
-        write({token,user,collections,collectionId:'',nested:false});snapshot=null;return state();
+        write({token,user,collections,collectionId:'',nested:false,archiveId:'-99'});snapshot=null;return state();
       }finally{if(version===generation)active=null;}
     },
     async select(collectionId,nested=false){
       if(!saved)throw new Error('Connect Raindrop first.');
       if(collectionId!==''&&!saved.collections.some(row=>String(row.id)===String(collectionId)))throw new Error('Select an available Raindrop collection.');
       cancel();const version=generation;
-      write({...saved,collectionId:String(collectionId),nested:Boolean(nested)});snapshot=null;
+      write({...saved,collectionId:String(collectionId),nested:Boolean(nested)});if(saved.archiveId&&!archiveAllowed(saved.archiveId))write({...saved,archiveId:''});snapshot=null;
       await cache.clear();check(version);return state();
     },
     async refreshCollections(){
@@ -114,7 +179,7 @@ export function createRaindropSync({storage,cache=createRaindropCache(),fetchImp
       cancel();const version=generation,controller=new AbortController();active=controller;
       try{
         const collections=await client().collections(controller.signal);check(version);
-        write({...saved,collections});
+        write({...saved,collections});if(saved.archiveId&&!archiveAllowed(saved.archiveId))write({...saved,archiveId:''});
         if(saved.collectionId&&!collections.some(row=>String(row.id)===saved.collectionId)){
           write({...saved,collectionId:''});snapshot=null;await cache.clear();check(version);
         }
@@ -133,7 +198,8 @@ export function createRaindropSync({storage,cache=createRaindropCache(),fetchImp
           for(const row of rows){
             if(!Number.isSafeInteger(row?._id)||row._id<=0)throw new Error('Raindrop returned a bookmark without a valid ID.');
             if(!selection.nested&&String(row.collection?.$id)!==selection.collectionId)throw new Error('Raindrop returned a bookmark outside the selected collection.');
-            items.set(row._id,{id:row._id,title:String(row.title||'Untitled'),link:bookmarkUrl(row.link),excerpt:String(row.excerpt||''),tags:Array.isArray(row.tags)?row.tags.filter(tag=>typeof tag==='string'):[],created:typeof row.created==='string'?row.created:'',collectionId:row.collection?.$id});
+            const previous=snapshot?.items.find(item=>item.id===row._id&&item.link===bookmarkUrl(row.link));
+            items.set(row._id,{...(previous?.article?{article:previous.article}:{}),id:row._id,title:String(row.title||'Untitled'),link:bookmarkUrl(row.link),excerpt:String(row.excerpt||''),tags:Array.isArray(row.tags)?row.tags.filter(tag=>typeof tag==='string'):[],created:typeof row.created==='string'?row.created:'',collectionId:row.collection?.$id});
           }
           onProgress(items.size);check(version);
           if(rows.length<50){
