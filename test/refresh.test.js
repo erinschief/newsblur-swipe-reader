@@ -87,6 +87,25 @@ test('article cleanup keeps styled photos without dimensions and removes explici
   assert.equal(removed,'2,3');
 });
 
+test('Substack stories skip the separate feed cover on hosted and custom publication domains',async()=>{
+  const r=await reader({demo:true});
+  const covers=r.run(`(()=>{
+    const photo='https://substackcdn.com/image/fetch/w_192/https%3A%2F%2Fimages.example%2Fpreview.jpg';
+    return JSON.stringify([
+      ['https://publisher.substack.com/p/story','https://images.example/cover.jpg'],
+      ['https://substack.com/@publisher/posts/story',photo],
+      ['https://publisher.example/p/story',photo],
+      ['https://publisher.example/news/story',photo]
+    ].map(([story_permalink,cover])=>{
+      const story={story_title:'Title',story_permalink,story_content:'<p>Body</p>',image_urls:[cover]};
+      const target=document.createElement('div');
+      fillStory(target,story);
+      return [target.children.some(node=>node.className==='thumbnail'),offlineImageUrls(story).includes(cover)];
+    }));
+  })()`);
+  assert.equal(covers,'[[false,false],[false,false],[false,false],[true,true]]');
+});
+
 test('article cleanup removes flattened follow cards and standalone related lists without losing neighboring content',async()=>{
   const r=await reader({demo:true});
   const remaining=r.run(`(()=>{

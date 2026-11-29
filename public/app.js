@@ -113,7 +113,8 @@ async function syncOfflineImages(){
   let index=0;await Promise.all([0,1].map(async()=>{while(index<pending.length&&plan===imagePlan&&!appUpdating&&navigator.onLine){const url=pending[index++];warmedImages.add(url);await new Promise(resolve=>{const image=new Image(),timer=setTimeout(()=>{warmedImages.delete(url);resolve();},10000);image.onload=()=>{clearTimeout(timer);resolve();};image.onerror=()=>{warmedImages.delete(url);clearTimeout(timer);resolve();};image.referrerPolicy='no-referrer';image.src=url;});}}));
 }
 function offlineImageUrls(s){
-  const post=linkPost(s),email=newsletterBody(s),kind=shortPostKind(s,feeds[s.story_feed_id]),urls=post||email||kind?[]:[...(s.image_urls||[])];
+  const post=linkPost(s),email=newsletterBody(s),kind=shortPostKind(s,feeds[s.story_feed_id]);
+  const urls=post||email||kind||isSubstackStory(s)?[]:[...(s.image_urls||[])];
   const bodies=post?[[s.story_content,post.sourceUrl],[linkedText(s),post.targetUrl]]:[[email??(kind?s.story_content||s.body:s.body||s.story_content),s.story_permalink]];
   for(const [html,base] of bodies){
     if(!html)continue;
@@ -653,6 +654,14 @@ function webUrl(value,base){
     const url=new URL(value,base);
     return ['https:','http:'].includes(url.protocol)&&!url.username&&!url.password?url:null;
   }catch{return null;}
+}
+function isSubstackStory(story){
+  const permalink=webUrl(story.story_permalink),feed=feeds[story.story_feed_id];
+  if([permalink,webUrl(story.id),webUrl(feed?.feed_address),webUrl(feed?.feed_link)].some(url=>url&&/(?:^|\.)substack\.com$/.test(url.hostname)))return true;
+  // Publications can use their own domain while retaining Substack's post path and image hosting.
+  const cover=story.image_urls?.[0],host=webUrl(cover)?.hostname;
+  return permalink?.pathname.startsWith('/p/')&&(host==='substackcdn.com'||host==='cdn.substack.com'||
+    articleImageKey(cover).startsWith('substack-post-media.s3.amazonaws.com/public/images/'));
 }
 function publisherHost(url){return url?.hostname.replace(/^www\./i,'');}
 function samePost(a,b){
@@ -1542,7 +1551,7 @@ function prepare(s){
           }
         }
         s.body=body;s.offlineReady=!s.textFailed;s.offlineImages=offlineImageUrls(s);offline.updateStory(s);
-        const image=post||email||kind?null:s.image_urls?.[0];if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
+        const image=post||email||kind||isSubstackStory(s)?null:s.image_urls?.[0];if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
         return s;
       }finally{preparing--;if(!preparing)window.dispatchEvent(new Event('fieldnotes:idle'));}
     })();
@@ -1762,7 +1771,7 @@ function fillStory(target,s){
   details.append(reading);
   m.append(details);
   target.append(m);
-  const url=s.image_urls?.[0],key=articleImageKey(url);
+  const url=isSubstackStory(s)?undefined:s.image_urls?.[0],key=articleImageKey(url);
   if(key&&!post&&!kind&&!newsletterView(s)){
     const image=document.createElement('img');image.className='thumbnail';
     image.alt=imageFeedInfo(s).descriptions?.get(key)||'';
