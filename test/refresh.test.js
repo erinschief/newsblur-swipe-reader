@@ -141,7 +141,6 @@ test('article cleanup removes flattened follow cards and standalone related list
 
 test('adding a feed shows provider errors, prevents duplicate submits and refreshes subscriptions after success',async()=>{
   const r=await reader(),form=r.get('addFeedForm'),input=r.get('addFeedUrl'),status=r.get('addFeedStatus'),folder=r.get('addFeedFolder');
-  r.get('addFeedSection').open=true;
   r.requests[0].resolve({...metadata(1),folders:[{Fixture:[1,{Nested:[]}]},{Empty:[]}]});await flush();
   r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();
   assert.deepEqual(folder.children.map(option=>option.textContent),['Top Level','Empty','Fixture','\u00a0\u00a0\u00a0Nested']);
@@ -159,10 +158,28 @@ test('adding a feed shows provider errors, prevents duplicate submits and refres
   assert.equal(status.children.length,0);
   assert.equal(input.value,'example.com/feed','leave the URL available after a failed attempt');
   const retry=form.onsubmit(event);
-  r.requests[3].resolve({code:1,feed:{feed_title:'New publication'}});await retry;
+  r.requests[3].resolve({code:1,feed:{id:42,feed_title:'New publication'}});await retry;
   assert.equal(status.textContent,'Added New publication.');
   assert.equal(input.value,'');
   assert.equal(r.requests[4].path,'feeds');
+  const rename=r.get('renameAddedFeedForm'),title=r.get('addedFeedTitle'),save=r.get('renameAddedFeedSubmit');
+  assert.equal(rename.hidden,false);
+  assert.equal(title.value,'New publication');
+  assert.equal(save.disabled,true);
+  title.value='My new publication';title.oninput();
+  const failedRename=rename.onsubmit(event);
+  await rename.onsubmit(event);
+  assert.equal(r.requests.length,6);
+  assert.equal(r.requests[5].path,'rename-feed');
+  assert.equal(JSON.stringify(r.requests[5].body),'{"feed":"42","title":"My new publication"}');
+  r.requests[5].reject(Error('Try again'));await failedRename;
+  assert.equal(title.value,'My new publication');
+  assert.equal(save.disabled,false);
+  const saved=rename.onsubmit(event);
+  r.requests[6].resolve({code:1});await saved;
+  assert.equal(r.get('renameAddedFeedStatus').textContent,'Title saved.');
+  assert.equal(status.textContent,'Added My new publication.');
+  assert.equal(save.disabled,true);
 });
 
 test('Move Feed includes empty nested folders and applies a confirmed root move without advancing All Unread',async()=>{

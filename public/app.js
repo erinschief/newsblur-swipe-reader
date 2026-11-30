@@ -310,6 +310,23 @@ editFeedDialog.addEventListener('close',()=>{
   if(!editFeedDialog.open&&editingFeed)closeEditFeed();
   window.dispatchEvent(new Event('fieldnotes:idle'));
 });
+async function saveNewsBlurFeedTitle(id,title){
+  if(!navigator.onLine)throw new Error('Reconnect to save this feed title.');
+  const result=await api('rename-feed',{feed:id,title});
+  if(result.code!==1)throw new Error('NewsBlur did not confirm the new title. Try again.');
+  if(syncController){version++;syncAgain=true;syncController.abort();}
+  const feed=feeds[id];
+  if(feed)feed.feed_title=title;
+  offline.reconcile([],{feeds,folders:rawFolders,excluded:consumed,complete:false});
+  options();
+  for(const [target,story] of [[content,stories[0]],[nextContent,previewStory],[$('scopePreviewContent'),scopePreview?.stories[0]]]){
+    if(String(story?.story_feed_id)===id)refreshStoryByline(target,story);
+  }
+  if(resumeBannerHash===stories[0]?.story_hash&&String(stories[0]?.story_feed_id)===id){
+    $('resumeBannerByline').textContent=[articleAuthor(stories[0],feed),title].filter(Boolean).join(storyDetailsSeparator);
+  }
+  applyDeck();
+}
 $('editFeedForm').onsubmit=async event=>{
   event.preventDefault();
   if(!editingFeed||saveFeedTitle.disabled||editFeedSheet.leaving)return;
@@ -317,23 +334,8 @@ $('editFeedForm').onsubmit=async event=>{
   feedTitleSaving=true;editFeedDialog.dataset.pending='save';
   editFeedStatus.textContent='Saving title…';updateEditFeedControls();
   try{
-    if(!navigator.onLine)throw new Error('Reconnect to save this feed title.');
-    const result=await api('rename-feed',{feed:draft.id,title});
-    if(editingFeed!==draft)return;
-    if(result.code!==1)throw new Error('NewsBlur did not confirm the new title. Try again.');
-    if(syncController){version++;syncAgain=true;syncController.abort();}
-    const feed=feeds[draft.id];
-    if(feed)feed.feed_title=title;
-    offline.reconcile([],{feeds,folders:rawFolders,excluded:consumed,complete:false});
-    options();
-    for(const [target,story] of [[content,stories[0]],[nextContent,previewStory],[$('scopePreviewContent'),scopePreview?.stories[0]]]){
-      if(String(story?.story_feed_id)===draft.id)refreshStoryByline(target,story);
-    }
-    const banner=$('resumeBannerByline');
-    if(resumeBannerHash===stories[0]?.story_hash&&String(stories[0]?.story_feed_id)===draft.id){
-      banner.textContent=[articleAuthor(stories[0],feed),title].filter(Boolean).join(storyDetailsSeparator);
-    }
-    applyDeck();closeEditFeed();
+    await saveNewsBlurFeedTitle(draft.id,title);
+    if(editingFeed===draft)closeEditFeed();
   }catch(error){if(editingFeed===draft)editFeedStatus.textContent=error.message;}
   finally{feedTitleSaving=false;delete editFeedDialog.dataset.pending;updateEditFeedControls();}
 };
@@ -1292,7 +1294,7 @@ async function undoRaindrop(record){
   }finally{busy=false;resetDrag();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;raindropSettings.download?.();}
 }
 function options(){
-  if($('addFeedSection').open&&!addingFeed)updateAddFeedFolders();
+  if(!addingFeed)updateAddFeedFolders();
   const buckets=unreadBuckets(feeds);$('filterSummary').textContent=`Training filters: ${buckets.visible} visible (${buckets.focused} focused + ${buckets.neutral} neutral); ${buckets.hidden} training-hidden and ${buckets.muted} unread from ${buckets.mutedFeeds} muted sites excluded.`;
   menu=libraryOptions(rawFolders,feeds);
   const currentOption=picker.selectedOptions[0];
@@ -2638,11 +2640,16 @@ picker.onchange=()=>{
 };
 bindNativePickerHold(picker);
 const feedDraftKey='fieldnotes.add-feed-draft';
+let addedFeed=null;
 function updateAddFeed(){
   const connected=auth.hasSession()&&!demo;
-  $('addFeedSection').hidden=!connected&&!feedLinkOpen;
+  $('addFeedConnect').hidden=connected||feedLinkOpen;
   $('addFeedSubmit').disabled=!connected||addingFeed;
   $('addFeedFolder').disabled=!connected||addingFeed;
+  $('renameAddedFeedForm').hidden=!connected||!addedFeed;
+  const field=$('addedFeedTitle'),title=field.value.trim();
+  field.readOnly=addingFeed;
+  $('renameAddedFeedSubmit').disabled=!connected||addingFeed||!addedFeed||!title||title===addedFeed.title;
 }
 function updateAddFeedFolders(){
   const select=$('addFeedFolder'),previous=select.value,folders=demo?[]:folderChoices();
@@ -2654,9 +2661,6 @@ function updateAddFeedFolders(){
   select.value=previous;
   if(select.selectedIndex<0)select.selectedIndex=0;
 }
-$('addFeedSection').addEventListener('toggle',()=>{
-  if($('addFeedSection').open&&!addingFeed)updateAddFeedFolders();
-});
 bindNativePickerHold($('addFeedFolder'));
 function rememberFeedDraft(url){
   try{
@@ -2687,7 +2691,6 @@ function openFeedFromLink(){
   $('addFeedUrl').value=draft;
   const connected=auth.hasSession()&&!demo;
   $('addFeedStatus').textContent=!draft?'Enter a post, website, or RSS feed address.':connected?'':'Connect NewsBlur here, or copy the URL into Add Feed in the Home Screen app.';
-  $('addFeedSection').open=true;
   if(connected)updateAddFeedFolders();
   updateAddFeed();
   if(!$('settings').open)$('settingsButton').onclick();
@@ -2708,12 +2711,38 @@ $('addFeedForm').onsubmit=async event=>{
     if(result.code!==1)throw new Error('NewsBlur could not confirm the subscription.');
     field.value='';$('addFeedFolder').value='[]';feedLinkOpen=false;rememberFeedDraft('');
     const name=result.feed?.feed_title||result.feed?.title;
+    const id=String(result.feed?.id??result.feed?.feed_id??'');
+    const title=typeof name==='string'?name:'';
+    addedFeed=/^[1-9]\d*$/.test(id)?{id,title}:null;
+    $('addedFeedTitle').value=title;
+    $('renameAddedFeedStatus').textContent='';
     message.textContent=name?'Added '+name+'.':'Feed added.';
     if(!$('settings').open)readerStatus(message.textContent,true);
     sync();
   }catch(error){message.textContent=error.message||'Could not add the feed. Please retry.';}
   finally{
     addingFeed=false;field.readOnly=false;$('account').disabled=busy;updateAddFeed();updateAddFeedFolders();
+    window.dispatchEvent(new Event('fieldnotes:idle'));
+  }
+};
+$('addedFeedTitle').oninput=()=>{
+  $('renameAddedFeedStatus').textContent='';
+  updateAddFeed();
+};
+$('renameAddedFeedForm').onsubmit=async event=>{
+  event.preventDefault();
+  if(appUpdating||$('renameAddedFeedSubmit').disabled)return;
+  const field=$('addedFeedTitle'),message=$('renameAddedFeedStatus'),title=field.value.trim();
+  addingFeed=true;$('account').disabled=true;updateAddFeed();
+  message.textContent='Saving title…';
+  try{
+    await saveNewsBlurFeedTitle(addedFeed.id,title);
+    addedFeed.title=field.value=title;
+    $('addFeedStatus').textContent='Added '+title+'.';
+    message.textContent='Title saved.';
+  }catch(error){message.textContent=error.message||'Could not save the title. Please retry.';}
+  finally{
+    addingFeed=false;$('account').disabled=busy;updateAddFeed();updateAddFeedFolders();
     window.dispatchEvent(new Event('fieldnotes:idle'));
   }
 };
@@ -2734,7 +2763,8 @@ $('returnForm').onsubmit=async event=>{
 };
 function startDemo(){
   training.close();closeMoveFeed();closeEditFeed();
-  $('addFeedSection').open=false;$('addFeedUrl').value='';$('addFeedFolder').value='[]';$('addFeedStatus').textContent='';
+  addedFeed=null;$('addedFeedTitle').value='';$('renameAddedFeedStatus').textContent='';
+  $('addFeedUrl').value='';$('addFeedFolder').value='[]';$('addFeedStatus').textContent='';
   trainingKeepHash=null;
   allScopeStart=[];recentScopeStarts.clear();
   clearScopeDial();

@@ -657,11 +657,11 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 .connected-app h4 { margin:0 0 6px; font-size:16px; }
 .connected-app + .connected-app { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
 .connected-app a { color:var(--ink); text-underline-offset:2px; }
-.add-feed-section summary { font-weight:600; }
+.add-feed-section h5 { margin:12px 0 6px; font-size:14px; }
 #addFeedForm .move-feed-field { margin-block-end:8px; }
 #addFeedFolder { background:var(--field); border:1px solid var(--line); border-radius:var(--article-radius); }
 #addFeedStatus { margin-block:8px 0; }
-#addFeedStatus:empty { display:none; }
+#addFeedStatus:empty,#renameAddedFeedStatus:empty { display:none; }
 .feed-search-dots { display:inline-block; animation:feed-search-dots 1.2s step-end infinite; }
 @keyframes feed-search-dots {
   0% { clip-path:inset(0 66.67% 0 0); }
