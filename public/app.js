@@ -8,7 +8,7 @@ import {raindropStory,raindropScopes} from './article-reader.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose,bindStackCount} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
-import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
+import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
 import {appendUnread,libraryOptions,feedFolderPaths,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
@@ -602,7 +602,7 @@ function removeTumblrImageLabels(source,base){
   for(const label of labels)if(label.textContent.trim()==='ALT')label.remove();
   return labels.size>0;
 }
-function clean(html,base=stories[0]?.story_permalink||location.href,descriptions,edit,newsletter,secureImages,kind){
+function clean(html,base=stories[0]?.story_permalink||location.href,descriptions,edit,newsletter,secureImages,kind,coverUrl){
   const source=new DOMParser().parseFromString(html||'','text/html');
   edit?.(source);
   if(kind||/bsky\.app/i.test(html||''))normalizePostMedia(source,base,kind);
@@ -628,6 +628,7 @@ function clean(html,base=stories[0]?.story_permalink||location.href,descriptions
   }
   for(const node of source.body.childNodes)copyArticleNode(node,out,base,source,descriptions,newsletter);
   mergeSectionDividers(out);
+  if(!newsletter&&!kind)keepFlickrRenditions(out,coverUrl);
   const images=Array.from(out.querySelectorAll?.('img[src]')||[]);
   if(!newsletter&&!kind)promoteTrailingLead(out,images.at(-1));
   for(const image of images){
@@ -1599,7 +1600,7 @@ function prepare(s){
           }
         }
         s.body=body;s.offlineReady=!s.textFailed;s.offlineImages=offlineImageUrls(s);offline.updateStory(s);
-        const image=post||email||kind||isSubstackStory(s)?null:s.image_urls?.[0];if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
+        const image=post||email||kind||isSubstackStory(s)?null:highestFlickrCover(s.image_urls);if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
         return s;
       }finally{preparing--;if(!preparing)window.dispatchEvent(new Event('fieldnotes:idle'));}
     })();
@@ -1727,18 +1728,52 @@ function promoteTrailingLead(fragment,image){
     block.classList.remove('article-lead');lead.append(block,trailingCaption);fragment.prepend(lead);
   }else fragment.prepend(block);
 }
+function highestFlickrCover(urls){
+  let best=urls?.[0],rendition=flickrImage(best);
+  if(!rendition)return best;
+  for(const url of urls.slice(1)){
+    const candidate=flickrImage(url);
+    if(candidate?.key===rendition.key&&candidate.size>rendition.size){best=url;rendition=candidate;}
+  }
+  return best;
+}
+function keepFlickrRenditions(fragment,coverUrl){
+  const best=new Map(),cover=flickrImage(coverUrl);
+  for(const image of fragment.querySelectorAll?.('img[src]')||[]){
+    const rendition=flickrImage(image.src);
+    if(!rendition)continue;
+    const previous=best.get(rendition.key);
+    if(!previous||rendition.size>previous.size)best.set(rendition.key,{image,size:rendition.size});
+    if(previous){
+      const duplicate=best.get(rendition.key).image===image?previous.image:image;
+      let parent=duplicate.parentElement;
+      duplicate.remove();
+      while(parent&&['A','P','FIGURE'].includes(parent.tagName)&&!parent.children.length&&!parent.textContent.trim()){
+        const next=parent.parentElement;parent.remove();parent=next;
+      }
+    }
+  }
+  const inline=cover&&best.get(cover.key);
+  if(inline&&cover.size>inline.size){
+    inline.image.src=coverUrl;
+    inline.image.classList.remove('article-image-small');
+    inline.image.style.removeProperty('max-width');
+    inline.image.style.removeProperty('max-height');
+  }
+}
 function renderStoryBody(body,story){
   const state=storyBodyState(story);
   if(state.post){renderLinkedStory(body,story,state);updateReadingTime(body);return;}
   const base=story.story_permalink||location.href;
-  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,undefined,state.view,story.secure_image_urls,state.kind);
+  const thumbnail=storyThumbnails.get(body);
+  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,undefined,state.view,story.secure_image_urls,state.kind,thumbnail?.url);
   const viewButton=newsletterButtons.get(body);
   if(viewButton){
     const label=state.view==='html'?'Switch sender to plain text':'Switch sender to HTML';
     viewButton.setAttribute('aria-label',label);viewButton.title=label;
     body.dataset.newsletterView=state.view;
   }
-  const images=Array.from(fragment.querySelectorAll?.('img[src]')||[]),thumbnail=storyThumbnails.get(body);
+  const images=Array.from(fragment.querySelectorAll?.('img[src]')||[]);
   if(thumbnail){
     const {image,url,key}=thumbnail;
     image.hidden=images.some(inline=>articleImageKey(inline.src)===key);
@@ -1825,7 +1860,7 @@ function fillStory(target,s){
   details.append(reading);
   m.append(details);
   target.append(m);
-  const url=isSubstackStory(s)?undefined:s.image_urls?.[0],key=articleImageKey(url);
+  const url=isSubstackStory(s)?undefined:highestFlickrCover(s.image_urls),key=articleImageKey(url);
   if(key&&!post&&!kind&&!newsletterView(s)){
     const image=document.createElement('img');image.className='thumbnail';
     image.alt=imageFeedInfo(s).descriptions?.get(key)||'';

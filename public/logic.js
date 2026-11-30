@@ -53,15 +53,35 @@ function proxiedArticleImage(url){
   }catch{return null;}
 }
 
+function articleImageSource(value){
+  let url=new URL(value);
+  if(!['http:','https:'].includes(url.protocol))return null;
+  for(let depth=0;depth<3;depth++){
+    const original=proxiedArticleImage(url);
+    if(!original)break;
+    url=original;
+  }
+  return url;
+}
+
+const flickrSizes={s:75,q:150,t:100,m:240,n:320,w:400,'':500,z:640,c:800,b:1024,h:1600,k:2048,
+  '3k':3072,'4k':4096,'5k':5120,'6k':6144,o:Infinity};
+function flickrRendition(url){
+  if(!url||!/(?:^|\.)static(?:flickr|\.flickr)\.com$/i.test(url.hostname))return null;
+  const match=url.pathname.match(/^\/\d+\/(\d+)_[a-f\d]+(?:_([a-z\d]+))?\.(?:jpe?g|png|gif|webp)$/i);
+  if(!match)return null;
+  return {key:'flickr:'+match[1],size:flickrSizes[match[2]?.toLowerCase()||'']??0};
+}
+export function flickrImage(value){
+  try{return flickrRendition(articleImageSource(value));}catch{return null;}
+}
+
 export function articleImageKey(value){
   try{
-    let url=new URL(value);
-    if(!['http:','https:'].includes(url.protocol))return '';
-    for(let depth=0;depth<3;depth++){
-      const original=proxiedArticleImage(url);
-      if(!original)break;
-      url=original;
-    }
+    const url=articleImageSource(value);
+    if(!url)return '';
+    const flickr=flickrRendition(url);
+    if(flickr)return flickr.key;
     if(/(?:^|\.)media\.tumblr\.com$/.test(url.hostname)){
       const modern=url.pathname.match(/^(\/[a-f\d]{16,}\/[^/]+)\/s\d+x\d+(?:_[^/]*)?\/[^/]+$/i);
       if(modern)return 'tumblr:'+modern[1];

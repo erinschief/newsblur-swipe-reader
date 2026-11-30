@@ -1,6 +1,18 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl,feedHomepage,articleImageKey,isXkcdComicImage,newsletterImageSource,shortPostKind,untitledPostHeading} from '../public/logic.js';
+import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl,feedHomepage,articleImageKey,flickrImage,isXkcdComicImage,newsletterImageSource,shortPostKind,untitledPostHeading} from '../public/logic.js';
+
+test('Flickr feed photos match across CDN sizes and original-image secrets',()=>{
+  const feed='https://live.staticflickr.com/65535/55682365356_b79b5fc0b8_m.jpg';
+  const large=feed.replace('_m.jpg','_b.jpg');
+  const original='https://live.staticflickr.com/65535/55682365356_61ce52e30d_o.jpg';
+  assert.equal(articleImageKey(feed),articleImageKey(large));
+  assert.equal(articleImageKey(feed),articleImageKey(original));
+  assert.ok(flickrImage(feed).size<flickrImage(large).size);
+  assert.ok(flickrImage(large).size<flickrImage(original).size);
+  assert.notEqual(articleImageKey(feed),articleImageKey(feed.replace('55682365356','55682365355')));
+  assert.equal(flickrImage(feed.replace('live.staticflickr.com','staticflickr.com.example.org')),null);
+});
 import {api,configureAuth,requestFor} from '../public/newsblur.js';
 import {createApp} from '../server.js';
 test('direction lock protects native scrolling and threshold requires release distance',()=>{assert.equal(direction(4,2),null);assert.equal(direction(20,80),'vertical');assert.equal(direction(80,20),'horizontal');assert.equal(releaseAction(107,'horizontal'),null);assert.equal(releaseAction(-108,'horizontal'),'share');assert.equal(releaseAction(108,'horizontal'),'read');assert.equal(releaseAction(180,'vertical'),null);});
