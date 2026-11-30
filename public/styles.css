@@ -4,7 +4,6 @@
 .app-header{--header-top-padding:12px;position:relative;max-width:1120px;margin:auto;padding:var(--header-top-padding) 24px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line)}.brand{--brand-height:26px;display:flex;gap:10px;align-items:center;color:inherit;text-decoration:none;font:var(--brand-height)/1 Georgia,serif;white-space:nowrap}.brand .mark{display:block;flex:none;width:34px;height:var(--brand-height)}.header-actions{display:flex;gap:2px}.icon-button{position:relative;display:inline-grid;place-items:center;width:44px;height:44px;padding:8px;border:0}.connection-dot{display:none;position:absolute;right:6px;top:5px;width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 2px var(--paper)}[data-connection=disconnected] .connection-dot{display:block;background:#df524b}[data-connection=issue] .connection-dot{display:block;background:#e6b334}#aboutButton .update-spinner{display:none}#aboutButton.is-updating .about-info{display:none}#aboutButton.is-updating .update-spinner{position:relative;display:block;width:23px;height:23px}
 .update-spinner { --update-cycle: 1s linear infinite; }
 .update-spinner svg { display:block; }
-.update-spinner-track { opacity:.24; }
 /* The arc changes its stroke pattern on a stationary circle. */
 .update-spinner-arc { stroke-dasharray:82 18; stroke-dashoffset:82; animation:app-update-sweep var(--update-cycle); }
 .update-spinner-arrow { position:absolute; inset:0; transform-origin:center; animation:app-update-spin var(--update-cycle); }
