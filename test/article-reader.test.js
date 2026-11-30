@@ -8,7 +8,7 @@ test('Mozilla extraction runs locally and resolves links against the selected or
 });
 test('direct article fetching never sends account tokens, cookies or referrers',async()=>{
   const result=await fetchArticle('https://publisher.example/article',{fetchImpl:async(url,options)=>{
-    assert.equal(url,'https://publisher.example/article');assert.equal(options.method,'GET');assert.equal(options.credentials,'omit');assert.equal(options.referrerPolicy,'no-referrer');assert.equal(options.redirect,'error');assert.equal(options.headers,undefined);
+    assert.equal(url,'https://publisher.example/article');assert.equal(options.method,'GET');assert.equal(options.credentials,'omit');assert.equal(options.referrerPolicy,'no-referrer');assert.equal(options.redirect,'follow');assert.equal(options.headers,undefined);
     return new Response(page,{headers:{'Content-Type':'text/html'}});
   }});assert.match(result.content,/actual article/);assert.equal(result.source,'publisher');
 });
@@ -27,4 +27,19 @@ test('Raindrop folder scopes preserve hierarchy, subtree counts, empty children 
   const state={connected:true,collectionId:'12',nested:true,collections:[{id:12,title:'Reading',parentId:null},{id:13,title:'Reading / Essays',parentId:12},{id:14,title:'Reading / Essays / Long reads',parentId:13},{id:15,title:'Reading / Empty',parentId:12},{id:20,title:'Other',parentId:null}],snapshot:{items:[{collectionId:12},{collectionId:13},{collectionId:14},{collectionId:20}]}};
   const rows=raindropScopes(state);assert.deepEqual(rows.map(row=>row.value),['raindrop','raindrop:15','raindrop:13','raindrop:14']);assert.equal(rows[0].count,4);assert.equal(rows.find(row=>row.value==='raindrop:13').count,2);assert.equal(rows.find(row=>row.value==='raindrop:14').depth,2);assert.equal(rows.find(row=>row.value==='raindrop:15').count,0);
   state.nested=false;assert.equal(raindropScopes(state).find(row=>row.value==='raindrop:13').count,null);
+});
+
+test('publisher redirects retain credential-free fetching and resolve article links against the final URL',async()=>{
+  const result=await fetchArticle('https://publisher.example/old-link',{fetchImpl:async(url,options)=>{
+    assert.equal(options.redirect,'follow');assert.equal(options.credentials,'omit');assert.equal(options.referrerPolicy,'no-referrer');assert.equal(options.headers,undefined);
+    const response=new Response(page.replace('href="/further"','href="further"'),{headers:{'Content-Type':'text/html'}});
+    Object.defineProperty(response,'url',{value:'https://www.publisher.example/articles/final'});return response;
+  }});
+  assert.equal(result.url,'https://www.publisher.example/articles/final');assert.match(result.content,/https:\/\/www.publisher.example\/articles\/further/);
+});
+test('redirected responses with non-public or insecure final URLs are rejected before reading their body',async()=>{
+  for(const finalUrl of ['http://publisher.example/article','https://127.0.0.1/private','https://user:password@publisher.example/article']){
+    let read=false;const response={ok:true,url:finalUrl,headers:new Headers({'Content-Type':'text/html'}),text:async()=>{read=true;return page;}};
+    await assert.rejects(fetchArticle('https://publisher.example/article',{fetchImpl:async()=>response}),/public HTTPS/);assert.equal(read,false);
+  }
 });
