@@ -68,7 +68,7 @@ export function isGeneratedArticleImage(value){
   try{
     const url=articleImageSource(value);
     // Lex on Tech renders a title and excerpt into numbered social cards.
-    return /^(?:www\.)?lexontech\.org$/.test(url?.hostname||'')&&/^\/img\/og\/\d+\.png$/i.test(url.pathname);
+    return /^(?:www\.)?lexontech\.org$/.test(url?.hostname||'')&&/^\/img\/og\/\d+\.(?:png|jpe?g)$/i.test(url.pathname);
   }catch{return false;}
 }
 
