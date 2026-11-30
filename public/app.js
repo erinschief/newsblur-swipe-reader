@@ -1661,12 +1661,36 @@ function storyTitleLink(title,url){
   link.href=url;link.target='_self';link.rel='noopener noreferrer';link.textContent=title;
   return link;
 }
+function removeLeadingPublicationDate(doc,story){
+  const published=publicationDate(story);
+  if(!published)return;
+  const leading=parent=>Array.from(parent.childNodes||[]).find(node=>
+    (node.nodeType===3&&node.textContent.trim())||
+    (node.nodeType===1&&(node.textContent.trim()||node.matches('img,figure,hr')||node.querySelector('img,figure,hr'))));
+  let block=leading(doc.body);
+  while(block?.matches?.('article,header,main,section,div'))block=leading(block);
+  if(!block?.matches?.('p,time,span')||block.querySelector('a,img,hr'))return;
+  const label=navigationText(block);
+  const time=block.matches('time[datetime]')?block:block.querySelector('time[datetime]');
+  if(time&&navigationText(time)===label&&Math.floor(Date.parse(time.getAttribute('datetime'))/60000)===Math.floor(+published/60000)){
+    block.remove();return;
+  }
+  // Extractors can flatten a publisher's time element to a plain paragraph.
+  // Match only a standalone opening date that the card already displays.
+  for(const timeZone of [undefined,'UTC']){
+    for(const month of ['long','short']){
+      if(label===published.toLocaleDateString('en-US',{month,day:'numeric',year:'numeric',timeZone})){block.remove();return;}
+    }
+  }
+}
 function renderLinkedStory(body,story,state){
   const {post,html,checked}=state;
   const previous=renderedBodies.get(body);
   let {heading,article}=previous||{};
   if(!article||previous.post.sourceUrl!==post.sourceUrl||previous.post.targetUrl!==post.targetUrl){
-    const primary=clean(story.story_content,post.sourceUrl,imageFeedInfo(story).descriptions,doc=>removeLinkPostNavigation(doc,post));
+    const primary=clean(story.story_content,post.sourceUrl,imageFeedInfo(story).descriptions,doc=>{
+      removeLinkPostNavigation(doc,post);removeLeadingPublicationDate(doc,story);
+    });
     const linked=document.createElement('section');linked.className='linked-story';linked.dataset.linkedUrl=post.targetUrl;
     const label=document.createElement('p');label.className='linked-story-label';label.textContent='Linked article'+storyDetailsSeparator+post.targetHost;
     heading=document.createElement('h2');heading.className='article-title linked-story-title';
@@ -1787,7 +1811,8 @@ function renderStoryBody(body,story){
   if(state.post){renderLinkedStory(body,story,state);updateReadingTime(body);return;}
   const base=story.story_permalink||location.href;
   const thumbnail=storyThumbnails.get(body);
-  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,undefined,state.view,story.secure_image_urls,state.kind,thumbnail?.url);
+  const removeDuplicateDate=!state.view&&!state.kind&&story.source!=='raindrop'?doc=>removeLeadingPublicationDate(doc,story):undefined;
+  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,removeDuplicateDate,state.view,story.secure_image_urls,state.kind,thumbnail?.url);
   const viewButton=newsletterButtons.get(body);
   if(viewButton){
     const label=state.view==='html'?'Switch sender to plain text':'Switch sender to HTML';
