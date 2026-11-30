@@ -1013,8 +1013,8 @@ function archivedArticleText(html,feed){
 const followFooterIntro=/^follow topics and authors\s*from this story to see more like this in your personalized homepage feed and to receive email updates\b[.!]?/i;
 const followFooterDigest=/posts from this (?:author|topic) will be added to your daily email digest and your homepage feed\b[.!]?/i;
 const followFooterCard='[id^="follow-author-article_footer"],[id^="follow-category-article_footer"],[id^="follow-topic-article_footer"]';
-const relatedHeading=/^(?:see more(?: (?:articles|stories|posts))?(?: from [^.!?]{1,60})?|related(?: (?:articles|stories|posts))?|(?:recommended|more) (?:articles|stories|posts)|read next|up next|you might also like|recommended for you)[\s:.]*$/i;
-const relatedModules='.related-articles,.related-stories,.related-posts,.recommended-articles,.recommended-stories,.read-next,.more-stories,[aria-label="Related articles" i],[aria-label="Related stories" i],[aria-label="Related posts" i]';
+const relatedHeading=/^(?:see more(?: (?:articles|stories|posts))?(?: from [^.!?]{1,60})?|related(?: (?:articles|stories|posts))?|(?:recommended|more) (?:articles|stories|posts)|read next|up next|you might also like|recommended for you|←\s*previously|next (?:article|post|story)\s*→)[\s:.]*$/i;
+const relatedModules='.related-articles,.related-stories,.related-posts,.recommended-articles,.recommended-stories,.read-next,.more-stories,[aria-label="Related articles" i],[aria-label="Related stories" i],[aria-label="Related posts" i],.prevnext,nav[aria-label="More articles" i],nav:has(a[rel~="prev" i],a[rel~="next" i])';
 const navigationHeadings='h1,h2,h3,h4,h5,h6,[role="heading"]';
 const navigationText=node=>node.textContent.replace(/\s+/g,' ').trim();
 function navigationLabel(node,body){
@@ -1058,6 +1058,14 @@ function linkedRecommendations(node){
 function removeArticleRecommendations(body){
   for(const node of body.querySelectorAll?.(relatedModules)||[]){
     if(body.contains(node)&&node.matches('aside,div,footer,nav,ol,section,ul')&&node.querySelector('a[href]'))removeNavigationRange(body,node,node);
+  }
+  // Extractors can drop the navigation container while retaining its link.
+  for(const link of body.querySelectorAll?.('a[href][rel~="prev" i],a[href][rel~="next" i]')||[]){
+    const label=navigationText(link);
+    if(!body.contains(link)||!/^(?:[←→]\s*)?(?:previously|(?:previous|next) (?:article|post|story))\b/i.test(label))continue;
+    const paragraph=link.closest('p');
+    if(paragraph&&navigationText(paragraph)!==label)continue;
+    removeNavigationRange(body,link,link);
   }
   const labels=Array.from(body.querySelectorAll?.(navigationHeadings+',p,strong,span,div,td,pre')||[]).reverse();
   for(const node of labels){
