@@ -1,6 +1,6 @@
 import {requestSignal} from './auth.js';
-import {Readability} from './vendor/Readability.js';
-import {JSDOMParser} from './vendor/JSDOMParser.js';
+import {parseDocument,extractDocument} from './vendor/defuddle.js';
+export const ARTICLE_PARSER='defuddle',ARTICLE_PARSER_VERSION='0.19.13';
 const MAX_HTML=2*1024*1024;
 export function articleSource(value){
   const url=new URL(value),host=url.hostname.toLowerCase();
@@ -9,16 +9,14 @@ export function articleSource(value){
 }
 export function extractArticle(html,url){
   if(typeof html!=='string'||!html.trim()||new TextEncoder().encode(html).length>MAX_HTML)throw new Error('This page exceeds the 2 MB offline limit.');
-  const source=articleSource(url),parser=new JSDOMParser();
-  parser.error=()=>{};
-  const doc=parser.parse(html);doc.documentURI=source;
-  // Ignore page-controlled base URLs. Link/image resolution belongs to the saved source.
-  for(const base of [...doc.getElementsByTagName('base')])base.parentNode.removeChild(base);
-  const article=new Readability(doc,{charThreshold:120,maxElemsToParse:20000,disableJSONLD:true}).parse();
-  if(!article?.content||article.textContent.trim().length<80)throw new Error('No readable article was found in this HTML page.');
-  // Readability is extraction, not sanitization. The reader's existing allowlist
-  // must sanitize this HTML before display. This parser never executes page code.
-  return {content:article.content,title:article.title||'',byline:article.byline||'',length:article.length};
+  const source=articleSource(url),doc=parseDocument(html,source);
+  if(doc.querySelectorAll('*').length>20000)throw new Error('This page is too complex to save offline.');
+  const article=extractDocument(doc,source);
+  const text=article?.content?parseDocument('<html><body>'+article.content+'</body></html>',source).body.textContent.trim():'';
+  if(!article?.content||text.length<80)throw new Error('No readable article was found in this HTML page.');
+  // Extraction is not sanitization. The reader's rendering allowlist sanitizes
+  // this HTML before display. The inert DOM and synchronous parser never run scripts.
+  return {content:article.content,title:article.title||'',byline:article.author||'',length:text.length,parser:ARTICLE_PARSER,parserVersion:ARTICLE_PARSER_VERSION};
 }
 export async function fetchArticle(url,{fetchImpl=fetch,signal}={}){
   const source=articleSource(url);let response;

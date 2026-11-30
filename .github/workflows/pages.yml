@@ -14,6 +14,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:parser
+      - run: git diff --exit-code -- public/vendor/defuddle.js public/vendor/defuddle.js.LEGAL.txt public/vendor/defuddle-LICENSE.txt
       - run: npm test
 # GitHub Pages already publishes from main through its built-in
 # "pages build and deployment" workflow. Keep a single publishing path.

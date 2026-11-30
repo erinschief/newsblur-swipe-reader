@@ -1,1 +1,18 @@
-{"name":"newsblur-swipe-reader","private":true,"type":"module","scripts":{"start":"node server.js","test":"node --test"},"engines":{"node":">=22"}}
+{
+  "name": "newsblur-swipe-reader",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "build:parser": "node scripts/build-parser.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "defuddle": "0.19.13",
+    "esbuild": "0.28.2",
+    "linkedom": "0.18.15"
+  }
+}

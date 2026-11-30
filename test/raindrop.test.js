@@ -131,7 +131,7 @@ test('static host serves Raindrop assets, excludes Instapaper, and permits crede
     const base='http://127.0.0.1:'+server.address().port,response=await fetch(base);
     const html=await response.text();assert.match(html,/id="raindropCollection"/);assert.doesNotMatch(html,/instapaper/i);
     assert.match(response.headers.get('content-security-policy'),/connect-src 'self' https:/);assert.match(html,/connect-src 'self' https:/);
-    for(const file of ['raindrop.js','raindrop-settings.js','article-reader.js','vendor/Readability.js','vendor/JSDOMParser.js'])assert.equal((await fetch(base+'/'+file)).status,200);
+    for(const file of ['raindrop.js','raindrop-settings.js','article-reader.js','vendor/defuddle.js','vendor/defuddle-LICENSE.txt'])assert.equal((await fetch(base+'/'+file)).status,200);
     assert.equal((await fetch(base+'/instapaper.js')).status,404);
     const sw=await readFile(new URL('../public/sw.js',import.meta.url),'utf8');assert.match(sw,/'raindrop.js','raindrop-settings.js'/);assert.doesNotMatch(sw,/instapaper/);
   }finally{await new Promise(resolve=>server.close(resolve));}
@@ -155,7 +155,7 @@ test('archive requires an explicit destination outside the reading tree and pres
   failure.status=0;const record=await f.sync.archive(1);await f.sync.select('13');await assert.rejects(f.sync.unarchive(record),/changed/);
 });
 
-const articleHTML='<html><head><title>Downloaded article</title></head><body><article>'+('<p>A full paragraph downloaded directly from the publisher. It contains enough readable content to extract with Mozilla Readability and retain offline.</p>'.repeat(8))+'</article></body></html>';
+const articleHTML='<html><head><title>Downloaded article</title></head><body><article>'+('<p>A full paragraph downloaded directly from the publisher. It contains enough readable content to extract with Defuddle and retain offline.</p>'.repeat(8))+'</article></body></html>';
 const publisherResponse=()=>new Response(articleHTML,{headers:{'Content-Type':'text/html'}});
 function publishers(f,handler){const fetchImpl=async(url,options)=>new URL(url).hostname==='example.com'?handler(url,options):f.options.fetchImpl(url,options);return createRaindropSync({...f.options,fetchImpl});}
 
@@ -239,4 +239,14 @@ test('choosing an unsynced nested view enables subcollections and downloads the 
   const f=fixture();await f.sync.connect('token');await f.sync.select('12');
   const sync=publishers(f,async()=>publisherResponse()),v=view(sync);await settle();f.setRows([bookmark(1,13)]);
   assert.equal(await v.binding.includeSubcollections(),true);assert.equal(sync.state().nested,true);assert.equal(sync.state().snapshot.items[0].collectionId,13);await v.binding.download();
+});
+
+test('Defuddle refreshes old parser articles in the background without discarding readable offline copies',async()=>{
+  const f=fixture();await f.sync.connect('token');await f.sync.select('12');f.setRows([bookmark(1)]);await f.sync.sync();
+  const old={content:'<p>Previously saved offline article.</p>',source:'publisher'};
+  await f.cache.write({...f.saved,items:f.saved.items.map(item=>({...item,article:old}))});
+  const sync=publishers(f,async()=>publisherResponse());await sync.restore();assert.equal((await sync.article(1)).content,old.content);
+  await sync.downloadArticles();assert.equal(f.saved.items[0].article.parser,'defuddle');assert.equal(f.saved.items[0].article.parserVersion,'0.19.13');assert.match(f.saved.items[0].article.content,/full paragraph/);
+  await f.cache.write({...f.saved,items:f.saved.items.map(item=>({...item,article:old}))});
+  const blocked=publishers(f,async()=>{throw Error('CORS');});await blocked.restore();await blocked.downloadArticles();assert.equal(f.saved.items[0].article.content,old.content);assert.equal(f.saved.items[0].articleFailed,true);
 });

@@ -1,5 +1,5 @@
 import {requestSignal} from './auth.js';
-import {fetchArticle} from './article-reader.js';
+import {fetchArticle,ARTICLE_PARSER,ARTICLE_PARSER_VERSION} from './article-reader.js';
 const API='https://api.raindrop.io/rest/v1',KEY='fieldnotes.raindrop.connection';
 const validId=id=>Number.isSafeInteger(Number(id))&&(Number(id)>0||String(id)==='-1');
 const tokenValue=value=>{const token=value.trim();if(!token||token.length>4096||/[^\x21-\x7e]/.test(token))throw new Error('Enter the Raindrop Test token only, without “Bearer” or spaces.');return token;};
@@ -118,11 +118,11 @@ export function createRaindropSync({storage,cache=createRaindropCache(),fetchImp
       await cache.write(next);check(version);snapshot=next;return patch.article;
     });articleWrites=task;return task;
   }
-  async function article(id,{retry=false}={}){
+  async function article(id,{retry=false,refresh=false}={}){
     if(!saved||!snapshot)throw new Error('Sync the collection before downloading article text.');
     const item=snapshot.items.find(row=>row.id===id),version=generation;
     if(!item)throw new Error('This bookmark is no longer available.');
-    if(item.article)return item.article;
+    if(item.article&&!refresh)return item.article;
     if(item.articleFailed&&!retry)throw new Error('Could not be saved offline. Open in browser to read.');
     const existing=articleRequests.get(id);if(existing)return existing.task;
     const controller=new AbortController(),request={controller,task:null};
@@ -140,7 +140,7 @@ export function createRaindropSync({storage,cache=createRaindropCache(),fetchImp
     if(downloadJob)return downloadJob.task;
     if(!saved||!snapshot)return Promise.resolve(state());
     const version=generation,controller=new AbortController(),job={controller,task:null};downloadJob=job;
-    const pending=snapshot.items.filter(item=>!item.article&&!item.articleFailed),progress={total:pending.length,finished:0,saved:0,failed:0};let cursor=0;
+    const pending=snapshot.items.filter(item=>(!item.article||item.article.parser!==ARTICLE_PARSER||item.article.parserVersion!==ARTICLE_PARSER_VERSION)&&!item.articleFailed),progress={total:pending.length,finished:0,saved:0,failed:0};let cursor=0;
     const notify=()=>onProgress(state(),{...progress});
     job.task=Promise.resolve().then(async()=>{
       notify();
@@ -148,7 +148,7 @@ export function createRaindropSync({storage,cache=createRaindropCache(),fetchImp
         while(cursor<pending.length){
           check(version);if(controller.signal.aborted)return;
           const item=pending[cursor++];
-          try{await article(item.id,{retry:true});progress.saved++;}
+          try{await article(item.id,{retry:true,refresh:true});progress.saved++;}
           catch(error){if(version!==generation||controller.signal.aborted)throw error;progress.failed++;}
           check(version);progress.finished++;notify();
         }

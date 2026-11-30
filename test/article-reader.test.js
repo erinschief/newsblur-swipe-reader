@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {articleSource,extractArticle,fetchArticle,raindropStory,raindropScopes} from '../public/article-reader.js';
 const paragraph='This is the actual article paragraph. It provides enough coherent words and punctuation for local extraction, without contacting a hosted parser. ';
 const page='<html><head><title>Local article</title><base href="https://unrelated.example/"></head><body><nav>Menu</nav><article><h1>Local article</h1>'+('<p>'+paragraph+'</p>').repeat(10)+'<p><a href="/further">Further reading</a></p></article><script>throw new Error("must not execute")</script></body></html>';
-test('Mozilla extraction runs locally and resolves links against the selected original',()=>{
+test('Defuddle extraction runs locally and resolves links against the selected original',()=>{
   const result=extractArticle(page,'https://publisher.example/article');assert.equal(result.title,'Local article');assert.match(result.content,/actual article paragraph/);assert.match(result.content,/https:\/\/publisher.example\/further/);assert.doesNotMatch(result.content,/must not execute|<script/);assert.ok(result.length>500);
 });
 test('direct article fetching never sends account tokens, cookies or referrers',async()=>{
@@ -42,4 +42,10 @@ test('redirected responses with non-public or insecure final URLs are rejected b
     let read=false;const response={ok:true,url:finalUrl,headers:new Headers({'Content-Type':'text/html'}),text:async()=>{read=true;return page;}};
     await assert.rejects(fetchArticle('https://publisher.example/article',{fetchImpl:async()=>response}),/public HTTPS/);assert.equal(read,false);
   }
+});
+
+test('Defuddle extracts author metadata and tolerates malformed HTML without running scripts or contacting services',()=>{
+  const html='<html><head><title>Inert article</title><meta name="author" content="Test Writer"></head><body><main><h1>Inert article</h1>'+('<p>'+paragraph).repeat(10)+'<img src="https://unrequested.example/track"><iframe src="https://unrequested.example/frame"></iframe><script>globalThis.defuddlePageExecuted=true</script></main>';
+  const before=globalThis.defuddlePageExecuted,result=extractArticle(html,'https://publisher.example/article');
+  assert.equal(result.byline,'Test Writer');assert.equal(result.parser,'defuddle');assert.equal(result.parserVersion,'0.19.13');assert.match(result.content,/actual article paragraph/);assert.doesNotMatch(result.content,/<script|defuddlePageExecuted/);assert.equal(globalThis.defuddlePageExecuted,before);
 });
