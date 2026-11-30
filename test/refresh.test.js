@@ -87,6 +87,20 @@ test('article cleanup keeps styled photos without dimensions and removes explici
   assert.equal(removed,'2,3');
 });
 
+test('generated Lex on Tech covers are skipped while real feed photos remain eligible',async()=>{
+  const r=await reader({demo:true});
+  const result=r.run(`(()=>{
+    const card='https://lexontech.org/img/og/324.png?1796070811';
+    const proxy='https://imageproxy.newsblur.com/sc,s'+'x'.repeat(43)+'=/'+encodeURIComponent(card);
+    const photo='https://lexontech.org/img/photo.png';
+    const story={story_permalink:'https://lexontech.org/article',story_content:'<p>Story text.</p>',image_urls:[proxy,photo],leadImage:card};
+    return JSON.stringify([isGeneratedArticleImage(card),isGeneratedArticleImage(proxy),
+      isGeneratedArticleImage('https://another.example/img/og/324.png'),
+      articleCover(story),storyBodyState(story).leadImage,offlineImageUrls(story)]);
+  })()`);
+  assert.equal(result,'[true,true,false,"https://lexontech.org/img/photo.png",null,["https://lexontech.org/img/photo.png"]]');
+});
+
 test('Substack stories skip the separate feed cover on hosted and custom publication domains',async()=>{
   const r=await reader({demo:true});
   const covers=r.run(`(()=>{

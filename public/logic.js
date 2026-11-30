@@ -64,6 +64,14 @@ function articleImageSource(value){
   return url;
 }
 
+export function isGeneratedArticleImage(value){
+  try{
+    const url=articleImageSource(value);
+    // Lex on Tech renders a title and excerpt into numbered social cards.
+    return /^(?:www\.)?lexontech\.org$/.test(url?.hostname||'')&&/^\/img\/og\/\d+\.png$/i.test(url.pathname);
+  }catch{return false;}
+}
+
 const flickrSizes={s:75,q:150,t:100,m:240,n:320,w:400,'':500,z:640,c:800,b:1024,h:1600,k:2048,
   '3k':3072,'4k':4096,'5k':5120,'6k':6144,o:Infinity};
 function flickrRendition(url){

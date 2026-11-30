@@ -8,7 +8,7 @@ import {raindropStory,raindropScopes} from './article-reader.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose,bindStackCount} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
-import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
+import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isGeneratedArticleImage,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
 import {appendUnread,libraryOptions,feedFolderPaths,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
@@ -128,7 +128,7 @@ function offlineImageUrls(s){
     if(email)normalizeNewsletterImages(doc,base,s.secure_image_urls);
     for(const image of doc.querySelectorAll?.('img[src]')||[]){const url=webUrl(image.getAttribute('src'),base);if(url)urls.push(url.href);}
   }
-  return [...new Set(urls)].filter(url=>{try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password;}catch{return false;}});
+  return [...new Set(urls)].filter(url=>{try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password&&!isGeneratedArticleImage(url);}catch{return false;}});
 }
 async function downloadOffline(){
   if(offlineDownloading){offlineDownloadAgain=true;return;}
@@ -536,7 +536,7 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter){
     const imageSrc=node.tagName==='IMG'
       ?newsletter?newsletterImageSource(node.getAttribute('src'),base):webUrl(node.getAttribute('src'),base)?.href
       :null;
-    if(node.tagName==='IMG'&&!imageSrc)return;
+    if(node.tagName==='IMG'&&(!imageSrc||isGeneratedArticleImage(imageSrc)))return;
     el=document.createElement(node.tagName);
     if(newsletter==='html')applyEmailPresentation(node,el);
     if(newsletter==='html'&&['TD','TH'].includes(node.tagName)){
@@ -992,7 +992,7 @@ function archivedLeadImage(html,base){
   ]){
     for(const node of template.content.querySelectorAll(selector)){
       const url=webUrl(node.getAttribute('content')||node.getAttribute('href'),base);
-      if(url?.protocol==='https:')return url.href;
+      if(url?.protocol==='https:'&&!isGeneratedArticleImage(url.href))return url.href;
     }
   }
   return '';
@@ -1619,7 +1619,7 @@ function prepare(s){
           }
         }
         s.body=body;s.offlineReady=!s.textFailed;s.offlineImages=offlineImageUrls(s);offline.updateStory(s);
-        const image=post||newsletterBody(s)||kind||isSubstackStory(s)?null:highestFlickrCover(s.image_urls);if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
+        const image=post||newsletterBody(s)||kind?null:articleCover(s);if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
         return s;
       }finally{preparing--;if(!preparing)window.dispatchEvent(new Event('fieldnotes:idle'));}
     })();
@@ -1649,7 +1649,7 @@ function storyBodyState(story){
   const kind=shortPostKind(story,feeds[story.story_feed_id]);
   const view=newsletterView(story);
   return {post,kind,html:post?linkedText(story):storyBodyHtml(story,kind),checked:post&&Boolean(story.linkedTextChecked||story.textFailed),view,
-    leadImage:!post&&!kind&&!view&&!isSubstackStory(story)?story.leadImage:undefined};
+    leadImage:!post&&!kind&&!view&&!isSubstackStory(story)&&!isGeneratedArticleImage(story.leadImage)?story.leadImage:undefined};
 }
 function bodyChanged(body,story){
   const before=renderedBodies.get(body),after=storyBodyState(story);
@@ -1747,7 +1747,9 @@ function promoteTrailingLead(fragment,image){
     block.classList.remove('article-lead');lead.append(block,trailingCaption);fragment.prepend(lead);
   }else fragment.prepend(block);
 }
-function highestFlickrCover(urls){
+function articleCover(story){
+  if(isSubstackStory(story))return;
+  const urls=story.image_urls?.filter(url=>!isGeneratedArticleImage(url));
   let best=urls?.[0],rendition=flickrImage(best);
   if(!rendition)return best;
   for(const url of urls.slice(1)){
@@ -1879,7 +1881,7 @@ function fillStory(target,s){
   details.append(reading);
   m.append(details);
   target.append(m);
-  const url=isSubstackStory(s)?undefined:highestFlickrCover(s.image_urls),key=articleImageKey(url);
+  const url=articleCover(s),key=articleImageKey(url);
   if(key&&!post&&!kind&&!newsletterView(s)){
     const image=document.createElement('img');image.className='thumbnail';
     image.alt=imageFeedInfo(s).descriptions?.get(key)||'';
@@ -1930,8 +1932,8 @@ function watchPreparedBody(s){
   });
 }
 function loadArticleLead(story,body){
-  if(!canRetryText()||story.source==='raindrop'||story.leadImage||articleLeadRequests.has(story)||
-    !webUrl(story.story_permalink)||articleImageKey(story.image_urls?.[0])||isSubstackStory(story))return;
+  if(!canRetryText()||story.source==='raindrop'||(story.leadImage&&!isGeneratedArticleImage(story.leadImage))||
+    articleLeadRequests.has(story)||!webUrl(story.story_permalink)||articleImageKey(articleCover(story))||isSubstackStory(story))return;
   if(story.textFailed&&prepared.get(story.story_hash)?.retryAt!==Infinity)return;
   const state=storyBodyState(story);
   if(state.post||state.kind||state.view||body.querySelectorAll('img[src]:not(.article-image-small)').length)return;
