@@ -599,11 +599,11 @@ test('an update cancels an initial article fetch and replaces refreshing copy wi
   r.update(false,'idle');await flush();assert.equal(r.requests[1].path,'feeds');assert.equal(r.title(),'Refreshing feed…');
 });
 
-test('updating a loaded reader shows a top-card notice without replacing article nodes or scroll',async()=>{
+test('updating a loaded reader shows an overlay banner without replacing article nodes or scroll',async()=>{
   const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});await flush();const original=r.get('cardContent').children[0];r.run('window.scrollY=470');
-  const checking=r.retry();r.update(true,'downloading');await checking;await flush();assert.equal(r.get('cardUpdate').hidden,false);assert.match(r.get('cardUpdateText').textContent,/Updating app/);assert.equal(r.get('cardContent').children[0],original);assert.equal(r.run('window.scrollY'),470);assert.equal(r.requests[2].signal.aborted,true);
+  const checking=r.retry();r.update(true,'downloading');await checking;await flush();assert.equal(r.get('appUpdateBanner').hidden,false);assert.match(r.get('appUpdateText').textContent,/Updating app/);assert.equal(r.get('cardContent').children[0],original);assert.equal(r.run('window.scrollY'),470);assert.equal(r.requests[2].signal.aborted,true);
   const before=r.requests.length;await r.retry();await r.run("prepare({...stories[1],story_hash:'new excerpt',story_content:'Brief'})");assert.equal(r.requests.length,before);
-  r.update(true,'installing');assert.match(r.get('cardUpdateText').textContent,/installing/);r.update(false,'idle');await flush();assert.equal(r.get('cardUpdate').hidden,true);assert.equal(r.requests.at(-1).path,'feeds');assert.equal(r.get('cardContent').children[0],original);
+  r.update(true,'installing');assert.match(r.get('appUpdateText').textContent,/installing/);r.update(false,'idle');await flush();assert.equal(r.get('appUpdateBanner').hidden,true);assert.equal(r.requests.at(-1).path,'feeds');assert.equal(r.get('cardContent').children[0],original);
 });
 
 test('cancelled next-text extraction is retried after a failed app update, without a false API issue',async()=>{
@@ -612,7 +612,7 @@ test('cancelled next-text extraction is retried after a failed app update, witho
 });
 
 test('read writes finish during an app update while refills remain paused',async()=>{
-  const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});await flush();r.run('gestureActive=dragging=true');const action=r.run("act('read',150)");assert.equal(r.requests[2].path,'read');assert.equal(r.requests[2].signal,undefined);r.update(true);r.requests[2].resolve({code:1});await action;assert.equal(r.title(),'Story B');assert.equal(r.requests.length,3);assert.equal(r.get('cardUpdate').hidden,false);
+  const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});await flush();r.run('gestureActive=dragging=true');const action=r.run("act('read',150)");assert.equal(r.requests[2].path,'read');assert.equal(r.requests[2].signal,undefined);r.update(true);r.requests[2].resolve({code:1});await action;assert.equal(r.title(),'Story B');assert.equal(r.requests.length,3);assert.equal(r.get('appUpdateBanner').hidden,false);
 });
 
 

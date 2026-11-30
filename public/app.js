@@ -1495,8 +1495,8 @@ function fetchScopePage(ids,page,signal){
   return fetchArticles('stories?'+q,signal);
 }
 function updateAppNotice(){
-  $('cardUpdate').hidden=!appUpdating||!card.dataset.storyHash;
-  $('cardUpdateText').textContent=window.fieldnotesUpdate?.message||'Updating app…';
+  $('appUpdateBanner').hidden=!appUpdating||!card.dataset.storyHash;
+  $('appUpdateText').textContent=window.fieldnotesUpdate?.message||'Updating app…';
 }
 const textRetryDelays=[2000,8000];
 let textRetryTimer=null,textRetryAt=null;
