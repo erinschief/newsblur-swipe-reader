@@ -260,13 +260,13 @@ export function bindSelectionDismissal(document){
 
 export function bindSheetDismissal({dialog,requestClose,close,canDrag=()=>true,canBackdrop=()=>true,reducedMotion=()=>false}){
   let drag=null,departure=null,backdropTap=null;
-  function dismiss(offset=0){
+  function dismiss(offset=0,onDismiss=close){
     if(departure)return;
-    if(!dialog.animate||reducedMotion())return close();
+    if(!dialog.animate||reducedMotion())return onDismiss();
     dialog.classList.add('training-interacting');
     departure=dialog.animate([{transform:`translateY(${offset}px)`},{transform:'translateY(100%)'}],
       {duration:190,easing:'ease-in',fill:'forwards'});
-    departure.onfinish=close;
+    departure.onfinish=onDismiss;
   }
   function resetDrag(){
     drag=null;

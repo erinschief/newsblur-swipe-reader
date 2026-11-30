@@ -337,17 +337,21 @@ $('editFeedForm').onsubmit=async event=>{
   finally{feedTitleSaving=false;delete editFeedDialog.dataset.pending;updateEditFeedControls();}
 };
 
-function refreshTrainedFeed(feedId){
-  // Keep the open article and its scroll position. Discard affected queued
-  // scores so NewsBlur decides which stories return after training changes.
+async function refreshTrainedFeed(feedId,trainedStory){
+  // Preserve the open card for the read action and rebuild the trained feed's
+  // queue from fresh scores afterward.
   trainingKeepHash=stories[0]?.story_hash||null;
+  const markTrained=trainedStory&&trainedStory.story_hash===trainingKeepHash&&
+    card.dataset.storyHash===trainingKeepHash&&!appUpdating&&!navigationInProgress;
   stories=stories.filter((story,index)=>index===0||String(story.story_feed_id)!==feedId);
   offline.invalidateFeed(feedId);
   allScopeStart=[];recentScopeStarts.clear();
   stopOfflineScan();scanningMore=false;
   scopePreview=null;scopePreviewToken++;
   version++;
+  if(markTrained){syncAgain=false;syncController?.abort();}
   applyDeck();
+  if(markTrained)await act('read',0,{refill:false});
   sync();
 }
 
@@ -2160,7 +2164,7 @@ async function act(action,releaseDx=0,motion={}){
       await tuck.finished;
     }
     if(undo){undo.title=action==='defer'?'Sent to bottom of deck':action==='share'?'Shared & marked read':'Marked as read';undoToast.show(undo);if(s.source!=='raindrop'&&!demo&&action!=='defer')offline.retainForUndo(s);}else undoToast.clear();
-    if(s.source!=='raindrop'&&!demo){
+    if(motion.refill!==false&&s.source!=='raindrop'&&!demo){
       const lowDeck=stories.filter(item=>!deferred.has(item.story_hash)).length<10;
       if(action==='defer'){
         // Moving an unread card never drains offline storage. Fill a short
@@ -2171,7 +2175,7 @@ async function act(action,releaseDx=0,motion={}){
         if(refillDownload?offline.count<offline.limit:lowDeck)sync({refill:true});
       }
     }
-  }catch(error){if(marking){unreadWrites.readFailed(s.story_hash);noteIssue(error);}readerStatus(error.name==='AbortError'?'Share cancelled. Kept unread.':error.message||'Sharing failed. Kept unread.');}
+  }catch(error){if(marking){unreadWrites.readFailed(s.story_hash);noteIssue(error);}readerStatus(error.name==='AbortError'?'Share cancelled. Kept unread.':error.message||'Sharing failed. Kept unread.',Boolean($('shareRetry').dataset.storyHash));}
   finally{tuck?.cancel();departure?.cancel();busy=false;resetDrag();if(selected.startsWith('folder:'))checkpointReadingPosition();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;if(s.source==='raindrop')raindropSettings.download?.();updateConnection();}
 }
 function dismissShareRetry(){

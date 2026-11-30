@@ -173,15 +173,22 @@ export function bindTraining({document,request,canSave,onSaved,reducedMotion}){
       if(panel!==current)return;
       const persisted=requested.some(rule=>(verified.get(ruleKey(rule.type,rule.value))?.sentiment||null)!==rule.before);
       const remaining=requested.filter(rule=>(verified.get(ruleKey(rule.type,rule.value))?.sentiment||null)!==rule.sentiment);
+      current.savedRule ||= requested.some(rule=>rule.sentiment&&verified.get(ruleKey(rule.type,rule.value))?.sentiment===rule.sentiment);
       populate(verified,current.titleKeys);
       for(const rule of remaining){
         const key=ruleKey(rule.type,rule.value);
         current.draft.set(key,{type:rule.type,value:rule.value,sentiment:rule.sentiment});
         current.visible[rule.type].add(key);
       }
+      if(!remaining.length&&!input.value.trim()&&!current.selected.size){
+        sheet.dismiss(0,()=>{
+          close();
+          onSaved(current.feed,current.savedRule?current.story:null);
+        });
+        return;
+      }
       if(persisted)onSaved(current.feed);
       if(!remaining.length){
-        if(!input.value.trim()&&!current.selected.size){close();return;}
         say('Rules saved. Choose a sentiment to add the unfinished phrase.');
         return;
       }
@@ -190,7 +197,7 @@ export function bindTraining({document,request,canSave,onSaved,reducedMotion}){
     }catch(error){
       if(panel===current)say(failure?.message||'Could not verify the save with NewsBlur. Your edits are still here.',true);
     }finally{
-      if(panel===current){current.saving=false;renderStatus();}
+      if(panel===current&&!sheet.leaving){current.saving=false;renderStatus();}
     }
   }
   function close(){

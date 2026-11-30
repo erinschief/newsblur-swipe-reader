@@ -473,6 +473,7 @@ test('a denied share swipe offers a tap and leaves the story unread until that t
   assert.equal(r.run('menu.total'),3);
   assert.equal(retry.hidden,false);
   assert.equal(retry.style.top,'360px');
+  assert.equal(r.get('status').classList.contains('sr-only'),true);
   retry.onclick();await flush();
   assert.notEqual(r.title(),initial);
   assert.equal(r.run('menu.total'),2);
@@ -1378,10 +1379,11 @@ test('image descriptions become native callout metadata across publishers and Tu
   ]);
 });
 
-test('the puzzle button opens feed training, stages real story tags, and verifies saves before closing',async()=>{
+test('the puzzle button stages real story tags and a verified rule closes the sheet before marking the same card read',async()=>{
   const r=await reader();
-  r.requests[0].resolve(metadata(2));await flush();
-  r.requests[1].resolve({stories:[{...story('A'),story_permalink:'https://publisher.example/a',story_authors:'Writer',story_tags:['crypto','markets']},story('B')],has_more:false});await flush();
+  const account=metadata(1);account.feeds[2]={feed_title:'Another feed',active:true,nt:1};
+  r.requests[0].resolve(account);await flush();
+  r.requests[1].resolve({stories:[{...story('A'),story_permalink:'https://publisher.example/a',story_authors:'Writer',story_tags:['crypto','markets']},{...story('B'),story_feed_id:'2'}],has_more:false});await flush();
   r.run('window.scrollY=530;window.opened=[]');
   const meta=r.get('cardContent').children.find(node=>node.className==='meta');
   const control=meta.children.find(node=>node.className==='train-story-control');
@@ -1428,6 +1430,7 @@ test('the puzzle button opens feed training, stages real story tags, and verifie
   assert.equal(r.get('training').open,true);
   assert.equal(r.get('trainingDirty').textContent,'Unsaved changes');
   assert.equal(r.get('trainingStatus').textContent,'Denied');
+  assert.equal(r.requests.some(request=>request.path==='read'),false);
   const saved=r.get('saveTraining').onclick();
   const write=r.requests.findLast(request=>request.path==='save-classifiers');
   assert.equal(write.body.feed,'1');
@@ -1441,7 +1444,16 @@ test('the puzzle button opens feed training, stages real story tags, and verifie
   assert.equal(r.title(),'Story A');
   assert.equal(r.run('window.scrollY'),530);
   assert.equal(r.run('window.opened.length'),0);
-  assert.equal(r.requests.some(request=>request.path==='read'),false);
+  const marks=r.requests.filter(request=>request.path==='read');
+  assert.equal(marks.length,1);
+  assert.equal(marks[0].body.hash,'A');
+  assert.equal(r.run('dragAxis'),'horizontal');
+  assert.equal(r.get('undoToast').hidden,true);
+  marks[0].resolve({code:1});await flush();
+  assert.equal(r.title(),'Story B');
+  assert.equal(r.run('window.scrollY'),0);
+  assert.equal(r.get('undoToast').hidden,false);
+  assert.equal(r.requests.at(-1).path,'feeds');
 });
 
 test('tapping the training backdrop dismisses a clean sheet and protects edits',async()=>{
