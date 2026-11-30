@@ -2640,11 +2640,14 @@ picker.onchange=()=>{
 };
 bindNativePickerHold(picker);
 const feedDraftKey='fieldnotes.add-feed-draft';
-let addedFeed=null;
+let addedFeed=null,manualFeedPaste=false,pastingFeed=false;
 function updateAddFeed(){
   const connected=auth.hasSession()&&!demo;
+  const hasAddress=Boolean($('addFeedUrl').value.trim());
+  $('addFeedUrlEntry').hidden=!hasAddress&&!manualFeedPaste;
+  $('pasteFeedUrl').disabled=addingFeed||pastingFeed;
   $('addFeedConnect').hidden=connected||feedLinkOpen;
-  $('addFeedSubmit').disabled=!connected||addingFeed;
+  $('addFeedSubmit').disabled=!connected||addingFeed||pastingFeed||!hasAddress;
   $('addFeedFolder').disabled=!connected||addingFeed;
   $('renameAddedFeedForm').hidden=!connected||!addedFeed;
   const field=$('addedFeedTitle'),title=field.value.trim();
@@ -2670,6 +2673,26 @@ function rememberFeedDraft(url){
 }
 $('addFeedUrl').oninput=()=>{
   if(feedLinkOpen)rememberFeedDraft(feedAddress($('addFeedUrl').value));
+  updateAddFeed();
+};
+$('pasteFeedUrl').onclick=async()=>{
+  if(addingFeed||pastingFeed||appUpdating)return;
+  const field=$('addFeedUrl'),message=$('addFeedStatus');
+  pastingFeed=true;updateAddFeed();
+  try{
+    const text=await navigator.clipboard.readText();
+    const address=feedAddress(text);
+    if(!address){message.textContent='Copy a post, website, or RSS URL first.';return;}
+    field.value=address;manualFeedPaste=false;
+    if(feedLinkOpen)rememberFeedDraft(address);
+    message.textContent='';
+  }catch{
+    manualFeedPaste=true;updateAddFeed();
+    message.textContent='Use your device’s Paste command in the URL field.';
+    field.focus();
+  }finally{
+    pastingFeed=false;updateAddFeed();
+  }
 };
 function openFeedFromLink(){
   const page=new URL(location.href),fragment=new URLSearchParams(page.hash.slice(1));
@@ -2688,6 +2711,7 @@ function openFeedFromLink(){
     if(!draft)return;
   }
   feedLinkOpen=true;
+  manualFeedPaste=false;
   $('addFeedUrl').value=draft;
   const connected=auth.hasSession()&&!demo;
   $('addFeedStatus').textContent=!draft?'Enter a post, website, or RSS feed address.':connected?'':'Connect NewsBlur here, or copy the URL into Add Feed in the Home Screen app.';
@@ -2698,7 +2722,7 @@ function openFeedFromLink(){
 }
 $('addFeedForm').onsubmit=async event=>{
   event.preventDefault();
-  if(addingFeed||appUpdating||demo||!auth.hasSession())return;
+  if(addingFeed||pastingFeed||appUpdating||demo||!auth.hasSession()||!$('addFeedUrl').value.trim())return;
   const field=$('addFeedUrl'),message=$('addFeedStatus');
   addingFeed=true;field.readOnly=true;$('account').disabled=true;updateAddFeed();
   message.textContent='Finding the source feed';
@@ -2709,7 +2733,7 @@ $('addFeedForm').onsubmit=async event=>{
     const folder=JSON.parse($('addFeedFolder').value);
     const result=await api('add-feed',{url:field.value,folder});
     if(result.code!==1)throw new Error('NewsBlur could not confirm the subscription.');
-    field.value='';$('addFeedFolder').value='[]';feedLinkOpen=false;rememberFeedDraft('');
+    field.value='';$('addFeedFolder').value='[]';feedLinkOpen=false;manualFeedPaste=false;rememberFeedDraft('');
     const name=result.feed?.feed_title||result.feed?.title;
     const id=String(result.feed?.id??result.feed?.feed_id??'');
     const title=typeof name==='string'?name:'';
@@ -2747,7 +2771,7 @@ $('renameAddedFeedForm').onsubmit=async event=>{
   }
 };
 $('account').onclick=async()=>{
-  if(addingFeed)return;
+  if(addingFeed||pastingFeed)return;
   undoToast.clear(false);
   if(auth.hasSession()){
     stopOfflineScan();clearReadingPosition(deviceStorage);liveReadingPosition=null;resume=null;version++;let message='Disconnected. Local NewsBlur access was cleared.';
@@ -2763,7 +2787,7 @@ $('returnForm').onsubmit=async event=>{
 };
 function startDemo(){
   training.close();closeMoveFeed();closeEditFeed();
-  addedFeed=null;$('addedFeedTitle').value='';$('renameAddedFeedStatus').textContent='';
+  addedFeed=null;manualFeedPaste=false;$('addedFeedTitle').value='';$('renameAddedFeedStatus').textContent='';
   $('addFeedUrl').value='';$('addFeedFolder').value='[]';$('addFeedStatus').textContent='';
   trainingKeepHash=null;
   allScopeStart=[];recentScopeStarts.clear();

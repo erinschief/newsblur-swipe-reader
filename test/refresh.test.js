@@ -139,6 +139,23 @@ test('article cleanup removes flattened follow cards and standalone related list
   assert.equal(remaining,'The end of the article.|Unsubscribe|See More|A section of the story with its own prose.|See More');
 });
 
+test('the feed paste button previews the URL and offers native paste if clipboard access fails',async()=>{
+  const r=await reader();
+  const button=r.get('pasteFeedUrl'),entry=r.get('addFeedUrlEntry'),input=r.get('addFeedUrl');
+  assert.equal(entry.hidden,true);
+  assert.equal(r.get('addFeedSubmit').disabled,true);
+  r.navigator.clipboard={readText:async()=>{throw Error('Clipboard permission denied');}};
+  await button.onclick();
+  assert.equal(entry.hidden,false);
+  assert.equal(input.value,'');
+  assert.match(r.get('addFeedStatus').textContent,/Paste command/);
+  r.navigator.clipboard.readText=async()=> '  example.com/feed  ';
+  await button.onclick();
+  assert.equal(input.value,'https://example.com/feed');
+  assert.equal(r.get('addFeedSubmit').disabled,false);
+  assert.equal(r.requests.length,1);
+});
+
 test('adding a feed shows provider errors, prevents duplicate submits and refreshes subscriptions after success',async()=>{
   const r=await reader(),form=r.get('addFeedForm'),input=r.get('addFeedUrl'),status=r.get('addFeedStatus'),folder=r.get('addFeedFolder');
   r.requests[0].resolve({...metadata(1),folders:[{Fixture:[1,{Nested:[]}]},{Empty:[]}]});await flush();
@@ -161,6 +178,7 @@ test('adding a feed shows provider errors, prevents duplicate submits and refres
   r.requests[3].resolve({code:1,feed:{id:42,feed_title:'New publication'}});await retry;
   assert.equal(status.textContent,'Added New publication.');
   assert.equal(input.value,'');
+  assert.equal(r.get('addFeedUrlEntry').hidden,true);
   assert.equal(r.requests[4].path,'feeds');
   const rename=r.get('renameAddedFeedForm'),title=r.get('addedFeedTitle'),save=r.get('renameAddedFeedSubmit');
   assert.equal(rename.hidden,false);
