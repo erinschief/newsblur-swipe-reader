@@ -1775,12 +1775,41 @@ function keepFlickrRenditions(fragment,coverUrl){
     image.style.removeProperty('max-height');
   }
 }
+function restoreFeedLinkLists(doc,feed,base){
+  if(!/<(?:ul|ol)\b/i.test(feed))return;
+  const source=new DOMParser().parseFromString(feed,'text/html').body;
+  const linkUrl=link=>webUrl(link.getAttribute('href'),base)?.href;
+  const existing=new Set(Array.from(doc.body.querySelectorAll?.('a[href]')||[],linkUrl));
+  const labels=Array.from(doc.body.querySelectorAll?.('p,h2,h3,h4,h5,h6')||[]);
+  for(const list of source.querySelectorAll?.('ul,ol')||[]){
+    const heading=list.previousElementSibling;
+    if(!heading?.matches('p,h2,h3,h4,h5,h6')||!/:$/.test(navigationText(heading))||
+      heading.querySelector('a, img')||list.closest('nav,aside,footer,li,'+relatedModules))continue;
+    const links=Array.from(list.children,item=>item.matches('li')?Array.from(item.querySelectorAll('a[href]'),linkUrl):[]);
+    if(links.length<2||links.some(urls=>urls.length!==1||!urls[0]||existing.has(urls[0])))continue;
+    const urls=new Set(links.flat());
+    if(urls.size!==links.length)continue;
+    const label=labels.find(node=>navigationText(node)===navigationText(heading));
+    if(label)label.after(list);
+    else{
+      let next=list.nextElementSibling;
+      while(next&&!navigationText(next))next=next.nextElementSibling;
+      const following=next&&labels.find(node=>navigationText(node)===navigationText(next));
+      if(following)following.before(heading,list);
+      else doc.body.append(heading,list);
+    }
+    urls.forEach(url=>existing.add(url));
+  }
+}
 function renderStoryBody(body,story){
   const state=storyBodyState(story);
   if(state.post){renderLinkedStory(body,story,state);updateReadingTime(body);return;}
   const base=story.story_permalink||location.href;
   const thumbnail=storyThumbnails.get(body);
-  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,undefined,state.view,story.secure_image_urls,state.kind,thumbnail?.url);
+  const feed=story.story_content;
+  const restoreLists=feed&&state.html!==feed&&!state.view&&!state.kind&&story.source!=='raindrop'
+    ?doc=>restoreFeedLinkLists(doc,feed,base):undefined;
+  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,restoreLists,state.view,story.secure_image_urls,state.kind,thumbnail?.url);
   const viewButton=newsletterButtons.get(body);
   if(viewButton){
     const label=state.view==='html'?'Switch sender to plain text':'Switch sender to HTML';
