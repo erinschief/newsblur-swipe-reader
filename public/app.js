@@ -118,7 +118,7 @@ async function syncOfflineImages(){
 function offlineImageUrls(s){
   const post=linkPost(s),email=newsletterBody(s),kind=shortPostKind(s,feeds[s.story_feed_id]);
   const urls=post||email||kind||isSubstackStory(s)?[]:[s.leadImage,...(s.image_urls||[])].filter(Boolean);
-  const bodies=post?[[s.story_content,post.sourceUrl],[linkedText(s),post.targetUrl]]:[[email??(kind?s.story_content||s.body:s.body||s.story_content),s.story_permalink]];
+  const bodies=post?[[s.story_content,post.sourceUrl],[linkedText(s),post.targetUrl]]:[[storyBodyHtml(s,kind),s.story_permalink]];
   for(const [html,base] of bodies){
     if(!html)continue;
     const doc=new DOMParser().parseFromString(html,'text/html');
@@ -898,7 +898,7 @@ function imageFeedInfo(story){
       // Keep complete visual posts in their feed format. Their short or empty
       // text would otherwise trigger extraction that can omit the image or hover text.
       else if(hasComic)preferred=html;
-      else if(hasImage&&excerpt(story)){
+      else if(hasImage){
         const hadBadges=removeTumblrImageLabels(source,base);
         const text=source.body.textContent?.trim()||'';
         if(!text||(hadBadges&&text===decodeStoryTitle(story.story_title||'',document).trim()))preferred=html;
@@ -913,9 +913,12 @@ function newsletterBody(story){
   // A short email can be complete. Extraction from the web view can lose its text.
   if(isNewsletter(story,feeds[story.story_feed_id])&&story.story_content?.trim())return story.story_content;
 }
-function storyBodyHtml(story,kind){
+function preferredFeedBody(story,kind){
   return newsletterBody(story)??(kind&&story.story_content?.trim()?story.story_content:undefined)??
-    imageFeedInfo(story).preferred??(stripExtractedConsent(story.body)||story.story_content||'');
+    imageFeedInfo(story).preferred??(!excerpt(story)?story.story_content:undefined);
+}
+function storyBodyHtml(story,kind){
+  return preferredFeedBody(story,kind)??(stripExtractedConsent(story.body)||story.story_content||'');
 }
 const newsletterSenderKey='fieldnotes.newsletterViews';
 let senderViews;
@@ -1566,11 +1569,11 @@ function extractedText(html,feed){
 function prepare(s){
   if(s?.source==='raindrop')return prepareRaindropStory(s);
   if(!s||appUpdating||!navigator.onLine)return Promise.resolve(s);
-  const post=linkPost(s),cachedLinkedText=post&&linkedText(s),email=newsletterBody(s);
+  const post=linkPost(s),cachedLinkedText=post&&linkedText(s);
   const kind=shortPostKind(s,feeds[s.story_feed_id]);
-  const feed=s.story_content??'',feedBody=email??(kind&&feed.trim()?feed:undefined)??(post?null:imageFeedInfo(s).preferred);
-  const needsText=!demo&&(post?!cachedLinkedText:!feedBody&&excerpt(s));
-  if(s.offlineReady&&s.body!==undefined&&(!post||s.linkedTextChecked)&&(!email||s.body===email)&&
+  const feed=s.story_content??'',feedBody=post?undefined:preferredFeedBody(s,kind);
+  const needsText=!demo&&(post?!cachedLinkedText:!feedBody);
+  if(s.offlineReady&&s.body!==undefined&&(!post||s.linkedTextChecked)&&(!feedBody||s.body===feedBody)&&
      (!needsText||!s.textFailed&&extractedText(stripExtractedConsent(s.body),feed)))return Promise.resolve(s);
   let request=prepared.get(s.story_hash);
   if(request&&(request.storyContent!==s.story_content||request.storyPermalink!==s.story_permalink)){
@@ -1614,7 +1617,7 @@ function prepare(s){
           }
         }
         s.body=body;s.offlineReady=!s.textFailed;s.offlineImages=offlineImageUrls(s);offline.updateStory(s);
-        const image=post||email||kind||isSubstackStory(s)?null:highestFlickrCover(s.image_urls);if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
+        const image=post||newsletterBody(s)||kind||isSubstackStory(s)?null:highestFlickrCover(s.image_urls);if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
         return s;
       }finally{preparing--;if(!preparing)window.dispatchEvent(new Event('fieldnotes:idle'));}
     })();
@@ -1775,41 +1778,12 @@ function keepFlickrRenditions(fragment,coverUrl){
     image.style.removeProperty('max-height');
   }
 }
-function restoreFeedLinkLists(doc,feed,base){
-  if(!/<(?:ul|ol)\b/i.test(feed))return;
-  const source=new DOMParser().parseFromString(feed,'text/html').body;
-  const linkUrl=link=>webUrl(link.getAttribute('href'),base)?.href;
-  const existing=new Set(Array.from(doc.body.querySelectorAll?.('a[href]')||[],linkUrl));
-  const labels=Array.from(doc.body.querySelectorAll?.('p,h2,h3,h4,h5,h6')||[]);
-  for(const list of source.querySelectorAll?.('ul,ol')||[]){
-    const heading=list.previousElementSibling;
-    if(!heading?.matches('p,h2,h3,h4,h5,h6')||!/:$/.test(navigationText(heading))||
-      heading.querySelector('a, img')||list.closest('nav,aside,footer,li,'+relatedModules))continue;
-    const links=Array.from(list.children,item=>item.matches('li')?Array.from(item.querySelectorAll('a[href]'),linkUrl):[]);
-    if(links.length<2||links.some(urls=>urls.length!==1||!urls[0]||existing.has(urls[0])))continue;
-    const urls=new Set(links.flat());
-    if(urls.size!==links.length)continue;
-    const label=labels.find(node=>navigationText(node)===navigationText(heading));
-    if(label)label.after(list);
-    else{
-      let next=list.nextElementSibling;
-      while(next&&!navigationText(next))next=next.nextElementSibling;
-      const following=next&&labels.find(node=>navigationText(node)===navigationText(next));
-      if(following)following.before(heading,list);
-      else doc.body.append(heading,list);
-    }
-    urls.forEach(url=>existing.add(url));
-  }
-}
 function renderStoryBody(body,story){
   const state=storyBodyState(story);
   if(state.post){renderLinkedStory(body,story,state);updateReadingTime(body);return;}
   const base=story.story_permalink||location.href;
   const thumbnail=storyThumbnails.get(body);
-  const feed=story.story_content;
-  const restoreLists=feed&&state.html!==feed&&!state.view&&!state.kind&&story.source!=='raindrop'
-    ?doc=>restoreFeedLinkLists(doc,feed,base):undefined;
-  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,restoreLists,state.view,story.secure_image_urls,state.kind,thumbnail?.url);
+  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,undefined,state.view,story.secure_image_urls,state.kind,thumbnail?.url);
   const viewButton=newsletterButtons.get(body);
   if(viewButton){
     const label=state.view==='html'?'Switch sender to plain text':'Switch sender to HTML';

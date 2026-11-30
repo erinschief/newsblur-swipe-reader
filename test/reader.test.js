@@ -54,7 +54,7 @@ test('newsletter images can use inline raster data and real NewsBlur attachment 
   assert.equal(newsletterImageSource(original,base,{[original]:attachment}),attachment);
   assert.equal(newsletterImageSource('/img/header.png',base),'https://www.newsblur.com/img/header.png');
 });
-test('folders include descendants and excerpt heuristic requests short text',()=>{assert.deepEqual(folderOptions([{Design:[1,{Cities:[2]}]}]),[{label:'Design',feeds:['1','2']},{label:'Design / Cities',feeds:['2']}]);assert.equal(excerpt({story_content:'<p>Short excerpt</p>'}),true);});
+test('folders include descendants and short complete articles stay in feed format',()=>{assert.deepEqual(folderOptions([{Design:[1,{Cities:[2]}]}]),[{label:'Design',feeds:['1','2']},{label:'Design / Cities',feeds:['2']}]);assert.equal(excerpt({story_content:'<p>A short complete article.</p>'}),false);});
 test('closing reading cues identify long excerpts despite markup, spacing, and a short footer',()=>{
   const paragraphs='<p>'+('A feed excerpt. '.repeat(60))+'</p>';
   const story=story_content=>({story_content});

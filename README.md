@@ -94,10 +94,10 @@ Authenticated requests call only the fixed `https://www.newsblur.com` origin:
 - `GET /oauth/authorize` for first-party sign-in and `POST /oauth/token` for PKCE code/refresh exchange; protected API calls use the device-held bearer token and omit cookies.
 - `GET /reader/feeds?flat=true&update_counts=false` to confirm an authenticated session, then `/reader/feeds` for nested folders and feeds. The ordinary feeds endpoint can return anonymous demo data, so it alone is not an authentication check.
 - `GET /reader/feed/:id` or `/reader/river_stories`, with unread/oldest filters and explicit feed IDs.
-- `GET /rss_feeds/original_text?story_hash=…` for short/excerpt-like feed bodies; retain feed text and offer retry on failure.
+- `GET /rss_feeds/original_text?story_hash=…` for empty feed bodies or explicit excerpts; retain feed text and offer retry on failure.
 - `POST /reader/mark_story_hashes_as_read` with form-encoded `story_hash` only after release or successful share resolution.
 
-Requests omit referrers, bypass the browser HTTP cache, and never put login credentials in URLs. The static host's CSP permits HTTPS connections for credential-free publisher article fetching. Authenticated NewsBlur and Raindrop clients remain restricted to their fixed API origins. The extraction heuristic is under 800 text characters or a “read more/continue reading” marker; APIs do not consistently flag excerpts.
+Requests omit referrers, bypass the browser HTTP cache, and never put login credentials in URLs. The static host's CSP permits HTTPS connections for credential-free publisher article fetching. Authenticated NewsBlur and Raindrop clients remain restricted to their fixed API origins. The reader uses the NewsBlur feed body when present. Explicit continuation cues such as “continue reading” trigger full-text extraction.
 
 The first two stories are prepared before initial display. The next body's extraction and image are prefetched; the queue refills below three stories by rereading the first unread page and deduplicating buffered stories, avoiding offset skips as read stories leave the unread list. Article HTML is reconstructed with an allowlist, stripping scripts, handlers, frames, styles, unsafe URLs and arbitrary attributes. CSP adds another boundary. External images can contact their publishers. Folder/feed pagination is oldest-first; refreshed lists reconcile read state with NewsBlur.
 

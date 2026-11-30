@@ -15,8 +15,8 @@ export function closingReadingPrompt(text){
   return /\b(?:continue reading|read (?:more|(?:the )?(?:full|entire) (?:article|story|post|review|piece|report|interview)))\b/i.test(text.slice(-360));
 }
 export function excerpt(story){
-  const text=feedText(story.story_content||'');
-  return text.length<800||closingReadingPrompt(text)||/\[\.\.\.\]|…\s*$/.test(text);
+  const html=story.story_content||'',text=feedText(html);
+  return (!text&&!/<img\b/i.test(html))||closingReadingPrompt(text)||/\[(?:\.{3}|…)\]\s*$/.test(text);
 }
 export function folderOptions(folders,prefix='') {return (folders||[]).flatMap(item=>{if(typeof item!=='object')return [];return Object.entries(item).flatMap(([name,children])=>{const collect=xs=>xs.flatMap(x=>typeof x==='object'?Object.values(x).flatMap(collect):[String(x)]);const label=prefix+name;return [{label,feeds:collect(children)},...folderOptions(children,label+' / ')];});});}
 export async function commitAction(action,{share,mark,advance,defer}){if(action==='defer'){await defer();return;}if(action==='share')await share();await mark();await advance();}

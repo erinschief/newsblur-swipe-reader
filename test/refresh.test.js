@@ -272,7 +272,7 @@ test('an uncached folder renders its first story before metadata or extracted te
   assert.match(page.path,/^stories\?.*feed=2$/);
   assert.equal(subscriptionRefresh.path,'feeds');
   assert.equal(r.title(),'Refreshing feed…');
-  const article={...story('B'),story_feed_id:'2',story_content:'<p>Short feed excerpt.</p>'};
+  const article={...story('B'),story_feed_id:'2',story_content:'<p>Short feed excerpt. Continue reading</p>'};
   page.resolve({stories:[article],has_more:false});await flush();
   assert.equal(r.title(),'Story B');
   const title=r.get('cardContent').children[0];
@@ -348,7 +348,7 @@ test('a new folder request is not held up by extraction for the old stack',async
   account.feeds[2]={feed_title:'Second feed',active:true,nt:1};
   account.folders.push({Second:[2]});
   r.requests[0].resolve(account);await flush();
-  r.requests[1].resolve({stories:[{...story('A'),story_content:'Excerpt'}],has_more:false});await flush();
+  r.requests[1].resolve({stories:[{...story('A'),story_content:'Excerpt. Continue reading'}],has_more:false});await flush();
   const oldText=r.requests[2];
   assert.equal(oldText.path,'text?hash=A');
   r.get('picker').value='folder:["Second"]';r.get('picker').onchange();
@@ -512,7 +512,7 @@ test('a refresh during a drag cannot swap the article already revealed beneath t
 });
 
 test('late extracted text for a quickly promoted preview is applied without losing its scroll',async()=>{
-  const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),{...story('B'),story_content:'<p>Brief excerpt.</p>'}],has_more:false});await flush();assert.match(r.requests[2].path,/^text\?hash=B/);const preloaded=r.get('nextContent').children[0];
+  const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),{...story('B'),story_content:'<p>Brief excerpt. Continue reading</p>'}],has_more:false});await flush();assert.match(r.requests[2].path,/^text\?hash=B/);const preloaded=r.get('nextContent').children[0];
   r.run('gestureActive=dragging=true;');const action=r.run("act('read',130)");r.requests[3].resolve({code:1});await action;assert.equal(r.title(),'Story B');assert.equal(r.get('cardContent').children[0],preloaded);
   r.run('window.scrollY=120;gestureActive=true;');r.requests[2].resolve({original_text:'<p>Complete extracted article.</p>'});await flush();assert.ok(r.run('pendingBody'));r.run('resetDrag()');assert.equal(r.run('pendingBody'),null);assert.equal(r.run('window.scrollY'),120);assert.equal(r.title(),'Story B');
 });
@@ -521,7 +521,7 @@ test('late extracted text for a quickly promoted preview is applied without losi
 test('missing full text retries in place without a button and replaces the excerpt after success',async()=>{
   const r=await reader();
   r.requests[0].resolve(metadata(2));await flush();
-  const article={...story('B'),story_content:'<p>Brief excerpt.</p>'};
+  const article={...story('B'),story_content:'<p>Brief excerpt. Continue reading</p>'};
   r.requests[1].resolve({stories:[story('A'),article],has_more:false});await flush();
   const earlier=r.requests[2];assert.equal(earlier.path,'text?hash=B');
   earlier.resolve({original_text:'<p>Short error page</p>',failed:true});await flush();
@@ -546,6 +546,16 @@ test('missing full text retries in place without a button and replaces the excer
   assert.equal(r.run('textRetryTimer'),null);
 });
 
+test('a short NewsBlur feed body takes priority over older extracted text',async()=>{
+  const r=await reader();
+  const feed='<p>Some other puzzles I enjoyed this week:</p><ul><li><a href="https://example.test/puzzle">A puzzle</a></li></ul>';
+  r.requests[0].resolve(metadata(1));await flush();
+  r.requests[1].resolve({stories:[{...story('A'),story_content:feed,body:'<p>Older extract</p>',offlineReady:true}],has_more:false});await flush();
+  assert.equal(r.run('storyBodyHtml(stories[0])'),feed);
+  assert.equal(r.run('stories[0].body'),feed);
+  assert.equal(r.requests.length,2);
+});
+
 test('a long excerpt with Continue reading opens immediately and replaces its body after extraction',async()=>{
   const r=await reader();
   const paragraphs='<p>'+('Original excerpt. '.repeat(55))+'</p>';
@@ -568,7 +578,7 @@ test('a long excerpt with Continue reading opens immediately and replaces its bo
 test('automatic extraction stops after its retry budget if NewsBlur keeps returning a blank result',async()=>{
   const r=await reader();
   r.requests[0].resolve(metadata(2));await flush();
-  r.requests[1].resolve({stories:[story('A'),{...story('B'),story_content:'Short excerpt'}],has_more:false});await flush();
+  r.requests[1].resolve({stories:[story('A'),{...story('B'),story_content:'Short excerpt. Continue reading'}],has_more:false});await flush();
   for(const index of [2,3,4]){
     assert.ok(r.requests[index].path.startsWith('text?hash=B'));
     r.requests[index].resolve({original_text:'<p>&nbsp;</p>'});await flush();
@@ -577,7 +587,7 @@ test('automatic extraction stops after its retry budget if NewsBlur keeps return
   await r.run('prepare(stories[1])');
   assert.equal(r.requests.length,5);
   assert.equal(r.run('textRetryTimer'),null);
-  assert.equal(r.run('stories[1].body'),'Short excerpt');
+  assert.equal(r.run('stories[1].body'),'Short excerpt. Continue reading');
 });
 
 test('vertical drags follow the full thumb distance and retreat freely before release',async()=>{
@@ -611,7 +621,7 @@ test('updating a loaded reader shows an overlay banner without replacing article
 });
 
 test('cancelled next-text extraction is retried after a failed app update, without a false API issue',async()=>{
-  const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),{...story('B'),story_content:'Brief excerpt'}],has_more:false});await flush();assert.match(r.requests[2].path,/text/);
+  const r=await reader();r.requests[0].resolve(metadata(2));await flush();r.requests[1].resolve({stories:[story('A'),{...story('B'),story_content:'Brief excerpt. Continue reading'}],has_more:false});await flush();assert.match(r.requests[2].path,/text/);
   r.update(true);r.update(false,'idle');await flush();assert.equal(r.requests[2].signal.aborted,true);assert.equal(r.run('issue'),'');assert.equal(r.run('preparing'),1,'extraction restarts after the cancelled promise settles');assert.match(r.requests[3].path,/text/);r.requests[3].resolve({original_text:'Full article body'});await flush();assert.equal(r.run('stories[1].body'),'Full article body');
 });
 
@@ -754,7 +764,7 @@ test('reading estimates refresh with extracted text on both the active and prelo
   const r=await reader();
   r.run("clean=html=>document.createTextNode((html||'').replace(/<[^>]*>/g,' '))");
   r.requests[0].resolve(metadata(3));await flush();
-  r.requests[1].resolve({stories:[story('A'),{...story('B'),story_content:'<p>Short excerpt.</p>'},{...story('C'),story_content:'<p>Another excerpt.</p>'}],has_more:false});await flush();
+  r.requests[1].resolve({stories:[story('A'),{...story('B'),story_content:'<p>Short excerpt. Continue reading</p>'},{...story('C'),story_content:'<p>Another excerpt. Continue reading</p>'}],has_more:false});await flush();
   const badge=id=>r.get(id).children.find(node=>node.className==='meta').children.find(node=>node.className==='publication-row').children.find(node=>node.className==='reading-time');
   assert.equal(badge('cardContent').textContent,'1 min read');assert.equal(badge('nextContent').textContent,'1 min read');
   const action=r.run("act('read')");r.requests[3].resolve({code:1});await action;await flush();
