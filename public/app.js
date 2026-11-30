@@ -2681,7 +2681,9 @@ $('addFeedForm').onsubmit=async event=>{
   if(addingFeed||appUpdating||demo||!auth.hasSession())return;
   const field=$('addFeedUrl'),message=$('addFeedStatus');
   addingFeed=true;field.readOnly=true;$('account').disabled=true;updateAddFeed();
-  message.textContent='Finding the source feed…';
+  message.textContent='Finding the source feed';
+  const dots=document.createElement('span');dots.className='feed-search-dots';dots.textContent='...';
+  dots.setAttribute('aria-hidden','true');message.append(dots);
   try{
     if(!navigator.onLine)throw new Error('Reconnect to add a feed.');
     const folder=JSON.parse($('addFeedFolder').value);

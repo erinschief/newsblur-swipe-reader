@@ -662,6 +662,13 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 #addFeedFolder { background:var(--field); border:1px solid var(--line); border-radius:var(--article-radius); }
 #addFeedStatus { margin-block:8px 0; }
 #addFeedStatus:empty { display:none; }
+.feed-search-dots { display:inline-block; animation:feed-search-dots 1.2s step-end infinite; }
+@keyframes feed-search-dots {
+  0% { clip-path:inset(0 66.67% 0 0); }
+  33.33% { clip-path:inset(0 33.33% 0 0); }
+  66.67%,100% { clip-path:inset(0); }
+}
+@media (prefers-reduced-motion:reduce) { .feed-search-dots { animation:none; } }
 
 .raindrop-bookmarks { list-style:none; padding:0; margin:12px 0; }
 .raindrop-bookmarks li { padding:14px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }

@@ -148,12 +148,15 @@ test('adding a feed shows provider errors, prevents duplicate submits and refres
   const event={preventDefault(){}};
   input.value='example.com/feed';folder.value='["Fixture","Nested"]';
   const first=form.onsubmit(event);
+  assert.equal(status.children[0].className,'feed-search-dots');
+  assert.equal(status.children[0].attributes['aria-hidden'],'true');
   await form.onsubmit(event);
   assert.equal(r.requests.length,3);
   assert.equal(r.requests[2].path,'add-feed');
   assert.equal(JSON.stringify(r.requests[2].body),'{"url":"example.com/feed","folder":["Fixture","Nested"]}');
   r.requests[2].reject(new Error('No feed found.'));await first;
   assert.equal(status.textContent,'No feed found.');
+  assert.equal(status.children.length,0);
   assert.equal(input.value,'example.com/feed','leave the URL available after a failed attempt');
   const retry=form.onsubmit(event);
   r.requests[3].resolve({code:1,feed:{feed_title:'New publication'}});await retry;
