@@ -1610,7 +1610,34 @@ test('Raindrop nested picker folders filter their subtree, preserve the view on 
   const r=await reader({demo:true,raindropService:rd});r.run('openRaindrop()');
   const group=r.get('picker').children.find(node=>node.label==='Raindrop');assert.deepEqual(group.children.map(node=>node.value),['raindrop','raindrop:13','raindrop:14','raindrop:15']);
   r.get('picker').value='raindrop:13';await r.get('picker').onchange();assert.equal(r.run('selected'),'raindrop:13');assert.equal(r.run('stories.length'),2);assert.equal(r.get('scopeTitle').textContent,'Reading / Essays');assert.equal(r.run('scopeUnread()'),2);
+  assert.deepEqual(r.get('picker').children.map(node=>node.label||node.textContent),['All Unread (3)','Raindrop','Folders','Feeds']);
+  assert.deepEqual(r.get('picker').children[2].children.map(node=>node.textContent),['Design (1)','Life (2)']);
   await r.run("act('read')");assert.equal(r.run('scopeUnread()'),1);await r.get('undoToast').onclick();assert.equal(r.run('scopeUnread()'),2);await r.run('syncRaindrop()');assert.equal(r.run('selected'),'raindrop:13');assert.equal(r.run('stories.length'),2);
   r.get('picker').value='raindrop:14';await r.get('picker').onchange();assert.equal(r.title(),'Raindrop 2');assert.equal(r.run('scopeUnread()'),1);
   r.get('picker').value='raindrop';await r.get('picker').onchange();assert.equal(r.run('stories.length'),3);assert.equal(r.requests.length,0);
+});
+
+test('reopening a Raindrop folder loads the saved NewsBlur picker and refreshes its counts after reconnecting',async()=>{
+  const rd=rdReaderFixture(),storage=readingStorage(),backend=offlineBackendFor([]);
+  storage.setItem('fieldnotes.reader.source','raindrop');
+  storage.setItem('fieldnotes.reader.raindrop-scope','raindrop:13');
+  await backend.save({...backend.saved,...metadata(7)});
+  let loadNewsBlur;
+  const r=await reader({raindropService:rd,deviceStorage:storage,online:false,offlineBackend:{...backend,load:()=>new Promise(resolve=>{loadNewsBlur=resolve;})}});
+  r.run('onRaindropChanged(raindropState())');
+  assert.equal(r.get('scopeTitle').textContent,'Reading / Essays');
+  const card=r.get('cardContent').children[0];
+  loadNewsBlur(structuredClone(backend.saved));await flush();
+  const menu=()=>r.get('picker').children;
+  assert.deepEqual(menu().map(node=>node.label||node.textContent),['All Unread (7)','Raindrop','Folders','Feeds']);
+  assert.equal(menu()[2].children[0].textContent,'Fixture (7)');
+  assert.equal(r.requests.length,0);
+  r.navigator.onLine=true;r.run("window.dispatchEvent(new Event('online'))");
+  assert.deepEqual(r.requests.map(request=>request.path),['feeds']);
+  r.requests[0].resolve(metadata(9));await flush();
+  assert.equal(menu()[0].textContent,'All Unread (9)');
+  assert.equal(menu()[2].children[0].textContent,'Fixture (9)');
+  assert.equal(r.get('picker').value,'raindrop:13');
+  assert.equal(r.get('cardContent').children[0],card);
+  assert.equal(r.requests.length,1);
 });
