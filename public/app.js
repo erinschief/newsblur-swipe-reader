@@ -889,9 +889,15 @@ function imageFeedInfo(story){
         const description=imageDescription(image);
         if(description)descriptions.set(key,description);
       }
+      const permalink=webUrl(story.story_permalink);
+      const flickrPhoto=permalink&&['flickr.com','www.flickr.com'].includes(permalink.hostname)&&
+        /^\/photos\/[^/]+\/\d+\/?$/.test(permalink.pathname);
+      // Flickr includes the photographer's full description after the photo.
+      // Keep that layout when combining the feed photo with a larger rendition.
+      if(flickrPhoto&&hasImage)preferred=html;
       // Keep complete visual posts in their feed format. Their short or empty
       // text would otherwise trigger extraction that can omit the image or hover text.
-      if(hasComic)preferred=html;
+      else if(hasComic)preferred=html;
       else if(hasImage&&excerpt(story)){
         const hadBadges=removeTumblrImageLabels(source,base);
         const text=source.body.textContent?.trim()||'';
@@ -1081,6 +1087,13 @@ function cleanArticleControls(doc,base,newsletter){
   }
   const social=/^(?:(?:share|follow)(?: us)? (?:on|via) )?(?:facebook|twitter|x|instagram|linkedin|youtube|tiktok|threads|bluesky|mastodon|pinterest|reddit)\s*$/i;
   const headerNav=/^(?:view online|view (?:this )?(?:email |message )?in (?:your |the )?browser|sign up|shop|open in browser|read online)$/i;
+  const standaloneSocial=link=>{
+    const block=link.closest('p,li,div,td,th,blockquote,h1,h2,h3,h4,h5,h6');
+    if(!block||block===body)return true;
+    const copy=block.cloneNode(true);
+    for(const anchor of copy.querySelectorAll('a[href]'))if(social.test(navigationText(anchor)))anchor.remove();
+    return !/[\p{L}\p{N}]/u.test(copy.textContent);
+  };
   for(const link of body.querySelectorAll?.('a[href]')||[]){
     const text=link.textContent.trim(),img=link.querySelector('img');
     const url=webUrl(link.getAttribute('href'),base);
@@ -1091,7 +1104,8 @@ function cleanArticleControls(doc,base,newsletter){
       const table=link.closest('table');
       if(table&&table.textContent.trim().length<400&&/your referral link/i.test(table.textContent))table.remove();
       else link.remove();
-    }else if(sharing||(social.test(text)&&!(text.toLowerCase()==='bluesky'&&blueskyDestination(url)))||social.test(label)||/^share this (?:article|post|newsletter)$/i.test(text))link.remove();
+    }else if(sharing||(social.test(text)&&!(text.toLowerCase()==='bluesky'&&blueskyDestination(url))&&standaloneSocial(link))||
+      (!text&&social.test(label))||/^share this (?:article|post|newsletter)$/i.test(text))link.remove();
     else if(newsletter&&headerNav.test(text)){
       const table=link.closest('table');
       const links=Array.from(table?.querySelectorAll('a[href]')||[]);
@@ -1743,22 +1757,22 @@ function keepFlickrRenditions(fragment,coverUrl){
     const rendition=flickrImage(image.src);
     if(!rendition)continue;
     const previous=best.get(rendition.key);
-    if(!previous||rendition.size>previous.size)best.set(rendition.key,{image,size:rendition.size});
-    if(previous){
-      const duplicate=best.get(rendition.key).image===image?previous.image:image;
-      let parent=duplicate.parentElement;
-      duplicate.remove();
-      while(parent&&['A','P','FIGURE'].includes(parent.tagName)&&!parent.children.length&&!parent.textContent.trim()){
-        const next=parent.parentElement;parent.remove();parent=next;
-      }
+    if(!previous){best.set(rendition.key,{image,size:rendition.size,url:image.src});continue;}
+    if(rendition.size>previous.size){previous.size=rendition.size;previous.url=image.src;}
+    let parent=image.parentElement;
+    image.remove();
+    while(parent&&['A','P','FIGURE'].includes(parent.tagName)&&!parent.children.length&&!parent.textContent.trim()){
+      const next=parent.parentElement;parent.remove();parent=next;
     }
   }
   const inline=cover&&best.get(cover.key);
-  if(inline&&cover.size>inline.size){
-    inline.image.src=coverUrl;
-    inline.image.classList.remove('article-image-small');
-    inline.image.style.removeProperty('max-width');
-    inline.image.style.removeProperty('max-height');
+  if(inline&&cover.size>inline.size)inline.url=coverUrl;
+  for(const {image,url} of best.values()){
+    if(image.src===url)continue;
+    image.src=url;
+    image.classList.remove('article-image-small');
+    image.style.removeProperty('max-width');
+    image.style.removeProperty('max-height');
   }
 }
 function renderStoryBody(body,story){
