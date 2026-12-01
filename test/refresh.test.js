@@ -620,10 +620,10 @@ test('manual full text extends a summary and remembers the choice only for that 
   assert.match(r.run('storyBodyHtml(stories[0])'),/Full text goes here/);
   assert.notEqual(button.dataset.fullTextState,'displayed');
   r.run('resetDrag()');
-  assert.equal(button.attributes['aria-label'],'Full text displayed');
+  assert.equal(button.attributes['aria-label'],'Show feed text');
   assert.match(button.innerHTML,/<path d="M14 18l2\.5 2\.5 5-5"\/>/);
   assert.equal(button.attributes['aria-busy'],'false');
-  assert.equal(data.get('fieldnotes.fullTextFeeds'),'["1"]');
+  assert.equal(data.get('fieldnotes.fullTextFeeds'),'{"1":"full"}');
   const reopened=await reader({deviceStorage:storage});
   reopened.requests[0].resolve(account);await flush();
   reopened.requests[1].resolve({stories:[{...story('C'),story_timestamp:99,story_content:summary.story_content},other],has_more:false});await flush();
@@ -633,6 +633,19 @@ test('manual full text extends a summary and remembers the choice only for that 
   reopened.requests[2].resolve({original_text:'<p>Full text for another article in this feed.</p>'});await flush();
   assert.equal(reopened.requests.length,3);
   assert.equal(automatic.dataset.fullTextState,'displayed');
+  await automatic.onclick();
+  assert.equal(automatic.dataset.fullTextState,'available');
+  assert.equal(reopened.run('storyBodyHtml(stories[0])'),summary.story_content);
+  assert.equal(data.get('fieldnotes.fullTextFeeds'),'{"1":"feed"}');
+  await automatic.onclick();
+  assert.equal(automatic.dataset.fullTextState,'displayed');
+  assert.equal(reopened.requests.length,3,'switching on again reuses the cached article');
+  await automatic.onclick();
+  const feedOnly=await reader({deviceStorage:storage});
+  feedOnly.requests[0].resolve(account);await flush();
+  feedOnly.requests[1].resolve({stories:[{...story('D'),story_content:'<p>Summary. Continue reading</p>'}],has_more:false});await flush();
+  assert.equal(feedOnly.requests.length,2,'the saved feed-text choice also applies to explicit teasers');
+  assert.equal(fullTextButton(feedOnly).dataset.fullTextState,'available');
 });
 
 test('a short NewsBlur feed body takes priority over older extracted text',async()=>{

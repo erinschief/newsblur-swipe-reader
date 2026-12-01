@@ -917,22 +917,32 @@ function newsletterBody(story){
 }
 function preferredFeedBody(story,kind){
   return newsletterBody(story)??(kind&&story.story_content?.trim()?story.story_content:undefined)??
-    imageFeedInfo(story).preferred??(!fullTextFeeds.has(String(story.story_feed_id))&&!excerpt(story)?story.story_content:undefined);
+    imageFeedInfo(story).preferred??
+    (prefersFeedText(story)||feedTextMode(story)!=='full'&&!excerpt(story)?story.story_content:undefined);
 }
 function storyBodyHtml(story,kind){
   return preferredFeedBody(story,kind)??(stripExtractedConsent(story.body)||story.story_content||'');
 }
 const newsletterSenderKey='fieldnotes.newsletterViews';
-const fullTextFeedsKey='fieldnotes.fullTextFeeds';
-const fullTextFeeds=new Set();
+const feedTextModesKey='fieldnotes.fullTextFeeds';
+const feedTextModes=new Map();
 const manualFullText=new Set();
 try{
-  const ids=JSON.parse(deviceStorage.getItem(fullTextFeedsKey)||'[]');
-  if(Array.isArray(ids))for(const id of ids)if(typeof id==='string')fullTextFeeds.add(id);
+  const saved=JSON.parse(deviceStorage.getItem(feedTextModesKey)||'{}');
+  // Earlier versions only saved the IDs of feeds with full text enabled.
+  const entries=Array.isArray(saved)?saved.map(id=>[id,'full']):Object.entries(saved||{});
+  for(const [id,mode] of entries)if(typeof id==='string'&&(mode==='full'||mode==='feed'))feedTextModes.set(id,mode);
 }catch{/* Start without saved feed preferences. */}
-function rememberFullTextFeed(story){
-  fullTextFeeds.add(String(story.story_feed_id));
-  try{deviceStorage.setItem(fullTextFeedsKey,JSON.stringify([...fullTextFeeds]));}catch{/* Keep the preference for this session. */}
+function feedTextMode(story){return feedTextModes.get(String(story.story_feed_id));}
+function hasFeedBody(story){
+  const html=story.story_content||'';
+  return Boolean(feedText(html)||/<img\b/i.test(html));
+}
+function prefersFeedText(story){return feedTextMode(story)==='feed'&&hasFeedBody(story);}
+function rememberFeedTextMode(story,mode){
+  if(feedTextMode(story)===mode)return;
+  feedTextModes.set(String(story.story_feed_id),mode);
+  try{deviceStorage.setItem(feedTextModesKey,JSON.stringify(Object.fromEntries(feedTextModes)));}catch{/* Keep the preference for this session. */}
 }
 let senderViews;
 function newsletterView(story){
@@ -1563,7 +1573,8 @@ function canRetryText(){
   return !demo&&!appUpdating&&navigator.onLine&&document.visibilityState!=='hidden';
 }
 function scheduleTextRetry(){
-  const retryAt=canRetryText()?Math.min(...stories.slice(0,2).map(story=>prepared.get(story.story_hash)?.retryAt??Infinity)):Infinity;
+  const retryAt=canRetryText()?Math.min(...stories.slice(0,2).filter(story=>!prefersFeedText(story))
+    .map(story=>prepared.get(story.story_hash)?.retryAt??Infinity)):Infinity;
   if(textRetryAt===retryAt)return;
   if(textRetryTimer!==null)clearTimeout(textRetryTimer);
   textRetryAt=retryAt;textRetryTimer=null;
@@ -1592,12 +1603,12 @@ function prepare(s,{manual=false}={}){
   if(!s||appUpdating||!navigator.onLine)return Promise.resolve(s);
   const post=linkPost(s),cachedLinkedText=post&&linkedText(s);
   const kind=shortPostKind(s,feeds[s.story_feed_id]);
-  const preferFullText=manual||fullTextFeeds.has(String(s.story_feed_id));
+  const preferFullText=manual||feedTextMode(s)==='full';
   const feed=s.story_content??'',feedBody=post||manual?undefined:preferredFeedBody(s,kind);
   const needsText=!demo&&(post?!cachedLinkedText:!feedBody);
-  if(s.offlineReady&&s.body!==undefined&&(!post||s.linkedTextChecked)&&(!feedBody||s.body===feedBody)&&
+  if(s.offlineReady&&s.body!==undefined&&(!post||s.linkedTextChecked)&&(!feedBody||s.body===feedBody||prefersFeedText(s))&&
      (!needsText||!s.textFailed&&extractedText(stripExtractedConsent(s.body),feed))){
-    if(manual)rememberFullTextFeed(s);
+    if(manual)rememberFeedTextMode(s,'full');
     return Promise.resolve(s);
   }
   let request=prepared.get(s.story_hash);
@@ -1651,7 +1662,7 @@ function prepare(s,{manual=false}={}){
             request.retryAt=failures<textRetryDelays.length?Date.now()+textRetryDelays[failures]:Infinity;
           }
         }
-        if(manual&&needsText&&!s.textFailed)rememberFullTextFeed(s);
+        if(manual&&needsText&&!s.textFailed)rememberFeedTextMode(s,'full');
         s.body=body;s.offlineReady=!s.textFailed;s.offlineImages=offlineImageUrls(s);offline.updateStory(s);
         const image=post||newsletterBody(s)||kind?null:articleCover(s);if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
         return s;
@@ -1671,7 +1682,7 @@ function prepare(s,{manual=false}={}){
   }
   return request.then(result=>{
     if(result&&result!==s&&result.body!==undefined){for(const key of ['body','offlineReady','offlineImages','textFailed','linkedTextChecked'])s[key]=result[key];offline.updateStory(s);}
-    if(manual&&!fullTextFeeds.has(String(s.story_feed_id))&&!s.textFailed&&extractedText(s.body,s.story_content??''))rememberFullTextFeed(s);
+    if(manual&&!s.textFailed&&extractedText(s.body,s.story_content??''))rememberFeedTextMode(s,'full');
     return s;
   });
 }
@@ -1938,7 +1949,10 @@ function renderStoryBody(body,story){
     (image.closest('a')||image).after(caption);
   }
   body.replaceChildren(fragment);
-  if(fullTextButtons.has(body))state.fullTextDisplayed=!story.textFailed&&Boolean(extractedText(state.html,story.story_content??''));
+  if(fullTextButtons.has(body)){
+    state.fullTextDisplayed=!story.textFailed&&Boolean(extractedText(state.html,story.story_content??''));
+    state.feedTextAvailable=hasFeedBody(story);
+  }
   renderedBodies.set(body,state);updateReadingTime(body);if(story.source==='raindrop'){const note=body.parentElement?.querySelector('.raindrop-reader-note');if(note)note.textContent=raindropReaderMessage(story);}
   updateFullTextButton(body);
   if(content.contains(body))hydrateVideoLinks(body);
@@ -1960,17 +1974,20 @@ function refreshStoryByline(target,story){
 function updateFullTextButton(body){
   const button=fullTextButtons.get(body);
   if(!button)return;
-  const loading=Boolean(prepared.get(button.dataset.fetchFullText)?.fetchingText);
-  const displayed=Boolean(renderedBodies.get(body)?.fullTextDisplayed);
+  const hash=button.dataset.fetchFullText,rendered=renderedBodies.get(body);
+  const feedOnly=rendered?.feedTextAvailable&&feedTextModes.get(button.dataset.feedId)==='feed';
+  const loading=Boolean(prepared.get(hash)?.fetchingText)&&(!feedOnly||manualFullText.has(hash));
+  const displayed=Boolean(rendered?.fullTextDisplayed);
   const state=loading?'loading':displayed?'displayed':'available';
   if(button.dataset.fullTextState===state)return;
   button.dataset.fullTextState=state;
-  const label=loading?'Fetching full text…':displayed?'Full text displayed':'Fetch full text for this feed';
+  const label=loading?'Fetching full text…':displayed?(rendered.feedTextAvailable?'Show feed text':'Full text displayed'):'Fetch full text for this feed';
   const glyph=displayed?'M14 18l2.5 2.5 5-5':'M18 14v8m-4-4h8';
   button.innerHTML=`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${loading
     ?'<circle class="full-text-fetch-arc" cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="80 20"/>'
     :`<path d="M3 4h18M3 9h18M3 14h9M3 19h7"/><path d="${glyph}"/>`}</svg>`;
-  button.title=label;button.setAttribute('aria-label',label);button.setAttribute('aria-busy',String(loading));button.disabled=loading;
+  button.title=label;button.setAttribute('aria-label',label);button.setAttribute('aria-busy',String(loading));
+  button.disabled=loading||displayed&&!rendered.feedTextAvailable;
 }
 function refreshFullTextButtons(hash){
   for(const target of [content,nextContent]){
@@ -1978,27 +1995,43 @@ function refreshFullTextButtons(hash){
     if(fullTextButtons.get(body)?.dataset.fetchFullText===hash)updateFullTextButton(body);
   }
 }
-async function fetchStoryFullText(button,story){
+async function toggleStoryFullText(button,body,story){
   if(stories[0]!==story||!content.contains(button)||busy||gestureActive||appUpdating||manualFullText.has(story.story_hash))return;
-  if(!navigator.onLine){readerStatus('Reconnect to fetch full text.');return;}
+  if(renderedBodies.get(body)?.fullTextDisplayed){
+    if(!hasFeedBody(story))return;
+    rememberFeedTextMode(story,'feed');
+    refreshFeedTextViews(story);
+    scheduleTextRetry();
+    readerStatus('Showing feed text.',true);
+    return;
+  }
+  const cached=!story.textFailed&&extractedText(stripExtractedConsent(story.body),story.story_content??'');
+  if(!navigator.onLine&&!cached){readerStatus('Reconnect to fetch full text.');return;}
   manualFullText.add(story.story_hash);
   try{
-    await prepare(story,{manual:true});
+    if(cached)rememberFeedTextMode(story,'full');
+    else await prepare(story,{manual:true});
+    refreshFeedTextViews(story);
     if(stories[0]===story){
-      const node=Array.from(content.children).find(child=>child.className==='body');
-      if(node&&bodyChanged(node,story)){pendingBody={story,node};flushPreparedBody();}
       const loaded=!story.textFailed&&Boolean(extractedText(story.body,story.story_content??''));
       readerStatus(loaded?'Full text loaded.':'No additional text found. The feed version is still available.',loaded);
-    }
-    const next=stories[1],nextBody=Array.from(nextContent.children).find(child=>child.className==='body');
-    if(next&&nextBody&&String(next.story_feed_id)===String(story.story_feed_id)&&fullTextFeeds.has(String(story.story_feed_id))){
-      refreshNextBody(next,nextBody);
     }
   }catch(error){
     if(stories[0]===story)readerStatus(error.message||'Could not fetch full text. Try again.');
   }finally{
     manualFullText.delete(story.story_hash);
   }
+}
+function refreshFeedTextViews(story){
+  if(stories[0]===story){
+    const node=Array.from(content.children).find(child=>child.className==='body');
+    if(node&&bodyChanged(node,story)){pendingBody={story,node};flushPreparedBody();}
+  }
+  const next=stories[1],nextBody=Array.from(nextContent.children).find(child=>child.className==='body');
+  if(!next||!nextBody||String(next.story_feed_id)!==String(story.story_feed_id))return;
+  if(bodyChanged(nextBody,next))renderStoryBody(nextBody,next);
+  else updateFullTextButton(nextBody);
+  if(feedTextMode(story)==='full')refreshNextBody(next,nextBody);
 }
 const feedActions=[
   {key:'editFeed',dialog:'editFeed',label:'Edit feed title',path:'M3.5 7.5l4-4L18 14l2.5 6.5L14 18zm3 3 4-4M14 18l4-4'},
@@ -2017,8 +2050,9 @@ function storyFeedControls(story,body){
       button.setAttribute('aria-label',label);button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-controls',dialog);
       button.innerHTML=`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
     }else{
+      button.dataset.feedId=String(story.story_feed_id);
       fullTextButtons.set(body,button);
-      button.onclick=()=>fetchStoryFullText(button,story);
+      button.onclick=()=>toggleStoryFullText(button,body,story);
     }
     control.append(separator,button);
   }
@@ -2351,7 +2385,7 @@ async function sync({refill=false,continuation=null,opening=false}={}){
         resume=null;
       }
       updateCount();applyDeck();
-      if(!opening&&!card.dataset.storyHash&&stories.length&&!fullTextFeeds.has(String(stories[0].story_feed_id))&&
+      if(!opening&&!card.dataset.storyHash&&stories.length&&feedTextMode(stories[0])!=='full'&&
         !closingReadingPrompt(feedText(stories[0].story_content||'')))await prepare(stories[0]);
       if(v!==version)return false;
       // Background refresh must never replace the article DOM or its scroll state.
