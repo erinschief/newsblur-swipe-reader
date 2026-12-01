@@ -75,7 +75,7 @@ function insideSelection(ranges,x,y){
 
 // Touch Events let Safari keep native vertical scrolling while we prevent its
 // default handling only after a horizontal intent is clear. Mouse/pen use capture.
-export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,canPullUp=()=>false,onPull=()=>{},canPullDown=()=>false,onPullDown=()=>{},allowLinkStart=false,allowImageTap=false,onTap=null}){
+export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,canPullUp=()=>false,onPull=()=>{},canPullDown=()=>false,onPullDown=()=>{},allowLinkStart=false,allowImageTap=false,onTap=null,horizontalDistance,horizontalBias}){
   let active=null,blockedClick=null;const document=surface.ownerDocument||surface;
   const ignored=target=>target?.closest?.('button,input,select,textarea')||(!allowLinkStart&&target?.closest?.('a'));
   const imageTarget=target=>allowImageTap?target?.closest?.('img[data-viewer-image]'):null;
@@ -99,7 +99,7 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     // Linked titles still keep their tap-sized dead zone; release activates the tap.
     if(!active.axis&&eligibleDirection&&Math.abs(dy)>Math.abs(dx)*1.25&&event.cancelable)event.preventDefault();
     if(active.tapTarget&&!active.axis&&Math.hypot(dx,dy)<16)return;
-    active.axis ||= direction(dx,dy);
+    active.axis ||= direction(dx,dy,horizontalDistance,horizontalBias);
     if(active.axis==='vertical'){
       if(!active.verticalMode&&eligibleDirection)active.verticalMode=dy<0?'up':'down';
       if(active.verticalMode){
@@ -112,6 +112,7 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
       return;
     }
     if(active.axis!=='horizontal')return;
+    if(active.kind==='touch'&&!event.cancelable){cancel();return;}
     capturePointer();
     blockClick();
     if(event.cancelable)event.preventDefault();

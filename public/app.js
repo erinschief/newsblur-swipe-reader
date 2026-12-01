@@ -2485,9 +2485,11 @@ function undoAction(record){
 
 function paint(){
   frame=0;
-  stage.classList.toggle('engaged',gestureActive||busy);
-  const visual=cardFrame({axis:dragAxis,dx,dy,pose:deckPose.top,height:paperHeight});
   const moving=dragging||busy;
+  const displaced=moving&&Boolean(dx||dy);
+  stage.classList.toggle('engaged',displaced||busy);
+  card.classList.toggle('held',displaced);
+  const visual=cardFrame({axis:dragAxis,dx,dy,pose:deckPose.top,height:paperHeight});
   paintedCardY=moving&&dragAxis!=='horizontal'?dy:0;
   card.style.transform=moving?visual.card:'none';paper.style.transform=visual.paper;
   const bubble=$('bubble'),action=dragAxis==='down'?'defer':dragAxis==='up'?'read':dx<0?'share':'read';
@@ -2512,22 +2514,33 @@ function readerAtBottom(){
 }
 const cardSwipe=bindSwipe(card,{
   allowLinkStart:true,allowImageTap:true,onTap:activateArticleTarget,
+  horizontalDistance:18,horizontalBias:1.65,
   canStart:({x})=>!imageViewer.active&&!edgeAwaitingTap&&!openingEdge(x,window.innerWidth)&&!busy&&!scopeEntryAnimation&&stories.length>0,
-  canPullDown:()=>atArticleTop(card.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,paintedCardY),
+  canPullDown:()=>(document.scrollingElement?.scrollTop??window.scrollY)<=2&&
+    atArticleTop(card.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,paintedCardY),
   // The last touch move can be ahead of the animation frame at release.
   canPullUp:()=>readerAtBottom()&&atArticleEnd($('articleEnd')?.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,paintedCardY),
   onStart:({y})=>{
-    gestureActive=true;stage.classList.add('engaged');alignNext();card.classList.add('held');
+    gestureActive=true;
     if(frame){cancelAnimationFrame(frame);frame=0;}
     dx=dy=pullDistance=paintedCardY=0;dragAxis='horizontal';card.style.transition='none';card.style.transform='none';setPivot(y);
     topAnchor=Math.max(80,Math.min(window.innerHeight-80,card.getBoundingClientRect().top+30));
     const end=$('articleEnd');pullAnchor=Math.max(80,Math.min(window.innerHeight-80,(end?.getBoundingClientRect().bottom||window.innerHeight)-62));
   },
-  onMove:value=>{dragging=true;dragAxis='horizontal';card.classList.add('dragging');dx=value;if(!frame)frame=requestAnimationFrame(paint);},
-  onPull:distance=>{dragging=true;dragAxis='up';card.classList.add('dragging');pullDistance=distance;dy=-distance;if(!frame)frame=requestAnimationFrame(paint);},
-  onPullDown:distance=>{dragging=true;dragAxis='down';card.classList.add('dragging');pullDistance=distance;dy=distance;pullAnchor=topAnchor;if(!frame)frame=requestAnimationFrame(paint);},
+  onMove:value=>{dx=value;paintCardDrag('horizontal');},
+  onPull:distance=>{pullDistance=distance;dy=-distance;paintCardDrag('up');},
+  onPullDown:distance=>{pullDistance=distance;dy=distance;pullAnchor=topAnchor;paintCardDrag('down');},
   onCancel:resetDrag,onRelease:act
 });
+function paintCardDrag(axis){
+  if(!dragging){
+    alignNext();
+    dragging=true;
+    card.classList.add('dragging');
+  }
+  dragAxis=axis;
+  if(!frame)frame=requestAnimationFrame(paint);
+}
 function dismissEdgeOpen(){
   if(edgeOpenTimer!==null)clearTimeout(edgeOpenTimer);edgeOpenTimer=null;
   if(edgeAwaitingTap&&status.textContent==='Opening article. If nothing opens, tap the open icon.')readerStatus('');

@@ -5,7 +5,13 @@ export function emptyFeedState({refreshing=false,checked=false,error='',unread=0
   if(unread>0)return {kind:'waiting',title:'No stories available yet.',detail:'NewsBlur still reports unread stories. Refresh to check again.'};
   return {kind:'empty',title:'All caught up.',detail:'No unread stories in this selection.'};
 }
-export function direction(dx,dy){if(Math.hypot(dx,dy)<9)return null;if(Math.abs(dx)>Math.abs(dy)*1.25)return 'horizontal';if(Math.abs(dy)>Math.abs(dx)*1.25||Math.hypot(dx,dy)>24)return 'vertical';return null;}
+export function direction(dx,dy,horizontalDistance=9,horizontalBias=1.25){
+  const distance=Math.hypot(dx,dy);
+  if(distance<9)return null;
+  if(distance>=horizontalDistance&&Math.abs(dx)>Math.abs(dy)*horizontalBias)return 'horizontal';
+  if(Math.abs(dy)>Math.abs(dx)*1.25||distance>24)return 'vertical';
+  return null;
+}
 export function releaseAction(dx,axis){return axis==='horizontal'&&Math.abs(dx)>=threshold?(dx<0?'share':'read'):null;}
 export function feedText(html=''){
   return html.replace(/<[^>]*>/g,' ').replace(/&(?:nbsp|ensp|emsp|thinsp|#0*160|#x0*a0);/gi,' ')

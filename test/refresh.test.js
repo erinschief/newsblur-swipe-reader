@@ -1000,6 +1000,36 @@ test('edge open, Back, and title navigation preserve the current story and scrol
   assert.equal(r.run('window.opened.length'),4);
   r.run('busy=true;resetTransientInteractions()');assert.equal(r.run('busy'),true,'cleanup must not reset an in-flight read/write transaction');
 });
+test('touch scrolling keeps the card flat until a deliberate swipe displaces it',async()=>{
+  const r=await reader({demo:true}),card=r.get('card'),stage=r.get('stage');
+  r.run('window.scrollY=120;document.scrollingElement={scrollTop:120,scrollHeight:1600,clientHeight:800}');
+  const touch=(type,x,y,cancelable=true)=>{
+    const point={identifier:1,clientX:x,clientY:y};
+    let prevented=false;
+    card.handlers[type]({target:card,cancelable,touches:type==='touchend'?[]:[point],changedTouches:[point],preventDefault:()=>prevented=true});
+    r.run('paint()');
+    return prevented;
+  };
+  const lifted=()=>card.classList.contains('held')||stage.classList.contains('engaged');
+  touch('touchstart',200,500);
+  assert.equal(lifted(),false);
+  assert.equal(touch('touchmove',216,501),false);
+  assert.equal(touch('touchmove',220,640),false,'a visible card top still allows scrolling to the top of the page');
+  assert.equal(lifted(),false);
+  touch('touchend',220,640);
+  touch('touchstart',200,500);
+  assert.equal(touch('touchmove',225,502),true);
+  assert.equal(lifted(),true);
+  touch('touchmove',200,500);
+  assert.equal(lifted(),false,'returning to the starting position removes the lift');
+  touch('touchend',200,500);
+  touch('touchstart',200,500);
+  assert.equal(touch('touchmove',330,540,false),false);
+  assert.equal(lifted(),false,'a browser-owned scroll cannot lift the card');
+  touch('touchend',330,540);
+  assert.equal(r.run('consumed.size'),0);
+});
+
 test('browser visibility cleanup cancels held cards and leaves subsequent vertical scrolling native',async()=>{
   const r=await reader({demo:true});await flush();r.run("saveReaderNavigation();gestureActive=dragging=true;dx=140;paint();document.visibilityState='hidden'");r.documentHandlers.visibilitychange();
   assert.equal(r.run('gestureActive||dragging'),false);assert.equal(r.get('read').classList.contains('is-ready'),false);r.run("document.visibilityState='visible'");r.documentHandlers.visibilitychange();assert.equal(r.run("sessionStorage.getItem('fieldnotes.updateResume')"),null);assert.equal(r.run('navigationSaved'),false);
