@@ -606,7 +606,7 @@ function removeTumblrImageLabels(source,base){
 }
 function clean(html,base=stories[0]?.story_permalink||location.href,descriptions,edit,newsletter,secureImages,kind,coverUrl){
   const source=new DOMParser().parseFromString(html||'','text/html');
-  edit?.(source);
+  const preserveImageOrder=edit?.(source)===true;
   if(kind||/bsky\.app/i.test(html||''))normalizePostMedia(source,base,kind);
   removeTumblrImageLabels(source,base);
   cleanArticleControls(source,base,newsletter);
@@ -632,7 +632,7 @@ function clean(html,base=stories[0]?.story_permalink||location.href,descriptions
   mergeSectionDividers(out);
   if(!newsletter&&!kind)keepFlickrRenditions(out,coverUrl);
   const images=Array.from(out.querySelectorAll?.('img[src]')||[]);
-  if(!newsletter&&!kind)promoteTrailingLead(out,images.at(-1));
+  if(!newsletter&&!kind&&!preserveImageOrder)promoteTrailingLead(out,images.at(-1));
   for(const image of images){
     const block=articleImageBlock(out,image);
     if(block&&!block.textContent.trim())image.classList.add('article-image-preview');
@@ -1691,6 +1691,56 @@ function removeLeadingPublicationDate(doc,story){
     }
   }
 }
+function trimLexOnTechPage(doc,base){
+  const url=webUrl(base);
+  if(!url||!['lexontech.org','www.lexontech.org'].includes(url.hostname))return;
+  const body=doc.body;
+  for(const node of body.querySelectorAll?.('.article-head,.article-foot,.inline-app,.member-promo,.zoom-hint,.prevnext')||[])node.remove();
+  for(const block of body.querySelectorAll?.('p')||[]){
+    if(/^Share or say hello:/i.test(navigationText(block))&&block.querySelector('a[href]'))block.remove();
+  }
+  for(const block of Array.from(body.querySelectorAll?.('p,div')||[]).reverse()){
+    if(!body.contains(block)||!/^Lex on Tech is supported by memberships\.(?: Learn more\.?)?$/i.test(navigationText(block)))continue;
+    const tags=block.previousElementSibling;
+    const links=Array.from(tags?.querySelectorAll('a[href]')||[]);
+    if(links.length&&links.every(link=>{
+      const target=webUrl(link.getAttribute('href'),base);
+      return target?.origin===url.origin&&target.pathname.startsWith('/tag/');
+    })&&navigationText(tags).replace(/[•·|\s]/g,'')===links.map(navigationText).join('').replace(/\s/g,''))tags.remove();
+    block.remove();
+  }
+}
+function appendArticleContinuation(doc,feed){
+  if(!doc.createRange||!closingReadingPrompt(feedText(feed||'')))return;
+  const teaser=new DOMParser().parseFromString(feed,'text/html');
+  const cue=Array.from(teaser.body.querySelectorAll('p,a')).reverse().find(node=>
+    /^(?:continue reading|read (?:more|(?:the )?(?:full|entire) (?:article|story|post|review|piece|report|interview)))[\s.→»›…]*$/i.test(navigationText(node)));
+  if(!cue)return;
+  const cueBlock=cue.closest('p')||cue;
+  if(navigationText(cueBlock)!==navigationText(cue))return;
+  const teaserRange=teaser.createRange();
+  teaserRange.selectNodeContents(teaser.body);teaserRange.setEndBefore(cueBlock);
+  const prefix=teaserRange.cloneContents();
+  const paragraphs=Array.from(prefix.querySelectorAll('p'));
+  const last=paragraphs.at(-1);
+  if(!last)return;
+  const following=teaser.createRange();
+  following.setStartAfter(last);following.setEndAfter(prefix.lastChild);
+  const trailing=following.cloneContents();
+  if(trailing.textContent.trim()||trailing.querySelector('img,figure,ul,ol,hr'))return;
+  const key=node=>navigationText(node).replace(/[‘’]/g,"'").replace(/[“”]/g,'"');
+  if(key(last).length<32)return;
+  const extract=Array.from(doc.body.querySelectorAll('p'));
+  const before=paragraphs.at(-2);
+  const matches=extract.filter((node,index)=>key(node)===key(last)&&(!before||(index>0&&key(extract[index-1])===key(before))));
+  if(matches.length!==1)return;
+  const tail=doc.createRange();
+  tail.selectNodeContents(doc.body);tail.setStartAfter(matches[0]);
+  const continuation=tail.cloneContents();
+  if(!continuation.textContent.trim()&&!continuation.querySelector('img'))return;
+  doc.body.replaceChildren(prefix,continuation);
+  return true;
+}
 function renderLinkedStory(body,story,state){
   const {post,html,checked}=state;
   const previous=renderedBodies.get(body);
@@ -1819,8 +1869,13 @@ function renderStoryBody(body,story){
   if(state.post){renderLinkedStory(body,story,state);updateReadingTime(body);return;}
   const base=story.story_permalink||location.href;
   const thumbnail=storyThumbnails.get(body);
-  const removeDuplicateDate=!state.view&&!state.kind&&story.source!=='raindrop'?doc=>removeLeadingPublicationDate(doc,story):undefined;
-  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,removeDuplicateDate,state.view,story.secure_image_urls,state.kind,thumbnail?.url);
+  const edit=!state.view&&!state.kind&&story.source!=='raindrop'?doc=>{
+    trimLexOnTechPage(doc,base);
+    const joined=state.html!==story.story_content&&appendArticleContinuation(doc,story.story_content);
+    removeLeadingPublicationDate(doc,story);
+    return joined;
+  }:undefined;
+  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,edit,state.view,story.secure_image_urls,state.kind,thumbnail?.url);
   const viewButton=newsletterButtons.get(body);
   if(viewButton){
     const label=state.view==='html'?'Switch sender to plain text':'Switch sender to HTML';
