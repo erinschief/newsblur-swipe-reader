@@ -4,7 +4,7 @@ import {createOfflineLibrary,collectOfflineWindow,OFFLINE_LIMIT,offlineLimit,cac
 import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
 import {bindRaindrop} from './raindrop-settings.js';
-import {raindropStory,raindropScopes} from './article-reader.js';
+import {extractArticle,raindropStory,raindropScopes} from './article-reader.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose,bindStackCount} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
@@ -917,12 +917,23 @@ function newsletterBody(story){
 }
 function preferredFeedBody(story,kind){
   return newsletterBody(story)??(kind&&story.story_content?.trim()?story.story_content:undefined)??
-    imageFeedInfo(story).preferred??(!excerpt(story)?story.story_content:undefined);
+    imageFeedInfo(story).preferred??(!fullTextFeeds.has(String(story.story_feed_id))&&!excerpt(story)?story.story_content:undefined);
 }
 function storyBodyHtml(story,kind){
   return preferredFeedBody(story,kind)??(stripExtractedConsent(story.body)||story.story_content||'');
 }
 const newsletterSenderKey='fieldnotes.newsletterViews';
+const fullTextFeedsKey='fieldnotes.fullTextFeeds';
+const fullTextFeeds=new Set();
+const manualFullText=new Set();
+try{
+  const ids=JSON.parse(deviceStorage.getItem(fullTextFeedsKey)||'[]');
+  if(Array.isArray(ids))for(const id of ids)if(typeof id==='string')fullTextFeeds.add(id);
+}catch{/* Start without saved feed preferences. */}
+function rememberFullTextFeed(story){
+  fullTextFeeds.add(String(story.story_feed_id));
+  try{deviceStorage.setItem(fullTextFeedsKey,JSON.stringify([...fullTextFeeds]));}catch{/* Keep the preference for this session. */}
+}
 let senderViews;
 function newsletterView(story){
   if(!isNewsletter(story,feeds[story.story_feed_id]))return;
@@ -1576,17 +1587,22 @@ function extractedText(html,feed){
      (text===excerptText||(closingReadingPrompt(text)&&text.length<=excerptText.length)))return '';
   return (text||/<img\b/i.test(html))?html:'';
 }
-function prepare(s){
+function prepare(s,{manual=false}={}){
   if(s?.source==='raindrop')return prepareRaindropStory(s);
   if(!s||appUpdating||!navigator.onLine)return Promise.resolve(s);
   const post=linkPost(s),cachedLinkedText=post&&linkedText(s);
   const kind=shortPostKind(s,feeds[s.story_feed_id]);
-  const feed=s.story_content??'',feedBody=post?undefined:preferredFeedBody(s,kind);
+  const preferFullText=manual||fullTextFeeds.has(String(s.story_feed_id));
+  const feed=s.story_content??'',feedBody=post||manual?undefined:preferredFeedBody(s,kind);
   const needsText=!demo&&(post?!cachedLinkedText:!feedBody);
   if(s.offlineReady&&s.body!==undefined&&(!post||s.linkedTextChecked)&&(!feedBody||s.body===feedBody)&&
-     (!needsText||!s.textFailed&&extractedText(stripExtractedConsent(s.body),feed)))return Promise.resolve(s);
+     (!needsText||!s.textFailed&&extractedText(stripExtractedConsent(s.body),feed))){
+    if(manual)rememberFullTextFeed(s);
+    return Promise.resolve(s);
+  }
   let request=prepared.get(s.story_hash);
-  if(request&&(request.storyContent!==s.story_content||request.storyPermalink!==s.story_permalink)){
+  if(request&&(request.storyContent!==s.story_content||request.storyPermalink!==s.story_permalink||
+    needsText&&!request.wantsText||manual&&request.retryAt!==undefined)){
     prepared.delete(s.story_hash);request=null;
   }
   if(!request||(request.retryAt<=Date.now()&&canRetryText())){
@@ -1601,14 +1617,22 @@ function prepare(s){
           let fullText='';
           try{
             const query=new URLSearchParams({hash:s.story_hash});
-            if(failures)query.set('force','true');
-            const data=await fetchArticles('text?'+query),raw=data.original_text||data.story_content;
+            if(failures||manual)query.set('force','true');
+            const data=await fetchArticles('text?'+query).catch(error=>{
+              if(!preferFullText||error.name==='AbortError')throw error;
+              return {failed:true};
+            }),raw=data.original_text||data.story_content;
             const cleaned=stripExtractedConsent(raw),containedConsent=cleaned!==raw;
             if(!data.failed&&(!containedConsent||feedText(cleaned).length>=Math.max(100,feedText(feed).length)))fullText=extractedText(cleaned,feed);
-            if(!fullText&&containedConsent&&!post&&!request.archiveTried){
+            if(preferFullText&&fullText&&feedText(fullText).length<=feedText(feed).length)fullText='';
+            if(!fullText&&(containedConsent||preferFullText)&&!post&&!request.archiveTried){
               request.archiveTried=true;
               const archive=await fetchArticles('article-page?'+new URLSearchParams({hash:s.story_hash}));
               fullText=archivedArticleText(archive,feed);
+              if(!fullText&&preferFullText){
+                const body=extractArticle(archive,s.story_permalink).content;
+                if(feedText(body).length>feedText(feed).length)fullText=extractedText(body,feed);
+              }
             }
           }catch(error){
             if(error.name==='AbortError'){
@@ -1626,16 +1650,19 @@ function prepare(s){
             request.retryAt=failures<textRetryDelays.length?Date.now()+textRetryDelays[failures]:Infinity;
           }
         }
+        if(manual&&needsText&&!s.textFailed)rememberFullTextFeed(s);
         s.body=body;s.offlineReady=!s.textFailed;s.offlineImages=offlineImageUrls(s);offline.updateStory(s);
         const image=post||newsletterBody(s)||kind?null:articleCover(s);if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
         return s;
       }finally{preparing--;if(!preparing)window.dispatchEvent(new Event('fieldnotes:idle'));}
     })();
-    request.storyContent=s.story_content;request.storyPermalink=s.story_permalink;request.archiveTried=Boolean(previous?.archiveTried);
+    request.storyContent=s.story_content;request.storyPermalink=s.story_permalink;request.archiveTried=Boolean(previous?.archiveTried);request.wantsText=needsText;
     prepared.set(s.story_hash,request);
   }
   return request.then(result=>{
-    if(result&&result!==s&&result.body!==undefined){for(const key of ['body','offlineReady','offlineImages','textFailed','linkedTextChecked'])s[key]=result[key];offline.updateStory(s);}return s;
+    if(result&&result!==s&&result.body!==undefined){for(const key of ['body','offlineReady','offlineImages','textFailed','linkedTextChecked'])s[key]=result[key];offline.updateStory(s);}
+    if(manual&&!fullTextFeeds.has(String(s.story_feed_id))&&!s.textFailed&&extractedText(s.body,s.story_content??''))rememberFullTextFeed(s);
+    return s;
   });
 }
 function updateReadingTime(body){
@@ -1918,6 +1945,38 @@ function refreshStoryByline(target,story){
   const byline=meta?.children[0];
   if(byline?.className==='feed-byline')fillStoryByline(meta,byline,story);
 }
+function updateFullTextButton(button,story){
+  if(!button)return;
+  const loading=manualFullText.has(story.story_hash);
+  const enabled=fullTextFeeds.has(String(story.story_feed_id));
+  const label=loading?'Fetching full text…':enabled?'Full text enabled for this feed':'Fetch full text for this feed';
+  const glyph=enabled?'m14 18 2.5 2.5 5-5':'M18 14v8m-4-4h8';
+  button.innerHTML=`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18M3 9h18M3 14h9M3 19h7 ${glyph}"/></svg>`;
+  button.title=label;button.setAttribute('aria-label',label);button.setAttribute('aria-busy',String(loading));button.disabled=loading;
+}
+async function fetchStoryFullText(button,story){
+  if(stories[0]!==story||!content.contains(button)||busy||gestureActive||appUpdating||manualFullText.has(story.story_hash))return;
+  if(!navigator.onLine){readerStatus('Reconnect to fetch full text.');return;}
+  manualFullText.add(story.story_hash);updateFullTextButton(button,story);
+  try{
+    await prepare(story,{manual:true});
+    if(stories[0]===story){
+      const node=Array.from(content.children).find(child=>child.className==='body');
+      if(node&&bodyChanged(node,story)){pendingBody={story,node};flushPreparedBody();}
+      const loaded=!story.textFailed&&Boolean(extractedText(story.body,story.story_content??''));
+      readerStatus(loaded?'Full text loaded.':'No additional text found. The feed version is still available.',loaded);
+    }
+    const next=stories[1],nextBody=Array.from(nextContent.children).find(child=>child.className==='body');
+    if(next&&nextBody&&String(next.story_feed_id)===String(story.story_feed_id)&&fullTextFeeds.has(String(story.story_feed_id))){
+      updateFullTextButton(nextContent.querySelector('button[data-fetch-full-text]'),next);
+      refreshNextBody(next,nextBody);
+    }
+  }catch(error){
+    if(stories[0]===story)readerStatus(error.message||'Could not fetch full text. Try again.');
+  }finally{
+    manualFullText.delete(story.story_hash);updateFullTextButton(button,story);
+  }
+}
 const feedActions=[
   {key:'editFeed',dialog:'editFeed',label:'Edit feed title',path:'M3.5 7.5l4-4L18 14l2.5 6.5L14 18zm3 3 4-4M14 18l4-4'},
   {key:'moveFeed',dialog:'moveFeed',label:'Move feed',path:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'},
@@ -1925,11 +1984,19 @@ const feedActions=[
 ];
 function storyFeedControls(story){
   const control=document.createElement('span');control.className='train-story-control';
-  for(const {key,dialog,label,path} of feedActions){
+  const canFetch=!demo&&!isNewsletter(story,feeds[story.story_feed_id])&&!shortPostKind(story,feeds[story.story_feed_id])&&
+    !linkPost(story)&&!imageFeedInfo(story).preferred;
+  const actions=canFetch?[...feedActions,{key:'fetchFullText'}]:feedActions;
+  for(const {key,dialog,label,path} of actions){
     const separator=document.createElement('span');separator.textContent=storyDetailsSeparator;separator.setAttribute('aria-hidden','true');
     const button=document.createElement('button');button.type='button';button.className='story-feed-button';button.dataset[key]=story.story_hash;
-    button.setAttribute('aria-label',label);button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-controls',dialog);
-    button.innerHTML=`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+    if(dialog){
+      button.setAttribute('aria-label',label);button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-controls',dialog);
+      button.innerHTML=`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+    }else{
+      updateFullTextButton(button,story);
+      button.onclick=()=>fetchStoryFullText(button,story);
+    }
     control.append(separator,button);
   }
   return control;
@@ -2261,7 +2328,8 @@ async function sync({refill=false,continuation=null,opening=false}={}){
         resume=null;
       }
       updateCount();applyDeck();
-      if(!opening&&!card.dataset.storyHash&&stories.length&&!closingReadingPrompt(feedText(stories[0].story_content||'')))await prepare(stories[0]);
+      if(!opening&&!card.dataset.storyHash&&stories.length&&!fullTextFeeds.has(String(stories[0].story_feed_id))&&
+        !closingReadingPrompt(feedText(stories[0].story_content||'')))await prepare(stories[0]);
       if(v!==version)return false;
       // Background refresh must never replace the article DOM or its scroll state.
       if((!card.dataset.storyHash||card.dataset.storyHash!==stories[0]?.story_hash||resumeScroll!==null)&&!busy&&!gestureActive){if(resumeScroll===null)scrollReaderTo(0);render();}

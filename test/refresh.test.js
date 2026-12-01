@@ -248,7 +248,7 @@ test('the feed title editor appends the email marker and updates the current and
   r.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});await flush();
   const meta=id=>r.get(id).children.find(node=>node.className==='meta');
   const actions=meta('cardContent').children.find(node=>node.className==='train-story-control');
-  assert.deepEqual(actions.children.map(node=>node.attributes['aria-label']||node.textContent),[' · ','Edit feed title',' · ','Move feed',' · ','Train from story']);
+  assert.deepEqual(actions.children.map(node=>node.attributes['aria-label']||node.textContent),[' · ','Edit feed title',' · ','Move feed',' · ','Train from story',' · ','Fetch full text for this feed']);
   const pencil=actions.children[1];
   r.documentHandlers.click({target:{closest:selector=>selector==='button[data-edit-feed]'?pencil:null},button:0,detail:1});
   assert.equal(dialog.open,true);
@@ -594,6 +594,34 @@ test('missing full text retries in place without a button and replaces the excer
   assert.equal(r.get('cardContent').children[0],title);
   assert.equal(r.run('window.scrollY'),120);
   assert.equal(r.run('textRetryTimer'),null);
+});
+
+test('manual full text extends a summary and remembers the choice only for that feed',async()=>{
+  const data=new Map();
+  const storage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
+  const r=await reader({deviceStorage:storage});
+  const account=metadata(1);account.feeds[2]={feed_title:'Second feed',active:true,nt:1};
+  const summary={...story('A'),story_content:'<p>Short summary.</p>'};
+  const other={...story('B'),story_feed_id:'2'};
+  r.requests[0].resolve(account);await flush();
+  r.requests[1].resolve({stories:[summary,other],has_more:false});await flush();
+  const meta=r.get('cardContent').children.find(node=>node.className==='meta');
+  const button=meta.children.find(node=>node.className==='train-story-control').children.at(-1);
+  const clicked=button.onclick();
+  assert.equal(button.disabled,true);
+  assert.equal(r.requests[2].path,'text?hash=A&force=true');
+  assert.equal(r.run('storyBodyHtml(stories[0])'),summary.story_content);
+  r.requests[2].resolve({original_text:'<p>Full text goes here, with details following the preview.</p>'});
+  await clicked;
+  assert.match(r.run('storyBodyHtml(stories[0])'),/Full text goes here/);
+  assert.equal(button.attributes['aria-label'],'Full text enabled for this feed');
+  assert.equal(data.get('fieldnotes.fullTextFeeds'),'["1"]');
+  const reopened=await reader({deviceStorage:storage});
+  reopened.requests[0].resolve(account);await flush();
+  reopened.requests[1].resolve({stories:[{...story('C'),story_content:summary.story_content},other],has_more:false});await flush();
+  assert.equal(reopened.requests[2].path,'text?hash=C');
+  reopened.requests[2].resolve({original_text:'<p>Full text for another article in this feed.</p>'});await flush();
+  assert.equal(reopened.requests.length,3);
 });
 
 test('a short NewsBlur feed body takes priority over older extracted text',async()=>{
