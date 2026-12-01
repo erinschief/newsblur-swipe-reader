@@ -621,6 +621,7 @@ test('manual full text extends a summary and remembers the choice only for that 
   assert.notEqual(button.dataset.fullTextState,'displayed');
   r.run('resetDrag()');
   assert.equal(button.attributes['aria-label'],'Full text displayed');
+  assert.match(button.innerHTML,/<path d="M14 18l2\.5 2\.5 5-5"\/>/);
   assert.equal(button.attributes['aria-busy'],'false');
   assert.equal(data.get('fieldnotes.fullTextFeeds'),'["1"]');
   const reopened=await reader({deviceStorage:storage});

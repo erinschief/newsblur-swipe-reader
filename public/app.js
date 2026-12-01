@@ -1966,10 +1966,10 @@ function updateFullTextButton(body){
   if(button.dataset.fullTextState===state)return;
   button.dataset.fullTextState=state;
   const label=loading?'Fetching full text…':displayed?'Full text displayed':'Fetch full text for this feed';
-  const glyph=displayed?'m14 18 2.5 2.5 5-5':'M18 14v8m-4-4h8';
+  const glyph=displayed?'M14 18l2.5 2.5 5-5':'M18 14v8m-4-4h8';
   button.innerHTML=`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${loading
     ?'<circle class="full-text-fetch-arc" cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="80 20"/>'
-    :`<path d="M3 4h18M3 9h18M3 14h9M3 19h7 ${glyph}"/>`}</svg>`;
+    :`<path d="M3 4h18M3 9h18M3 14h9M3 19h7"/><path d="${glyph}"/>`}</svg>`;
   button.title=label;button.setAttribute('aria-label',label);button.setAttribute('aria-busy',String(loading));button.disabled=loading;
 }
 function refreshFullTextButtons(hash){
