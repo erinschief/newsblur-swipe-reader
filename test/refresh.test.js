@@ -605,23 +605,33 @@ test('manual full text extends a summary and remembers the choice only for that 
   const other={...story('B'),story_feed_id:'2'};
   r.requests[0].resolve(account);await flush();
   r.requests[1].resolve({stories:[summary,other],has_more:false});await flush();
-  const meta=r.get('cardContent').children.find(node=>node.className==='meta');
-  const button=meta.children.find(node=>node.className==='train-story-control').children.at(-1);
+  const fullTextButton=reader=>reader.get('cardContent').children.find(node=>node.className==='meta')
+    .children.find(node=>node.className==='train-story-control').children.at(-1);
+  const button=fullTextButton(r);
   const clicked=button.onclick();
   assert.equal(button.disabled,true);
+  assert.equal(button.attributes['aria-busy'],'true');
+  assert.match(button.innerHTML,/stroke-dasharray="80 20"/);
   assert.equal(r.requests[2].path,'text?hash=A&force=true');
   assert.equal(r.run('storyBodyHtml(stories[0])'),summary.story_content);
+  r.run('gestureActive=true');
   r.requests[2].resolve({original_text:'<p>Full text goes here, with details following the preview.</p>'});
   await clicked;
   assert.match(r.run('storyBodyHtml(stories[0])'),/Full text goes here/);
-  assert.equal(button.attributes['aria-label'],'Full text enabled for this feed');
+  assert.notEqual(button.dataset.fullTextState,'displayed');
+  r.run('resetDrag()');
+  assert.equal(button.attributes['aria-label'],'Full text displayed');
+  assert.equal(button.attributes['aria-busy'],'false');
   assert.equal(data.get('fieldnotes.fullTextFeeds'),'["1"]');
   const reopened=await reader({deviceStorage:storage});
   reopened.requests[0].resolve(account);await flush();
-  reopened.requests[1].resolve({stories:[{...story('C'),story_content:summary.story_content},other],has_more:false});await flush();
+  reopened.requests[1].resolve({stories:[{...story('C'),story_timestamp:99,story_content:summary.story_content},other],has_more:false});await flush();
+  const automatic=fullTextButton(reopened);
+  assert.equal(automatic.dataset.fullTextState,'loading');
   assert.equal(reopened.requests[2].path,'text?hash=C');
   reopened.requests[2].resolve({original_text:'<p>Full text for another article in this feed.</p>'});await flush();
   assert.equal(reopened.requests.length,3);
+  assert.equal(automatic.dataset.fullTextState,'displayed');
 });
 
 test('a short NewsBlur feed body takes priority over older extracted text',async()=>{

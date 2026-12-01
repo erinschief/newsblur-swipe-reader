@@ -43,7 +43,7 @@ let completedScope=null,completionPull=0,completionTarget=null,completionDirecti
 let deckPose=deckLayout(0),previewStory=null,pendingBody=null;
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
 let paintedCardY=0;
-const prepared=new Map(),consumed=new Set(),deferred=new Set(),renderedBodies=new WeakMap(),readingBadges=new WeakMap();
+const prepared=new Map(),consumed=new Set(),deferred=new Set(),renderedBodies=new WeakMap(),readingBadges=new WeakMap(),fullTextButtons=new WeakMap();
 const storyThumbnails=new WeakMap(),imageFeedBodies=new WeakMap(),comicAltText=new WeakMap(),linkPosts=new WeakMap(),newsletterButtons=new WeakMap();
 const articleLeadRequests=new WeakMap();
 let allScopeStart=[];
@@ -1607,6 +1607,7 @@ function prepare(s,{manual=false}={}){
   }
   if(!request||(request.retryAt<=Date.now()&&canRetryText())){
     const previous=request,failures=previous?.failures||0;
+    const fetchingText=needsText&&!cachedLinkedText;
     request=(async()=>{
       preparing++;
       try{
@@ -1654,10 +1655,19 @@ function prepare(s,{manual=false}={}){
         s.body=body;s.offlineReady=!s.textFailed;s.offlineImages=offlineImageUrls(s);offline.updateStory(s);
         const image=post||newsletterBody(s)||kind?null:articleCover(s);if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
         return s;
-      }finally{preparing--;if(!preparing)window.dispatchEvent(new Event('fieldnotes:idle'));}
+      }finally{
+        if(fetchingText){
+          request.fetchingText=false;
+          refreshFullTextButtons(s.story_hash);
+        }
+        preparing--;
+        if(!preparing)window.dispatchEvent(new Event('fieldnotes:idle'));
+      }
     })();
     request.storyContent=s.story_content;request.storyPermalink=s.story_permalink;request.archiveTried=Boolean(previous?.archiveTried);request.wantsText=needsText;
+    request.fetchingText=fetchingText;
     prepared.set(s.story_hash,request);
+    if(fetchingText)refreshFullTextButtons(s.story_hash);
   }
   return request.then(result=>{
     if(result&&result!==s&&result.body!==undefined){for(const key of ['body','offlineReady','offlineImages','textFailed','linkedTextChecked'])s[key]=result[key];offline.updateStory(s);}
@@ -1928,7 +1938,9 @@ function renderStoryBody(body,story){
     (image.closest('a')||image).after(caption);
   }
   body.replaceChildren(fragment);
+  if(fullTextButtons.has(body))state.fullTextDisplayed=!story.textFailed&&Boolean(extractedText(state.html,story.story_content??''));
   renderedBodies.set(body,state);updateReadingTime(body);if(story.source==='raindrop'){const note=body.parentElement?.querySelector('.raindrop-reader-note');if(note)note.textContent=raindropReaderMessage(story);}
+  updateFullTextButton(body);
   if(content.contains(body))hydrateVideoLinks(body);
 }
 function fillStoryByline(meta,byline,story){
@@ -1945,19 +1957,31 @@ function refreshStoryByline(target,story){
   const byline=meta?.children[0];
   if(byline?.className==='feed-byline')fillStoryByline(meta,byline,story);
 }
-function updateFullTextButton(button,story){
+function updateFullTextButton(body){
+  const button=fullTextButtons.get(body);
   if(!button)return;
-  const loading=manualFullText.has(story.story_hash);
-  const enabled=fullTextFeeds.has(String(story.story_feed_id));
-  const label=loading?'Fetching full text…':enabled?'Full text enabled for this feed':'Fetch full text for this feed';
-  const glyph=enabled?'m14 18 2.5 2.5 5-5':'M18 14v8m-4-4h8';
-  button.innerHTML=`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18M3 9h18M3 14h9M3 19h7 ${glyph}"/></svg>`;
+  const loading=Boolean(prepared.get(button.dataset.fetchFullText)?.fetchingText);
+  const displayed=Boolean(renderedBodies.get(body)?.fullTextDisplayed);
+  const state=loading?'loading':displayed?'displayed':'available';
+  if(button.dataset.fullTextState===state)return;
+  button.dataset.fullTextState=state;
+  const label=loading?'Fetching full text…':displayed?'Full text displayed':'Fetch full text for this feed';
+  const glyph=displayed?'m14 18 2.5 2.5 5-5':'M18 14v8m-4-4h8';
+  button.innerHTML=`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${loading
+    ?'<circle class="full-text-fetch-arc" cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="80 20"/>'
+    :`<path d="M3 4h18M3 9h18M3 14h9M3 19h7 ${glyph}"/>`}</svg>`;
   button.title=label;button.setAttribute('aria-label',label);button.setAttribute('aria-busy',String(loading));button.disabled=loading;
+}
+function refreshFullTextButtons(hash){
+  for(const target of [content,nextContent]){
+    const body=Array.from(target.children).find(child=>child.className==='body');
+    if(fullTextButtons.get(body)?.dataset.fetchFullText===hash)updateFullTextButton(body);
+  }
 }
 async function fetchStoryFullText(button,story){
   if(stories[0]!==story||!content.contains(button)||busy||gestureActive||appUpdating||manualFullText.has(story.story_hash))return;
   if(!navigator.onLine){readerStatus('Reconnect to fetch full text.');return;}
-  manualFullText.add(story.story_hash);updateFullTextButton(button,story);
+  manualFullText.add(story.story_hash);
   try{
     await prepare(story,{manual:true});
     if(stories[0]===story){
@@ -1968,13 +1992,12 @@ async function fetchStoryFullText(button,story){
     }
     const next=stories[1],nextBody=Array.from(nextContent.children).find(child=>child.className==='body');
     if(next&&nextBody&&String(next.story_feed_id)===String(story.story_feed_id)&&fullTextFeeds.has(String(story.story_feed_id))){
-      updateFullTextButton(nextContent.querySelector('button[data-fetch-full-text]'),next);
       refreshNextBody(next,nextBody);
     }
   }catch(error){
     if(stories[0]===story)readerStatus(error.message||'Could not fetch full text. Try again.');
   }finally{
-    manualFullText.delete(story.story_hash);updateFullTextButton(button,story);
+    manualFullText.delete(story.story_hash);
   }
 }
 const feedActions=[
@@ -1982,7 +2005,7 @@ const feedActions=[
   {key:'moveFeed',dialog:'moveFeed',label:'Move feed',path:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'},
   {key:'trainStory',dialog:'training',label:'Train from story',path:'M12 3H6a2 2 0 0 0-2 2v4h1a2 2 0 0 1 0 4H4v5a2 2 0 0 0 2 2h4v-1a2 2 0 0 1 4 0v1h4a2 2 0 0 0 2-2v-5h-1a2 2 0 0 1 0-4h1V5a2 2 0 0 0-2-2h-2v1a2 2 0 0 1-4 0z'}
 ];
-function storyFeedControls(story){
+function storyFeedControls(story,body){
   const control=document.createElement('span');control.className='train-story-control';
   const canFetch=!demo&&!isNewsletter(story,feeds[story.story_feed_id])&&!shortPostKind(story,feeds[story.story_feed_id])&&
     !linkPost(story)&&!imageFeedInfo(story).preferred;
@@ -1994,7 +2017,7 @@ function storyFeedControls(story){
       button.setAttribute('aria-label',label);button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-controls',dialog);
       button.innerHTML=`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
     }else{
-      updateFullTextButton(button,story);
+      fullTextButtons.set(body,button);
       button.onclick=()=>fetchStoryFullText(button,story);
     }
     control.append(separator,button);
@@ -2023,7 +2046,7 @@ function fillStory(target,s){
   const reading=document.createElement('span');reading.className='reading-time';
   const m=document.createElement('div');m.className='meta';
   const byline=document.createElement('span');byline.className='feed-byline';fillStoryByline(m,byline,s);m.append(byline);
-  if(s.source!=='raindrop')m.append(storyFeedControls(s));
+  if(s.source!=='raindrop')m.append(storyFeedControls(s,body));
   const details=document.createElement('div');
   details.className='publication-row';
   const published=publicationDate(s);

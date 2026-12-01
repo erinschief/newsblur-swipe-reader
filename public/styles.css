@@ -406,6 +406,10 @@ html:has(.image-viewer[open]) { overflow: hidden; }
 .train-story-control > button + span { visibility: hidden; }
 .story-feed-button { display: inline-grid; place-items: center; width: 24px; height: 22px; min-height: 0; padding: 0; border: 0; border-radius: 5px; color: inherit; }
 .story-feed-button svg { width: 15px; height: 15px; }
+.story-feed-button[data-full-text-state="loading"] { opacity:1; }
+@media (prefers-reduced-motion:no-preference) {
+  .story-feed-button[data-full-text-state="loading"] svg { transform-origin:center; animation:app-update-spin .9s linear infinite; }
+}
 html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 .training-sheet {
   --training-like: light-dark(#386b4a, #90c8a2);
