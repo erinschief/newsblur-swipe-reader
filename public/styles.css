@@ -632,21 +632,44 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 .edit-feed-form .training-footer { margin-top:10px; }
 
 .body .post-video-link {
-  display:flex;
+  display:grid;
+  grid-template-columns:clamp(86px,28vw,115px) minmax(0,1fr);
   align-items:center;
   gap:12px;
-  min-height:48px;
   margin-block:8px 12px;
-  padding:10px 12px;
-  border-radius:10px;
+  padding:8px;
+  border:1px solid var(--line);
+  border-radius:min(14px,var(--article-radius));
   background:var(--paper);
   color:var(--ink);
-  font:14px/1.35 Arial,sans-serif;
+  font:600 14px/1.33 system-ui,sans-serif;
   text-decoration:none;
+  white-space:normal;
 }
-.post-video-link svg { flex:none; width:20px; height:20px; color:var(--muted); }
+.post-video-image {
+  position:relative;
+  aspect-ratio:16/9;
+  overflow:hidden;
+  border-radius:min(8px,var(--article-radius));
+  background:var(--field);
+}
+.body .post-video-thumbnail { display:block; width:100%; height:100%; object-fit:cover; border-radius:0; }
+.body .post-video-thumbnail[hidden] { display:none; }
+.post-video-play {
+  position:absolute;
+  inset-inline-start:5px;
+  inset-block-end:5px;
+  display:grid;
+  place-items:center;
+  width:21px;
+  height:21px;
+  border-radius:50%;
+  color:white;
+  background:#171717cf;
+}
+.post-video-play svg { width:10px; height:10px; }
 .post-video-title { display:block; overflow-wrap:anywhere; }
-.post-video-channel { display:block; margin-block-start:3px; color:var(--muted); font-size:12px; }
+.post-video-channel { display:block; margin-block-start:3px; color:var(--muted); font-size:12px; font-weight:400; overflow-wrap:anywhere; }
 
 .body .post-source-link { display:block; margin-block:12px; text-decoration:none; }
 .post-source-link > :first-child { text-decoration:underline; text-underline-offset:2px; }
