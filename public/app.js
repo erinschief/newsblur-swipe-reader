@@ -579,15 +579,18 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter){
       }catch{/* Leave malformed URLs inactive. */}
     }
     if(video)formatVideoLink(el,video);
-    if(postLink){
+    if(postLink!==undefined){
       el.className='post-source-link';
-      const title=document.createElement('span');title.textContent=node.textContent;
-      const publisher=document.createElement('span');publisher.className='post-source-publisher';publisher.textContent=postLink;
-      el.append(title,publisher);
+      const title=document.createElement('span');title.className='post-source-title';title.textContent=node.textContent;
+      el.append(title);
+      if(postLink){
+        const publisher=document.createElement('span');publisher.className='post-source-publisher';publisher.textContent=postLink;
+        el.append(publisher);
+      }
     }
     parent.append(el);
   }
-  if(video||postLink)return;
+  if(video||postLink!==undefined)return;
   for(const child of node.childNodes)copyArticleNode(child,el,base,source,descriptions,newsletter);
   if(section)appendSectionDivider(parent);
 }
@@ -761,7 +764,7 @@ function normalizePostMedia(doc,base,kind){
   const makeLink=({url,label,videoId,title,channel,source})=>{
     const link=doc.createElement('a');link.href=url;link.textContent=label;
     if(videoId)sourceVideoLinks.set(link,{videoId,title:title||label,channel});
-    if(source)sourcePostLinks.set(link,source);
+    if(source!==undefined)sourcePostLinks.set(link,source);
     return link;
   };
   const replaceEmbed=(node,destination)=>{

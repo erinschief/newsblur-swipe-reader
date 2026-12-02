@@ -52,6 +52,33 @@ test('single tap closes the viewer and double tap toggles zoom instead of closin
   assert.equal(r.image.src,undefined);
 });
 
+test('dragging the second tap zooms around the tap point and keeps the new scale for panning',()=>{
+  const r=fixture();r.open();
+  r.tap(200,300);
+  r.fire('pointerdown',200,300);
+  r.expire();
+  assert.equal(r.viewer.active,true);
+  r.fire('pointermove',200,540);r.paint();
+  assert.match(r.image.style.transform,/translate3d\(0px,300px,0\) rotate\(0deg\) scale\(4\)/);
+  r.fire('pointerup',200,540);
+  r.fire('pointerdown',200,400);
+  r.fire('pointermove',250,400);r.paint();
+  assert.match(r.image.style.transform,/translate3d\(50px,300px,0\) rotate\(0deg\) scale\(4\)/);
+  r.fire('pointerup',250,400);
+  assert.equal(r.timers.size,0);
+
+  r.tap(200,500);
+  r.fire('pointerdown',200,500);
+  r.fire('pointermove',200,380);r.paint();
+  assert.match(r.image.style.transform,/scale\(2\)$/);
+  r.fire('pointermove',200,200);r.paint();
+  assert.match(r.image.style.transform,/translate3d\(0px,0px,0\) rotate\(0deg\) scale\(1\)/);
+  r.fire('pointerup',200,200);
+  assert.equal(r.viewer.active,true);
+  assert.equal(r.animations.length,0);
+  assert.equal(r.timers.size,0);
+});
+
 test('pinching zooms around the fingers and a subsequent drag pans the zoomed image',()=>{
   const r=fixture();r.open();
   r.fire('pointerdown',150,400,1);

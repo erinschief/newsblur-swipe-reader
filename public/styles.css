@@ -631,13 +631,8 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 }
 .edit-feed-form .training-footer { margin-top:10px; }
 
-.body .post-video-link {
-  display:grid;
-  grid-template-columns:clamp(86px,28vw,115px) minmax(0,1fr);
-  align-items:center;
-  gap:12px;
+.body :is(.post-video-link,.post-source-link) {
   margin-block:8px 12px;
-  padding:8px;
   border:1px solid var(--line);
   border-radius:min(14px,var(--article-radius));
   background:var(--paper);
@@ -645,6 +640,17 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
   font:600 14px/1.33 system-ui,sans-serif;
   text-decoration:none;
   white-space:normal;
+}
+.body .post-video-link {
+  display:grid;
+  grid-template-columns:clamp(86px,28vw,115px) minmax(0,1fr);
+  align-items:center;
+  gap:12px;
+  padding:8px;
+}
+.body .post-source-link {
+  display:block;
+  padding:10px 12px;
 }
 .post-video-image {
   position:relative;
@@ -657,7 +663,7 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 .body .post-video-thumbnail[hidden] { display:none; }
 .post-video-play {
   position:absolute;
-  inset-inline-start:5px;
+  inset-inline-end:5px;
   inset-block-end:5px;
   display:grid;
   place-items:center;
@@ -668,12 +674,8 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
   background:#171717cf;
 }
 .post-video-play svg { width:10px; height:10px; }
-.post-video-title { display:block; overflow-wrap:anywhere; }
-.post-video-channel { display:block; margin-block-start:3px; color:var(--muted); font-size:12px; font-weight:400; overflow-wrap:anywhere; }
-
-.body .post-source-link { display:block; margin-block:12px; text-decoration:none; }
-.post-source-link > :first-child { text-decoration:underline; text-underline-offset:2px; }
-.post-source-publisher { display:block; margin-top:3px; color:var(--muted); font:12px/1.4 Arial,sans-serif; }
+.post-video-title,.post-source-title { display:block; overflow-wrap:anywhere; }
+.post-video-channel,.post-source-publisher { display:block; margin-block-start:3px; color:var(--muted); font-size:12px; font-weight:400; overflow-wrap:anywhere; }
 .body .image-join-before { margin-block-start:0; }
 .body .image-join-after { margin-block-end:0; }
 .body a:is(.image-join-before,.image-join-after),.body img:is(.image-join-before,.image-join-after) { display:block; }

@@ -1,5 +1,8 @@
 const tapWindow=260;
+const doubleTapDistance=40;
+const dragThreshold=9;
 const maxZoom=5;
+const zoomDoubleDistance=120;
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const midpoint=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
@@ -97,28 +100,24 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
     departure=running;
     running.finished.then(()=>{if(departure===running)close();},()=>{});
   }
-  function handleTap(at){
-    if(tap&&distance(tap,at)<=40){
-      cancelTap();
+  function handleTap(at,doubleTap){
+    if(doubleTap){
       const zoom=pose.zoom>1?1:2.5;
       setPose(zoomFrom(pose,zoom,at),true);
       return;
     }
-    cancelTap();
     tap=at;
     tapTimer=page.setTimeout(close,tapWindow);
   }
   dialog.addEventListener('pointerdown',event=>{
     if(!dialog.open||departure||event.button!==0)return;
     const at=point(event);
-    if(tap&&distance(tap,at)<=40&&tapTimer!==null){
-      page.clearTimeout(tapTimer);
-      tapTimer=null;
-    }
+    const doubleTap=tap!==null&&distance(tap,at)<=doubleTapDistance;
+    cancelTap();
     pointers.set(event.pointerId,at);
     try{dialog.setPointerCapture(event.pointerId);}catch{/* Safari may already have implicit capture. */}
     if(pointers.size>=2){startPinch();return;}
-    gesture={start:at,base:pose,time:Date.now(),moved:false,afterPinch:false};
+    gesture={start:at,base:pose,time:Date.now(),moved:false,afterPinch:false,doubleTap};
   });
   dialog.addEventListener('pointermove',event=>{
     if(!pointers.has(event.pointerId))return;
@@ -131,9 +130,12 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
     }
     if(!gesture)return;
     const dx=at.x-gesture.start.x,dy=at.y-gesture.start.y;
-    if(Math.hypot(dx,dy)>9){gesture.moved=true;cancelTap();}
+    if(Math.hypot(dx,dy)>dragThreshold)gesture.moved=true;
     if(!gesture.moved)return;
-    if(gesture.base.zoom>1){
+    if(gesture.doubleTap){
+      const zoom=clamp(gesture.base.zoom*2**(dy/zoomDoubleDistance),1,maxZoom);
+      setPose(zoomFrom(gesture.base,zoom,gesture.start));
+    }else if(gesture.base.zoom>1){
       setPose(constrain({...gesture.base,x:gesture.base.x+dx,y:gesture.base.y+dy}));
     }else if(!gesture.afterPinch){
       const twist=dx||dy;
@@ -152,15 +154,16 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
     }
     const previous=gesture;gesture=null;
     if(!previous)return;
-    if(cancelled)cancelTap();
+    if(previous.afterPinch)return;
     const at=point(event),dx=at.x-previous.start.x,dy=at.y-previous.start.y;
-    if(!cancelled&&!previous.afterPinch&&previous.base.zoom===1&&previous.moved&&Math.hypot(dx,dy)>=96){
-      dismissBySwipe(dx,dy);
-    }else if(previous.base.zoom===1&&!previous.afterPinch&&previous.moved){
-      setPose({x:0,y:0,zoom:1,rotation:0},true);
-    }else if(!cancelled&&!previous.afterPinch&&!previous.moved&&Math.hypot(dx,dy)<=9&&Date.now()-previous.time<=500){
-      handleTap(at);
-    }else cancelTap();
+    if(previous.moved){
+      // Releasing a zoom drag keeps its scale, even when it ends at fit-to-screen.
+      if(previous.doubleTap||previous.base.zoom>1)return;
+      if(!cancelled&&Math.hypot(dx,dy)>=96)dismissBySwipe(dx,dy);
+      else setPose({x:0,y:0,zoom:1,rotation:0},true);
+    }else if(!cancelled&&Math.hypot(dx,dy)<=dragThreshold&&Date.now()-previous.time<=500){
+      handleTap(at,previous.doubleTap);
+    }
   }
   dialog.addEventListener('pointerup',event=>endPointer(event));
   dialog.addEventListener('pointercancel',event=>endPointer(event,true));
