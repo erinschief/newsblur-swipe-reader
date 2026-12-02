@@ -396,8 +396,7 @@ html:has(.image-viewer[open]) { overflow: hidden; }
 
 /* Both posts share the card and keep their own title as the link. */
 .linked-story { margin-block-start: 26px; padding-block-start: 18px; border-top: 1px solid var(--line); }
-.body .linked-story-label { margin: 0 0 9px; color: var(--muted); font: 12px/1.4 Arial,sans-serif; }
-.body .linked-story-title { margin: 0 0 16px; }
+.body h2.linked-story-label { margin: 0 0 9px; color: var(--muted); font: 12px/1.4 Arial,sans-serif; }
 .body .linked-story-note { color: var(--muted); }
 
 /* Training uses the same paper, typography, controls and safe area as the reader. */

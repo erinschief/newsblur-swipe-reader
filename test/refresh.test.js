@@ -945,7 +945,7 @@ test('edge opening works over linked text and below short cards, with its bubble
   assert.equal(r.run('window.opened.length'),2);assert.equal(r.run('consumed.size'),0);
 });
 
-test('layered post titles use distinct URLs and an edge swipe keeps the section chosen at touchstart',async()=>{
+test('layered post previews use the target URL and an edge swipe keeps the section chosen at touchstart',async()=>{
   const r=await reader({demo:true});await flush();
   const source='https://publisher.example/quote',destination='https://linked.example/full/';
   const item={...story('link'),id:source,story_permalink:destination,story_content:'<blockquote>Quotation.</blockquote>'};
@@ -956,13 +956,16 @@ test('layered post titles use distinct URLs and an edge swipe keeps the section 
     stories=[${JSON.stringify(item)}];render();window.opened=[];`);
   const content=r.get('cardContent');
   const sourceTitle=content.children[0].children[0],body=content.children.find(node=>node.className==='body');
+  const preview=body.children[0];
   const linked=body.children.find(node=>node.className==='linked-story');
   assert.equal(sourceTitle.href,source);
-  assert.equal(linked.children[1].children[0].href,destination);
-  content.querySelector=selector=>selector==='.linked-story[data-linked-url]'?linked:null;
+  assert.equal(preview.className,'post-source-link');
+  assert.equal(preview.href,destination);
+  content.querySelector=selector=>selector==='.linked-story[data-linked-url]'?linked:selector==='.post-source-link[data-linked-url]'?preview:null;
+  preview.getBoundingClientRect=()=>({top:280,bottom:330});
   linked.getBoundingClientRect=()=>({top:460});
   r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});
-  for(const [start,end,url] of [[420,480,source],[500,440,destination]]){
+  for(const [start,end,url] of [[300,350,destination],[420,480,source],[500,440,destination]]){
     r.run('finishNavigationReturn()');
     const fire=(type,x,y)=>{
       const point={identifier:1,clientX:x,clientY:y};
