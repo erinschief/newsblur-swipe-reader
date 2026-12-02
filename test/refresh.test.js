@@ -1170,8 +1170,15 @@ test('resuming an article shows its exact card byline and dismisses the banner o
   assert.equal(r.get('resumeBannerTitle').textContent,r.title());
   assert.equal(r.get('resumeBannerByline').textContent,'Maya Chen · The Everyday');
   assert.equal(r.get('resumeBanner').classList.contains('visible'),true);
+  assert.equal(r.get('resumeBanner').inert,false);
+  r.run(`window.dispatchEvent(Object.assign(new Event('keydown'),{key:'Tab'}));
+    for(const type of ['pointerdown','touchstart','click']){
+      window.dispatchEvent(Object.assign(new Event(type),{composedPath:()=>[$('resumeSettingsButton')]}));
+    }`);
+  assert.equal(r.get('resumeBanner').classList.contains('visible'),true);
   r.run("window.dispatchEvent(new Event('touchstart'))");
   assert.equal(r.get('resumeBanner').classList.contains('visible'),false);
+  assert.equal(r.get('resumeBanner').inert,true);
   assert.equal(r.run('window.scrollY'),1450);
   r.run("window.scrollY=200;document.visibilityState='hidden'");r.documentHandlers.visibilitychange();
   r.run("document.visibilityState='visible'");r.documentHandlers.visibilitychange();

@@ -64,9 +64,11 @@ test('article width updates live, persists locally and applies equally after rel
   const reload=await settings(storage);assert.equal(reload.get('pref-width').value,'100');assert.equal(reload.properties['--reader-inset'],'12px');
   reload.get('pref-width').oninput({target:{value:'0'}});assert.equal(reload.properties['--reader-gutter'],'18px');assert.equal(reload.properties['--reader-inset'],'26px');
 });
-test('opening Settings focuses its heading instead of highlighting the close button',async()=>{
-  const s=await settings({getItem:()=>null,setItem:()=>{}});s.get('settingsButton').onclick();
-  assert.equal(s.get('settings').open,true);assert.equal(s.get('settingsTitle').focused,true);assert.equal(s.get('closeSettings').focused,undefined);
+test('both Settings buttons open the dialog and focus its heading',async()=>{
+  for(const id of ['settingsButton','resumeSettingsButton']){
+    const s=await settings({getItem:()=>null,setItem:()=>{}});s.get(id).onclick();
+    assert.equal(s.get('settings').open,true);assert.equal(s.get('settingsTitle').focused,true);assert.equal(s.get('closeSettings').focused,undefined);
+  }
 });
 
 test('settings dot waits 15 minutes during a continuous sync and clears on completion',async()=>{

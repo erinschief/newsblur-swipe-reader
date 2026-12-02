@@ -99,7 +99,8 @@ function updateOfflineStorage(){
   measuringImages=true;
   cachedImageSizes(imageSizes).then(sizes=>{imageSizes=sizes;if($('settings').open)showOfflineStorage();}).catch(()=>{}).finally(()=>{measuringImages=false;});
 }
-$('settingsButton').addEventListener('click',()=>queueMicrotask(updateOfflineStorage));
+const resumeSettingsButton=$('resumeSettingsButton');
+for(const button of [$('settingsButton'),resumeSettingsButton])button.addEventListener('click',()=>queueMicrotask(updateOfflineStorage));
 function updateOfflineStatus(){
   const progress=!offline.enabled?'Offline article storage is unavailable in this browser.':
     !offline.limit?'Automatic downloads are off.':demo?'Connect to NewsBlur to download unread articles.':
@@ -2251,6 +2252,7 @@ function dismissResumeBanner(){
   resumeBannerHash=null;
   const banner=$('resumeBanner');
   banner.classList.remove('visible');
+  banner.inert=true;
   banner.setAttribute('aria-hidden','true');
 }
 function showResumeBanner(){
@@ -2261,6 +2263,7 @@ function showResumeBanner(){
   $('resumeBannerByline').textContent=meta.dataset.byline;
   const banner=$('resumeBanner');
   resumeBannerHash=card.dataset.storyHash;
+  banner.inert=false;
   banner.setAttribute('aria-hidden','false');
   banner.classList.add('visible');
 }
@@ -2298,8 +2301,11 @@ function applyReadingScroll(){
 content.addEventListener('load',()=>{if(pendingReadingScroll||resumeBannerHash!==null)requestAnimationFrame(applyReadingScroll);},true);
 if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{if(pendingReadingScroll||resumeBannerHash!==null)requestAnimationFrame(applyReadingScroll);}).observe(content);
 for(const type of ['touchstart','pointerdown','wheel','keydown','click','change']){
-  window.addEventListener(type,()=>{
+  window.addEventListener(type,event=>{
     pendingReadingScroll=null;
+    // Keep the gear target available through a complete tap or keyboard activation.
+    if(resumeBannerHash!==null&&($('settings').open||(type==='keydown'&&event.key==='Tab')||
+      (type!=='wheel'&&event.composedPath().includes(resumeSettingsButton))))return;
     dismissResumeBanner();
     if(coldTidyPending)coldTidyPending=false;
   },{capture:true,passive:true});

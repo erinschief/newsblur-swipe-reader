@@ -94,7 +94,9 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
   $('aboutButton').onclick=()=>{about.hidden=!about.hidden;$('aboutButton').setAttribute('aria-expanded',String(!about.hidden));if(!about.hidden)window.dispatchEvent(new Event('fieldnotes:about-open'));};
   document.addEventListener('click',event=>{if(!about.hidden&&!about.contains(event.target)&&!$('aboutButton').contains(event.target))hideAbout();});
   document.addEventListener('keydown',event=>{if(event.key==='Escape')hideAbout();});
-  $('settingsButton').onclick=()=>{hideAbout();$('settings').showModal();$('settingsTitle').focus({preventScroll:true});};
+  function openSettings(){hideAbout();$('settings').showModal();$('settingsTitle').focus({preventScroll:true});}
+  $('settingsButton').onclick=openSettings;
+  $('resumeSettingsButton').onclick=openSettings;
   $('closeSettings').onclick=()=>$('settings').close();
   $('retrySync').onclick=onRetry;
   if(backup){
