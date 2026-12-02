@@ -583,8 +583,11 @@ html:has(.training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 
 .article-title[data-newsletter-title] { display:flex; align-items:flex-start; gap:8px; }
 .article-title[data-newsletter-title] :first-child { min-width:0; }
-.newsletter-view-button { flex:none; width:36px; min-height:36px; margin:0 -4px 0 auto; padding:6px; border:0; color:var(--ink); }
-.newsletter-view-button svg { display:block; width:100%; height:auto; }
+.newsletter-view-button {
+  display:grid; place-items:center; flex:none; width:36px; height:36px; min-height:36px;
+  margin:0 -4px 0 auto; padding:0; border:0; color:var(--ink);
+  font:500 22px/1 system-ui,sans-serif; white-space:nowrap;
+}
 .body[data-newsletter-view="plain"] img[src]:not(.article-image-small) { display:block; width:100%; height:auto; }
 .body img.article-image-small { display:inline-block; width:auto; height:auto; max-width:min(100%,220px); }
 .body[data-newsletter-view="plain"] hr,.body .article-section-divider { border:0; border-top:1px solid var(--line); margin-block:20px; }

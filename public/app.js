@@ -2015,7 +2015,9 @@ function renderStoryBody(body,story){
   const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,edit,state.view,story.secure_image_urls,state.kind,thumbnail?.url);
   const viewButton=newsletterButtons.get(body);
   if(viewButton){
-    const label=state.view==='html'?'Switch sender to plain text':'Switch sender to HTML';
+    const htmlView=state.view==='html';
+    const label=htmlView?'Switch sender to plain text':'Switch sender to HTML';
+    viewButton.textContent=htmlView?'{ }':'¶';
     viewButton.setAttribute('aria-label',label);viewButton.title=label;
     body.dataset.newsletterView=state.view;
   }
@@ -2156,7 +2158,6 @@ function fillStory(target,s){
   h.append(storyTitleLink(storyTitle,linkUrl));
   if(newsletterView(s)){
     const button=document.createElement('button');button.type='button';button.className='newsletter-view-button';
-    button.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M11.86 8A7.4 7.4 0 1 1 7.9 15.4"/><path d="M8.5 2 16 15.4H1Z"/></svg>';
     button.onclick=()=>{
       if(stories[0]!==s||busy)return;
       senderViews.set(String(s.story_feed_id),newsletterView(s)==='html'?'plain':'html');
