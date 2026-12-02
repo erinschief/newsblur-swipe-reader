@@ -2017,7 +2017,10 @@ function renderStoryBody(body,story){
   if(viewButton){
     const htmlView=state.view==='html';
     const label=htmlView?'Switch sender to plain text':'Switch sender to HTML';
-    viewButton.textContent=htmlView?'{ }':'¶';
+    const symbol=htmlView
+      ?'<path d="M9 3H8a2 2 0 0 0-2 2v4a3 3 0 0 1-3 3 3 3 0 0 1 3 3v4a2 2 0 0 0 2 2h1M15 3h1a2 2 0 0 1 2 2v4a3 3 0 0 0 3 3 3 3 0 0 0-3 3v4a2 2 0 0 1-2 2h-1"/>'
+      :'<path d="M12 3H8a5 5 0 0 0 0 10h4Z" fill="currentColor"/><path d="M12 3h9M12 3v18m4-18v18"/>';
+    viewButton.innerHTML=`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">${symbol}</svg>`;
     viewButton.setAttribute('aria-label',label);viewButton.title=label;
     body.dataset.newsletterView=state.view;
   }
