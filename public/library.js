@@ -34,6 +34,15 @@ export function appendUnread(current,incoming,consumed=new Set(),deferred=new Se
   return active?[active,...upcoming]:upcoming;
 }
 
+export function prioritizeFolder(queue,feedIds,preserveActive=false){
+  if(!feedIds.length||!queue.length)return queue;
+  const ids=new Set(feedIds),favorite=[],rest=[];
+  for(const story of preserveActive?queue.slice(1):queue){
+    (ids.has(String(story.story_feed_id))?favorite:rest).push(story);
+  }
+  return preserveActive?[queue[0],...favorite,...rest]:[...favorite,...rest];
+}
+
 // The active deck tracks its deferred cards in FIFO order.
 export function sendToBottom(queue,deferred,consumed){
   const current=queue[0];if(!current)return queue;

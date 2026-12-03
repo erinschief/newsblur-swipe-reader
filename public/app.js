@@ -9,7 +9,7 @@ import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,ris
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
 import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isGeneratedArticleImage,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
-import {appendUnread,libraryOptions,feedFolderPaths,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope} from './library.js';
+import {appendUnread,libraryOptions,feedFolderPaths,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope,prioritizeFolder} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
 import {initSettings} from './preferences.js';
@@ -165,8 +165,9 @@ const unreadWrites=createUnreadWrites({send:async hash=>{if(offline.enabled){awa
 });
 function retryUnread(){if(!unreadWrites.active)return sync();return unreadWrites.retry();}
 const settings=initSettings({storage:deviceStorage,onRetry:retryUnread,onArrowDirectionChange:updateCompletionLabels,
-  onNewsletterViewChange:refreshNewsletterView,
+  onNewsletterViewChange:refreshNewsletterView,onFavoriteFolderChange:changeFavoriteReadingOrder,
   backup:{auth,getOfflineLimit:()=>offlinePicker.value,setOfflineLimit:applyOfflineLimit}});
+bindNativePickerHold($('favoriteFolder'));
 const training=bindTraining({document,request:api,canSave:()=>!demo&&auth.hasSession(),onSaved:refreshTrainedFeed,
   reducedMotion:()=>matchMedia('(prefers-reduced-motion: reduce)').matches});
 $('training').addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
@@ -1407,7 +1408,9 @@ async function undoRaindrop(record){
   }finally{busy=false;resetDrag();$('read').disabled=$('share').disabled=!stories.length;picker.disabled=$('account').disabled=false;raindropSettings.download?.();}
 }
 function options(){
-  if(!addingFeed)updateAddFeedFolders();
+  const folders=folderChoices();
+  if(!addingFeed)updateAddFeedFolders(folders);
+  settings.updateFavoriteFolders(folders.map(folder=>({value:folder.value,label:folderIndent(folder.depth)+folder.title})));
   const buckets=unreadBuckets(feeds);$('filterSummary').textContent=`Training filters: ${buckets.visible} visible (${buckets.focused} focused + ${buckets.neutral} neutral); ${buckets.hidden} training-hidden and ${buckets.muted} unread from ${buckets.mutedFeeds} muted sites excluded.`;
   menu=libraryOptions(rawFolders,feeds);
   const currentOption=picker.selectedOptions[0];
@@ -1456,6 +1459,31 @@ function refreshNewsBlurPicker(){
   });
 }
 function selectedFeeds(){if(isRaindropScope())return [];return (selected==='all'?Object.keys(feeds):scopeFeeds).filter(id=>unreadCount(feeds[id])>0);}
+function favoriteFeedIds(scope=selected){
+  const folder=scope==='all'&&settings.favoriteFolder();
+  return folder?folderChoices().find(row=>row.value===folder)?.feeds||[]:[];
+}
+function unreadFavoriteFeeds(scope=selected){return favoriteFeedIds(scope).filter(id=>unreadCount(feeds[id])>0);}
+function keepOpenArticle(){
+  return card.dataset.storyHash===stories[0]?.story_hash&&Boolean(window.scrollY>0||busy||dragging||gestureActive||resume?.hash);
+}
+function initialFavoriteOrder(queue,scope,preserveActive=false){
+  const favorite=unreadFavoriteFeeds(scope);
+  const ordered=prioritizeFolder(queue,favoriteFeedIds(scope),preserveActive);
+  if(demo||!navigator.onLine||!favorite.length)return ordered;
+  return ordered.filter((story,index)=>(preserveActive&&index===0)||favorite.includes(String(story.story_feed_id)));
+}
+function changeFavoriteReadingOrder(){
+  scopePreviewToken++;scopePreview=null;
+  if(selected!=='all')return;
+  const keep=keepOpenArticle();
+  const cached=navigator.onLine?[]:offline.list().filter(story=>eligibleStory(story,feeds));
+  stories=initialFavoriteOrder(appendUnread(stories,cached,consumed,deferred,keep),selected,keep);
+  if(keep)applyDeck();else{scrollReaderTo(0);render();}
+  if(demo||!navigator.onLine)return;
+  version++;scanningMore=false;syncAgain=false;syncController?.abort();
+  sync({opening:true,reorder:true});
+}
 function scopeStart(pool,ids){
   const allowed=new Set(ids);
   return appendUnread([],pool.filter(story=>allowed.has(String(story.story_feed_id))&&eligibleStory(story,feeds)),consumed,deferred,false);
@@ -1463,7 +1491,7 @@ function scopeStart(pool,ids){
 function localScopeStart(scope,ids){
   const local=offline.list();
   // The first copy wins. Prefer a downloaded body over an excerpt from memory.
-  return scopeStart([...local.filter(story=>story.offlineReady),...(recentScopeStarts.get(scope)||[]),...allScopeStart,...local],ids);
+  return initialFavoriteOrder(scopeStart([...local.filter(story=>story.offlineReady),...(recentScopeStarts.get(scope)||[]),...allScopeStart,...local],ids),scope);
 }
 function rememberScopeStart(scope,ids,incoming){
   // Only a first-page scan covers the oldest unread prefix for this selection.
@@ -1510,12 +1538,13 @@ function warmNextScope(target){
   const token=++scopePreviewToken,record={target,stories:[],ready:false,loading:true};scopePreview=record;
   Promise.resolve().then(async()=>{
     if(token!==scopePreviewToken||appUpdating)return;
+    const favorite=unreadFavoriteFeeds(target.value),ids=favorite.length?favorite:target.feeds;
     let pool=demo?scopeStart(sample,target.feeds):localScopeStart(target.value,target.feeds);
     if(!pool.length&&!demo&&navigator.onLine&&!appUpdating){
-      const result=await readVisibleWindow(page=>{const q=new URLSearchParams({page:String(page),order:'oldest'});target.feeds.forEach(id=>q.append('feed',id));return fetchArticles('stories?'+q);},{target:3,known:consumed});pool=result.stories.filter(story=>eligibleStory(story,feeds)&&!consumed.has(story.story_hash));
+      const result=await readVisibleWindow(page=>fetchScopePage(ids,page),{target:3,known:consumed});pool=result.stories.filter(story=>eligibleStory(story,feeds)&&!consumed.has(story.story_hash));
     }
     if(token!==scopePreviewToken||appUpdating)return;
-    record.stories=scopeStart(pool,target.feeds).slice(0,3);await prepare(record.stories[0]);
+    record.stories=prioritizeFolder(scopeStart(pool,target.feeds),favoriteFeedIds(target.value)).slice(0,3);await prepare(record.stories[0]);
     if(token!==scopePreviewToken||appUpdating)return;
     record.ready=true;record.loading=false;const targetContent=$('scopePreviewContent');targetContent.replaceChildren();
     if(record.stories[0])fillStory(targetContent,record.stories[0]);
@@ -2320,6 +2349,11 @@ function render(restored=null){
   returnPositionToast.clear(false);
   topScroll.reset(window.scrollY);
   stories=stories.filter(s=>eligibleStory(s,feeds));
+  if(!demo&&!navigator.onLine&&selected==='all'&&settings.favoriteFolder()){
+    const favorite=favoriteFeedIds(),keep=card.dataset.storyHash===stories[0]?.story_hash;
+    const cached=offline.list().filter(story=>eligibleStory(story,feeds));
+    stories=prioritizeFolder(appendUnread(stories,cached,consumed,deferred,keep),favorite,keep);
+  }
   if(resumeBannerHash!==stories[0]?.story_hash)dismissResumeBanner();
   pendingBody=null;content.replaceChildren();card.dataset.storyHash=stories[0]?.story_hash||'';dx=0;dy=0;pullDistance=0;dragAxis='horizontal';paint();updateRefresh();
   if(scopeRead()){applyDeck();finishScopeEntry(false);return;}
@@ -2361,10 +2395,10 @@ function applyDeck(){
 function loadSamples(){
   for(const [id,feed] of Object.entries(feeds))feed.nt=sample.filter(s=>s.story_feed_id===id&&!consumed.has(s.story_hash)).length;
   options();
-  const ids=selectedFeeds();stories=sample.filter(s=>(!ids.length||ids.includes(s.story_feed_id))&&!consumed.has(s.story_hash)).map(s=>({...s}));stories=appendUnread([],stories,consumed,deferred);
+  const ids=selectedFeeds();stories=sample.filter(s=>(!ids.length||ids.includes(s.story_feed_id))&&!consumed.has(s.story_hash)).map(s=>({...s}));stories=prioritizeFolder(appendUnread([],stories,consumed,deferred),favoriteFeedIds());
   options();render();
 }
-async function sync({refill=false,continuation=null,opening=false}={}){
+async function sync({refill=false,continuation=null,opening=false,reorder=false}={}){
   if(isRaindropScope())return syncRaindrop();
   if(appUpdating)return false;
   if(unreadWrites.active){syncAgain=true;if(unreadWrites.failed){issue=issue||'Undo changes still need to save to NewsBlur. Retry in Settings.';updateConnection();updateRefresh();if(!stories.length)render();}return false;}
@@ -2382,7 +2416,7 @@ async function sync({refill=false,continuation=null,opening=false}={}){
   syncTask=(async()=>{
     try{
       if(offline.pending)await flushOfflineWrites();if(v!==version||appUpdating)return false;
-      const openingIds=opening?selectedFeeds():[];
+      const openingIds=opening&&(selected!=='all'||!settings.favoriteFolder())?selectedFeeds():[];
       const queuedBeforeOpening=opening?stories.map(story=>story.story_hash):null;
       let firstPageMatches=true;
       // The picker already knows which subscriptions belong to this stack.
@@ -2403,8 +2437,35 @@ async function sync({refill=false,continuation=null,opening=false}={}){
       if(previous&&previous!==stories[0]?.story_hash&&!busy&&!dragging){scrollReaderTo(0);render();}
       const known=new Set([...(queuedBeforeOpening||stories.map(s=>s.story_hash)),...consumed]);
       const revision=unreadRevision;
-      let incoming=[],cacheComplete=false,exhausted=!ids.length,bulkSeed=null;
-      if(ids.length){
+      let incoming=[],cacheComplete=false,exhausted=!ids.length,bulkSeed=null,readingFavorite=false;
+      const favorite=unreadFavoriteFeeds(scope);
+      if(favorite.length){
+        const favoriteKey=JSON.stringify(favorite);
+        const startPage=continuation?.favoriteKey===favoriteKey&&continuation.revision===revision?continuation.page:1;
+        // A combined oldest-first request may not reach any articles from this folder.
+        const result=await readVisibleWindow(page=>fetchScopePage(favorite,page,controller.signal),{startPage,known:consumed,target:12});
+        if(v!==version||scope!==selected)return false;
+        const priority=scopeStart(result.stories,favorite);
+        const priorityHashes=new Set(priority.map(story=>story.story_hash));
+        readingFavorite=priority.length>0||result.more;
+        const keep=keepOpenArticle();
+        const preferredIds=new Set(favorite);
+        stories=stories.filter((story,index)=>{
+          if(keep&&index===0)return true;
+          if(!preferredIds.has(String(story.story_feed_id)))return !readingFavorite;
+          return startPage!==1||!result.exhausted||priorityHashes.has(story.story_hash);
+        });
+        if(readingFavorite){
+          incoming=priority;
+          scanningMore=result.more&&priority.length<12;
+          if(scanningMore)setTimeout(()=>{
+            if(v!==version)return;
+            scanningMore=false;
+            sync({refill,continuation:{favoriteKey,page:result.nextPage,revision}});
+          },2000);
+        }
+      }
+      if(ids.length&&!readingFavorite){
         const order='oldest';
         const fetchPage=async page=>{
           if(v!==version)throw new Error('Selection changed.');
@@ -2414,8 +2475,8 @@ async function sync({refill=false,continuation=null,opening=false}={}){
           if(opening)showOpeningPage(data,ids);
           return data;
         };
-        const cacheWindow=offline.enabled;
-        const result=cacheWindow?await collectOfflineWindow(fetchPage,{feeds,excluded:consumed,startPage:continuation?.page||1,previous:continuation?.previous||[]}):await readVisibleWindow(fetchPage,{startPage:continuation?.page||1,known,target:4,scanToKnown:false});
+        const cacheWindow=offline.enabled,regularPage=continuation?.favoriteKey?null:continuation;
+        const result=cacheWindow?await collectOfflineWindow(fetchPage,{feeds,excluded:consumed,startPage:regularPage?.page||1,previous:regularPage?.previous||[]}):await readVisibleWindow(fetchPage,{startPage:regularPage?.page||1,known,target:4,scanToKnown:false});
         cacheComplete=cacheWindow&&result.complete;
         if(v!==version||scope!==selected)return false;
         incoming=cacheWindow?(result.buffered||result.stories):result.stories;
@@ -2470,7 +2531,9 @@ async function sync({refill=false,continuation=null,opening=false}={}){
         initialReconcile=false;
       }
       trainingKeepHash=null;
-      stories=appendUnread(stories,incoming.filter(s=>eligibleStory(s,feeds)),consumed,deferred,card.dataset.storyHash===stories[0]?.story_hash);if((gestureActive||busy)&&previewStory&&stories.some(s=>s===previewStory)&&stories[0]!==previewStory){stories=[stories[0],previewStory,...stories.slice(1).filter(s=>s!==previewStory)];}
+      const preserve=card.dataset.storyHash===stories[0]?.story_hash&&(!reorder||keepOpenArticle());
+      stories=prioritizeFolder(appendUnread(stories,incoming.filter(s=>eligibleStory(s,feeds)),consumed,deferred,preserve),favoriteFeedIds(scope),preserve&&keepOpenArticle());
+      if((gestureActive||busy)&&previewStory&&stories.some(s=>s===previewStory)&&stories[0]!==previewStory){stories=[stories[0],previewStory,...stories.slice(1).filter(s=>s!==previewStory)];}
       lastSync=Date.now();issue='';scopeChecked=true;
       if(bookmark?.authenticated&&resume===bookmark){
         if(current&&!consumed.has(current.story_hash)&&eligibleStory(current,feeds)&&Number(current.read_status)!==1&&ids.includes(String(current.story_feed_id))){
@@ -2490,7 +2553,8 @@ async function sync({refill=false,continuation=null,opening=false}={}){
       if((!card.dataset.storyHash||card.dataset.storyHash!==stories[0]?.story_hash||resumeScroll!==null)&&!busy&&!gestureActive){if(resumeScroll===null)scrollReaderTo(0);render();}
       prepare(stories[1]);
       if(offline.enabled&&offline.limit){
-        if(selected==='all'&&bulkSeed)fillOffline(bulkSeed);
+        if(readingFavorite)fillOffline();
+        else if(selected==='all'&&bulkSeed)fillOffline(bulkSeed);
         else if(selected!=='all'&&(!opening||(Number.isFinite(offline.limit)?offline.count<offline.limit:!offline.data().verifiedAt)))fillOffline();
         if(selected==='all'||!offlineScan)downloadOffline();
       }
@@ -2532,7 +2596,7 @@ async function act(action,releaseDx=0,motion={}){
     if(action!=='share')departure=startDeparture();
     await commitAction(action,{
       defer:async()=>{
-        await departure.finished;stories=sendToBottom(stories,deferred,consumed);deckTurn++;
+        await departure.finished;stories=initialFavoriteOrder(sendToBottom(stories,deferred,consumed),selected);deckTurn++;
         if(resume?.hash===s.story_hash)resume=null;
         if(loadReadingPosition(deviceStorage)?.browserReturn)clearReadingPosition(deviceStorage);
         scrollReaderTo(0);readerStatus(stories.length===1?'Only one unread card remains in this scope. Kept unread.':s.source==='raindrop'?'Sent to the bottom. Kept in your Raindrop collection.':'Sent to the bottom. Kept unread in NewsBlur.',true);
@@ -2560,6 +2624,7 @@ async function act(action,releaseDx=0,motion={}){
         if(loadReadingPosition(deviceStorage)?.hash===s.story_hash)clearReadingPosition(deviceStorage);
         if(resume?.hash===s.story_hash)resume=null;deferred.delete(s.story_hash);stories=stories.filter(item=>item.story_hash!==s.story_hash);prepared.delete(s.story_hash);
         const feed=feeds[s.story_feed_id],bucket=storyScore(s)>0?'ps':'nt';if(feed)feed[bucket]=Math.max(0,Number(feed[bucket]||0)-1);
+        stories=initialFavoriteOrder(stories,selected);
         scrollReaderTo(0);options();if(!stories.length&&scopeUnread()===0)completedScope=selected;readerStatus(s.source==='raindrop'?(undo?.raindropArchive?.destination===-99?'Moved to Raindrop Trash.':'Moved to your chosen Raindrop collection.'):action==='share'?'Shared and marked read.':'Marked read.',true);if(s.source==='raindrop')raindropSettings.refresh();
       }
     });
@@ -2577,7 +2642,8 @@ async function act(action,releaseDx=0,motion={}){
         if(lowDeck&&scopeUnread()>stories.length&&!syncing&&!syncAgain&&!scanningMore)sync({refill:true});
       }else{
         const refillDownload=offline.enabled&&offline.limit>0&&Number.isFinite(offline.limit);
-        if(refillDownload?offline.count<offline.limit:lowDeck)sync({refill:true});
+        const favoriteRefill=selected==='all'&&settings.favoriteFolder()&&lowDeck&&scopeUnread()>stories.length;
+        if(favoriteRefill||(refillDownload?offline.count<offline.limit:lowDeck))sync({refill:true});
       }
     }
   }catch(error){if(marking){unreadWrites.readFailed(s.story_hash);noteIssue(error);}readerStatus(error.name==='AbortError'?'Share cancelled. Kept unread.':error.message||'Sharing failed. Kept unread.',Boolean($('shareRetry').dataset.storyHash));}
@@ -2607,7 +2673,7 @@ function undoAction(record){
   suppressReturnAfterRead=false;
   const restored=restoreUndoQueue(record,stories,consumed);
   consumed.clear();restored.consumed.forEach(hash=>consumed.add(hash));deferred.clear();restored.deferred.forEach(hash=>deferred.add(hash));
-  stories=restored.stories.filter(story=>eligibleStory(story,feeds));deckTurn=record.deckTurn;prepared.set(record.story.story_hash,Promise.resolve(record.story));
+  stories=initialFavoriteOrder(restored.stories.filter(story=>eligibleStory(story,feeds)),selected,true);deckTurn=record.deckTurn;prepared.set(record.story.story_hash,Promise.resolve(record.story));
   options();render(record);resetDrag();
   readerStatus('Action undone.',true);
   if(record.action!=='defer'&&!demo)offline.restore(record.story,{queueWrite:offline.enabled||!navigator.onLine}).catch(error=>noteIssue(error));
@@ -2966,7 +3032,7 @@ picker.onchange=()=>{
   version++;syncAgain=false;syncController?.abort();stories=[];prepared.clear();scrollReaderTo(0);
   if(demo){loadSamples();return;}
   options();
-  stories=pendingScopeEnter?.stories.length?pendingScopeEnter.stories:localScopeStart(selected,selectedFeeds());
+  stories=pendingScopeEnter?.stories.length?initialFavoriteOrder(pendingScopeEnter.stories,selected):localScopeStart(selected,selectedFeeds());
   render();sync({opening:true});
 };
 bindNativePickerHold(picker);
@@ -2985,8 +3051,9 @@ function updateAddFeed(){
   field.readOnly=addingFeed;
   $('renameAddedFeedSubmit').disabled=!connected||addingFeed||!addedFeed||!title||title===addedFeed.title;
 }
-function updateAddFeedFolders(){
-  const select=$('addFeedFolder'),previous=select.value,folders=demo?[]:folderChoices();
+function updateAddFeedFolders(folders=folderChoices()){
+  if(demo)folders=[];
+  const select=$('addFeedFolder'),previous=select.value;
   if(select.length===folders.length+1&&folders.every((folder,index)=>{
     const option=select.options[index+1];
     return 'folder:'+option.value===folder.value&&option.textContent===folderIndent(folder.depth)+folder.title;
@@ -3169,12 +3236,12 @@ if(auth.hasSession()){
         const pendingReads=new Set(saved.pending.filter(item=>item.action==='read').map(item=>item.hash));
         const following=pinned?(readingSnapshot?.following||[]).filter(story=>
           ids.includes(String(story.story_feed_id))&&eligibleStory(story,feeds)):[];
-        const queue=appendUnread(stories,following,pendingReads,deferred,!resume.browserReturn);
+        const queue=initialFavoriteOrder(appendUnread(stories,following,pendingReads,deferred,!resume.browserReturn),selected);
         stories=[current,...queue.filter(story=>story.story_hash!==current.story_hash)];
         if(resume.browserReturn||resume.scrollY>0||selected.startsWith('folder:')){resumedLaunchHash=current.story_hash;coldTidyPending=false;}
         resumeScroll=resume.scrollY;
         resume.positionRestored=true;
-      }
+      }else stories=initialFavoriteOrder(stories,selected);
       options();render();updateOfflineStatus();}
     sync();
   });

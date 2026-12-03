@@ -51,7 +51,7 @@ async function reader({demo=false,share,updating=false,offlineBackend,online=tru
   if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
   const storage=providedStorage||{getItem:()=>null,setItem:()=>{},removeItem:()=>{}},sessionValues=new Map();
   const session={getItem:key=>sessionValues.get(key)||null,setItem:(key,value)=>sessionValues.set(key,value),removeItem:key=>sessionValues.delete(key)};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...offlineModule,...raindrop,...articleReader,bindRaindrop:args=>raindropService?{service:raindropService,refresh:()=>{},syncing:false}:raindrop.bindRaindrop(args),bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createElementNS:(namespace,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...offlineModule,...raindrop,...articleReader,bindRaindrop:args=>raindropService?{service:raindropService,refresh:()=>{},syncing:false}:raindrop.bindRaindrop(args),bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createElementNS:(namespace,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
   const countFrames=new Map();
   if(animateCount){
     let frame=0;
@@ -1160,6 +1160,35 @@ test('authoritative sync keeps a resumed cached article and does not rewind read
 test('stack count shows the selected scope unread total independently of buffered articles and closed titles omit counts',async()=>{
   const r=await reader();r.requests[0].resolve(metadata(80));await flush();r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();assert.equal(r.get('count').textContent,'80');assert.equal(r.run('stories.length'),1);assert.equal(r.get('scopeTitle').textContent,'All Unread');assert.match(r.get('picker').children[0].textContent,/All Unread \(80\)/);
   r.run("selected='folder:'+JSON.stringify(['Fixture']);scopeFeeds=['1'];options()");assert.equal(r.get('count').textContent,'80');assert.equal(r.get('scopeTitle').textContent,'Fixture');
+});
+
+test('All Unread fetches the favorite folder and its descendants through exhaustion before other feeds',async()=>{
+  const r=await reader();
+  r.run(`settings.favoriteFolder=()=> 'folder:["Newsletters"]'`);
+  const account={feeds:{1:{nt:1},2:{nt:1},3:{nt:1}},folders:[{Blogs:[1]},{Newsletters:[2,{Weekly:[3]}]}]};
+  const older={...story('older'),story_feed_id:'1',story_timestamp:100};
+  const newsletters=[{...story('daily'),story_feed_id:'2',story_timestamp:300},{...story('weekly'),story_feed_id:'3',story_timestamp:400}];
+  r.requests[0].resolve(account);await flush();
+  assert.equal(r.requests[1].path,'stories?page=1&order=oldest&feed=2&feed=3');
+  r.requests[1].resolve({stories:newsletters.slice(0,1),has_more:true});await flush();
+  assert.equal(r.requests[2].path,'stories?page=2&order=oldest&feed=2&feed=3');
+  r.requests[2].resolve({stories:newsletters.slice(1),has_more:false});await flush();
+  assert.equal(r.title(),'Story daily');
+  assert.equal(r.get('scopeTitle').textContent,'All Unread');
+  assert.equal(r.get('count').textContent,'3');
+  assert.equal(r.requests.length,3);
+
+  const first=r.run("act('read',0,{refill:false})");await flush();
+  r.requests[3].resolve({code:1});await first;
+  assert.equal(r.title(),'Story weekly');
+  const last=r.run("act('read')");await flush();
+  r.requests[4].resolve({code:1});await last;
+  assert.equal(r.requests[5].path,'feeds');
+  r.requests[5].resolve(account);await flush();
+  assert.equal(r.requests[6].path,'stories?page=1&order=oldest&feed=1');
+  r.requests[6].resolve({stories:[older],has_more:false});await flush();
+  assert.equal(r.title(),'Story older');
+  assert.equal(r.get('count').textContent,'1');
 });
 
 test('resuming an article shows its exact card byline and dismisses the banner on the first action',async()=>{

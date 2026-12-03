@@ -1,6 +1,13 @@
+function savedFolder(value){
+  if(typeof value!=='string'||!value.startsWith('folder:'))return '';
+  try{
+    const path=JSON.parse(value.slice('folder:'.length));
+    return Array.isArray(path)&&path.length&&path.every(name=>typeof name==='string'&&name.length)?'folder:'+JSON.stringify(path):'';
+  }catch{return '';}
+}
 export function preferences(value={}){
   const width=Number(value.width);
-  return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable',arrowDirection:value.arrowDirection==='spatial'?'spatial':'swipe',newsletterView:value.newsletterView==='plain'?'plain':'html'};
+  return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable',arrowDirection:value.arrowDirection==='spatial'?'spatial':'swipe',newsletterView:value.newsletterView==='plain'?'plain':'html',favoriteFirst:value.favoriteFirst===true,favoriteFolder:savedFolder(value.favoriteFolder)};
 }
 export function debugPreferences(value={}){return {tidyEveryReturn:value?.tidyEveryReturn===true};}
 const backupPrefix='ONDECK1:';
@@ -16,11 +23,12 @@ function readBackup(text){
   if(!data?.preferences||typeof data.debug?.tidyEveryReturn!=='boolean'||!offlineChoices.includes(data.offlineLimit)||
     typeof data.clientId!=='string'||data.clientId.length>512||/[\s<>]/.test(data.clientId))throw new Error(error);
   const prefs=preferences(data.preferences);
-  if(Object.keys(prefs).some(key=>prefs[key]!==data.preferences[key]&&!(key==='newsletterView'&&data.preferences[key]===undefined)))throw new Error(error);
+  const addedPreferences=['newsletterView','favoriteFirst','favoriteFolder'];
+  if(Object.keys(prefs).some(key=>prefs[key]!==data.preferences[key]&&!(addedPreferences.includes(key)&&data.preferences[key]===undefined)))throw new Error(error);
   return {prefs,debug:debugPreferences(data.debug),offlineLimit:data.offlineLimit,clientId:data.clientId};
 }
 
-export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNewsletterViewChange=()=>{},backup}){
+export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNewsletterViewChange=()=>{},onFavoriteFolderChange=()=>{},backup}){
   const $=id=>document.getElementById(id);let saved;
   try{saved=JSON.parse(storage.getItem('fieldnotes.preferences')||'{}');}catch{saved={};}
   let prefs=preferences(saved);
@@ -66,6 +74,28 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
     prefs=preferences({...prefs,[key]:event.target.value});apply();savePreferences();
     if(key==='newsletterView')onNewsletterViewChange();
   };
+  const favoriteSwitch=$('favoriteFirst'),favoritePicker=$('favoriteFolder');
+  let folderOptions=[];
+  const favoriteFolder=()=>prefs.favoriteFirst?prefs.favoriteFolder:'';
+  function applyFavoriteFolder(){
+    favoriteSwitch.checked=prefs.favoriteFirst;
+    favoritePicker.disabled=!prefs.favoriteFirst||!folderOptions.length;
+    favoritePicker.value=folderOptions.some(row=>row.value===prefs.favoriteFolder)?prefs.favoriteFolder:'';
+  }
+  function updateFavoriteFolders(folders){
+    if(folders.length===folderOptions.length&&folders.every((row,index)=>row.value===folderOptions[index].value&&row.label===folderOptions[index].label))return;
+    folderOptions=folders;
+    favoritePicker.replaceChildren(new Option('Choose a folder',''),...folders.map(row=>new Option(row.label,row.value)));
+    applyFavoriteFolder();
+  }
+  function changeFavoriteFolder(change){
+    const before=favoriteFolder();
+    prefs=preferences({...prefs,...change});applyFavoriteFolder();savePreferences();
+    if(before!==favoriteFolder())onFavoriteFolderChange();
+  }
+  favoriteSwitch.onchange=()=>changeFavoriteFolder({favoriteFirst:favoriteSwitch.checked});
+  favoritePicker.onchange=()=>changeFavoriteFolder({favoriteFolder:favoritePicker.value});
+  applyFavoriteFolder();
   const footer=$('readerActions');
   function applyArrowDirection(){
     const spatial=prefs.arrowDirection==='spatial';
@@ -122,7 +152,9 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
           else auth.setClientId(imported.clientId);
         }
       }catch(error){status.textContent=error.message;return;}
-      prefs=imported.prefs;apply();applyArrowDirection();onArrowDirectionChange();onNewsletterViewChange();
+      const previousFavorite=favoriteFolder();
+      prefs=imported.prefs;apply();applyArrowDirection();applyFavoriteFolder();onArrowDirectionChange();onNewsletterViewChange();
+      if(previousFavorite!==favoriteFolder())onFavoriteFolderChange();
       debug=imported.debug;$('debugTidyReturns').checked=debug.tidyEveryReturn;
       const preferencesSaved=savePreferences(),debugSaved=saveDebug(),offlineSaved=setOfflineLimit(imported.offlineLimit);
       field.value='';field.oninput();
@@ -150,5 +182,5 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
     $('retrySync').hidden=!connected;$('retrySync').disabled=syncing;
     if(incomplete&&!issue&&!overdue)syncIndicatorTimer=setTimeout(()=>connection(status),remaining);
   }
-  return {arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
+  return {arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,favoriteFolder,updateFavoriteFolders,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
 }
