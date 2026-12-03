@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {bindFocusInput,bindSwipe,bindEdgeOpen,bindNativePickerHold,atArticleEnd,atArticleTop} from '../public/gestures.js';
+import {bindFocusInput,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindNativePickerOptions,atArticleEnd,atArticleTop} from '../public/gestures.js';
 import {direction} from '../public/logic.js';
 test('touch and mouse suppress focus rings without blurring keyboard or accessibility focus on return',()=>{
   const document=new EventTarget(),dataset={};
@@ -52,6 +52,38 @@ test('native picker holds leave scroll, interruptions, multitouch, and disabled 
   send('touchstart',1400);send('touchstart',1450,at(250,2),{touches:[at(),at(250,2)]},document);send('touchend',1950);
   send('touchstart',2000);picker.disabled=true;send('touchend',2500);
   assert.deepEqual(focus,[]);
+});
+
+test('native picker options keep the latest update pending until a selection closes the popup',async()=>{
+  const picker=new EventTarget(),document=new EventTarget(),applied=[];
+  let open=false,idle=0;
+  picker.ownerDocument=document;
+  document.defaultView={CSS:{supports:()=>true}};
+  picker.matches=()=>open;
+  const options=bindNativePickerOptions(picker,()=>idle++);
+  const update=value=>options.update(()=>applied.push(value));
+  update('initial');
+  picker.dispatchEvent(new Event('pointerdown'));
+  open=true;
+  update('older');update('latest');
+  picker.dispatchEvent(new Event('change'));
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.deepEqual(applied,['initial']);assert.equal(options.active,true);
+  open=false;
+  picker.dispatchEvent(new Event('change'));
+  assert.deepEqual(applied,['initial']);
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.deepEqual(applied,['initial','latest']);assert.equal(idle,1);assert.equal(options.active,false);
+});
+
+test('a native picker that retains focus after cancel refreshes on its next page activation',()=>{
+  const picker=new EventTarget(),applied=[];
+  const options=bindNativePickerOptions(picker);
+  picker.dispatchEvent(new Event('pointerdown'));
+  options.update(()=>applied.push('updated'));
+  assert.deepEqual(applied,[]);
+  picker.dispatchEvent(new Event('pointerdown'));
+  assert.deepEqual(applied,['updated']);assert.equal(options.active,true);
 });
 
 function setup({atEnd=false,atTop=false,safeTop,allowLinkStart=false,onTap=null}={}){

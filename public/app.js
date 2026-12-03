@@ -7,7 +7,7 @@ import {bindRaindrop} from './raindrop-settings.js';
 import {extractArticle,raindropStory,raindropScopes} from './article-reader.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose,bindStackCount} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
-import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
+import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindNativePickerOptions,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
 import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isGeneratedArticleImage,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
 import {appendUnread,libraryOptions,feedFolderPaths,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope,prioritizeFolder} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
@@ -15,6 +15,7 @@ import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPositio
 import {initSettings} from './preferences.js';
 import {createUndoToast,restoreUndoQueue,createUnreadWrites} from './undo.js';
 const $=id=>document.getElementById(id),card=$('card'),content=$('cardContent'),paper=$('cardPaper'),stage=$('stage'),picker=$('picker'),status=$('status'),nextCard=$('nextCard'),nextContent=$('nextContent'),nextPaper=$('nextPaper');
+const scopePickerOptions=bindNativePickerOptions(picker,()=>window.dispatchEvent(new Event('fieldnotes:idle')));
 const updateStackCount=bindStackCount({document,number:$('count'),digits:$('countDigits'),caption:$('countLabel'),
   reducedMotion:()=>matchMedia('(prefers-reduced-motion: reduce)').matches});
 const clearPointerFocus=bindFocusInput(document);
@@ -1417,6 +1418,12 @@ function options(){
   const chosen=currentOption?.value===selected?currentOption.textContent:$('scopeTitle').textContent||'Current folder';
   const rd=raindropState(),rdOptions=raindropScopes(rd),rdChosen=rdOptions.find(row=>row.value===selected);
   const scope=isRaindropScope()?{title:rdChosen?.title||'Raindrop',feeds:[]}: [...menu.folders,...menu.feeds].find(f=>f.value===selected);
+  scopePickerOptions.update(()=>renderScopeOptions({scope,chosen,rd,rdOptions}));
+  if(scope)scopeFeeds=scope.feeds;
+  $('scopeTitle').textContent=selected==='all'?'All Unread':scope?.title||chosen.replace(/\s*\(\d+\)\s*$/,'');
+  updateCount(true);
+}
+function renderScopeOptions({scope,chosen,rd,rdOptions}){
   const all=new Option(`All Unread (${menu.total})`,'all');
   if(selected!=='all'&&!scope){
     // Native menus scroll to the selected option. Keep the cleared stack's
@@ -1435,9 +1442,6 @@ function options(){
   }
   picker.append(...groups);
   picker.value=selected;
-  if(scope)scopeFeeds=scope.feeds;
-  $('scopeTitle').textContent=selected==='all'?'All Unread':scope?.title||chosen.replace(/\s*\(\d+\)\s*$/,'');
-  updateCount(true);
 }
 function applyNewsBlurMetadata(metadata){
   feeds=normalizeFeeds(metadata.feeds);rawFolders=metadata.folders||[];
@@ -1677,8 +1681,11 @@ function fetchScopePage(ids,page,signal){
   return fetchArticles('stories?'+q,signal);
 }
 function updateAppNotice(){
-  $('appUpdateBanner').hidden=!appUpdating||!card.dataset.storyHash;
-  $('appUpdateText').textContent=window.fieldnotesUpdate?.message||'Updating app…';
+  const update=window.fieldnotesUpdate;
+  const visible=update?.phase==='applied'||(appUpdating&&Boolean(card.dataset.storyHash));
+  const banner=$('appUpdateBanner'),text=$('appUpdateText'),message=visible?(update?.message||'Updating app…'):'';
+  banner.hidden=!visible;
+  if(text.textContent!==message)text.textContent=message;
 }
 const textRetryDelays=[2000,8000];
 let textRetryTimer=null,textRetryAt=null;
@@ -3196,18 +3203,18 @@ function startDemo(){
   feeds={'1':{feed_title:'The Everyday',nt:2},'2':{feed_title:'Common Ground',nt:1}};rawFolders=[{Life:[1]},{Design:[2]}];loadSamples();readerStatus('Sample stories · connect in Settings');updateConnection();
 }
 window.addEventListener('fieldnotes:update-state',()=>{
-  const active=Boolean(window.fieldnotesUpdate?.active),starting=active&&!appUpdating;appUpdating=active;
+  const active=Boolean(window.fieldnotesUpdate?.active),starting=active&&!appUpdating,finished=!active&&appUpdating;appUpdating=active;
   if(starting){scopePreviewToken++;scopePreview=null;$('scopePreview').hidden=true;stopOfflineScan();++version;syncAgain=false;scanningMore=false;for(const request of articleRequests)request.abort();}
   scheduleTextRetry();
   updateRefresh();
   if(!card.dataset.storyHash&&!busy&&!gestureActive)render();
-  if(!active&&!demo)Promise.allSettled([...prepared.values(),syncTask]).then(()=>{
+  if(finished&&!demo)Promise.allSettled([...prepared.values(),syncTask]).then(()=>{
     if(appUpdating||demo)return;
     retryVisibleText();
     sync();
   });
 });
-window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=raindropSyncing||raindropSettings.syncing||addingFeed||training.active||moveDialog.open||editFeedDialog.open||imageViewer.active||navigationInProgress||!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||undoToast?.active||unreadWrites.active||offline.writing||offline.saving||scopeEntryAnimation||$('login').open||$('settings').open;});
+window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=scopePickerOptions.active||raindropSyncing||raindropSettings.syncing||addingFeed||training.active||moveDialog.open||editFeedDialog.open||imageViewer.active||navigationInProgress||!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||undoToast?.active||unreadWrites.active||offline.writing||offline.saving||scopeEntryAnimation||$('login').open||$('settings').open;});
 window.addEventListener('fieldnotes:save-update',()=>saveUpdateResume(updateStorage,{resetDeck:deferred.size>0,hash:stories[0]?.story_hash||'',scope:isRaindropScope()?'all':selected,scrollY:isRaindropScope()?0:window.scrollY,createdAt:Date.now(),authenticated:auth.hasSession(),deckTurn,consumedDemo:demo?[...consumed]:[]}));
 for(const id of ['login','settings'])$(id).addEventListener('close',()=>window.dispatchEvent(new Event('fieldnotes:idle')));
 if(auth.hasSession()){

@@ -1,21 +1,35 @@
 // A device-local release receipt survives update reloads until About is opened.
-const aboutButton=document.getElementById('aboutButton'),releaseVersion=(document.getElementById('versionNote')?.textContent||'').match(/^v[\d.]+/)?.[0]||'';
-let installedUnseen=false,aboutLabel='About On Deck';
+const aboutButton=document.getElementById('aboutButton'),releaseNote=document.getElementById('versionNote')?.textContent.trim()||'';
+const releaseVersion=releaseNote.match(/^v[\d.]+/)?.[0]||'';
+let installedUnseen=false,installedThisLaunch=false,aboutLabel='About On Deck',appliedTimer=null;
 try{
   const previous=JSON.parse(localStorage.getItem('fieldnotes.releaseNotice')||'null');
-  installedUnseen=Boolean(releaseVersion&&(previous?.version?previous.version!==releaseVersion||previous.unseen===true:navigator.serviceWorker?.controller));
+  installedThisLaunch=Boolean(releaseVersion&&previous?.version&&previous.version!==releaseVersion);
+  installedUnseen=installedThisLaunch||Boolean(releaseVersion&&(previous?.version?previous.unseen===true:navigator.serviceWorker?.controller));
 }catch{/* Storage restrictions must not interrupt reading or update installation. */}
 function saveReleaseReceipt(){try{if(releaseVersion)localStorage.setItem('fieldnotes.releaseNotice',JSON.stringify({version:releaseVersion,unseen:installedUnseen}));}catch{}}
 function labelAbout(label=aboutLabel){aboutLabel=label;aboutButton.classList.toggle('has-installed-update',installedUnseen);aboutButton.setAttribute('aria-label',label+(installedUnseen?' · new version installed':''));}
 saveReleaseReceipt();labelAbout();
 window.addEventListener('fieldnotes:about-open',()=>{installedUnseen=false;saveReleaseReceipt();labelAbout();});
 function publishUpdate(phase){
-  const message=phase==='downloading'?'Updating app · downloading the new version…':phase==='ready'?'App update ready · waiting to finish safely…':phase==='installing'?'Updating app · installing the new version…':'';
+  if(phase==='idle'&&appliedTimer!==null&&window.fieldnotesUpdate?.phase==='applied')return;
+  const message=phase==='downloading'?'Updating app · downloading the new version…':phase==='ready'?'App update ready · waiting to finish safely…':phase==='installing'?'Updating app · installing the new version…':phase==='applied'?'App updated · '+releaseNote:'';
   if(window.fieldnotesUpdate?.phase===phase)return;
-  window.fieldnotesUpdate={active:phase!=='idle',phase,message};
+  window.fieldnotesUpdate={active:phase!=='idle'&&phase!=='applied',phase,message};
   window.dispatchEvent(new CustomEvent('fieldnotes:update-state',{detail:window.fieldnotesUpdate}));
 }
+function showAppliedUpdate(){
+  if(!installedThisLaunch||document.visibilityState==='hidden')return;
+  installedThisLaunch=false;
+  publishUpdate('applied');
+  appliedTimer=setTimeout(()=>{
+    appliedTimer=null;
+    if(window.fieldnotesUpdate?.phase==='applied')publishUpdate('idle');
+  },5000);
+}
 publishUpdate('idle');
+showAppliedUpdate();
+if(installedThisLaunch)document.addEventListener('visibilitychange',showAppliedUpdate);
 if('serviceWorker'in navigator&&isSecureContext){
   let requested=false,reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(requested&&!reloaded){reloaded=true;location.reload();}});

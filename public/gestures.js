@@ -50,6 +50,52 @@ export function bindNativePickerHold(picker){
   },passive);
 }
 
+// Native pickers own their scrolling. Replacing options while they have the
+// control can reset the highlighted row or the scroll position.
+export function bindNativePickerOptions(picker,onIdle=()=>{}){
+  const document=picker.ownerDocument;
+  const supportsOpen=document?.defaultView?.CSS?.supports('selector(:open)');
+  const isOpen=()=>supportsOpen&&picker.matches(':open');
+  let engaged=false,pending=null,interaction=0;
+  function applyPending(){
+    const apply=pending;pending=null;
+    apply?.();
+  }
+  function release(){
+    if((!engaged&&!pending)||isOpen())return;
+    engaged=false;applyPending();onIdle();
+  }
+  function afterInteraction(){
+    const turn=interaction;
+    // Let the picker finish delivering its selection before writing options.
+    setTimeout(()=>{if(turn===interaction)release();},0);
+  }
+  function engage(){
+    if(picker.disabled)return;
+    interaction++;engaged=true;
+  }
+  picker.addEventListener('pointerdown',()=>{
+    if(picker.disabled)return;
+    // A fresh press on the page control also covers cancellation on browsers
+    // that keep focus after dismissing their native picker.
+    if(!isOpen())applyPending();
+    engage();
+  });
+  for(const type of ['focus','click'])picker.addEventListener(type,engage);
+  picker.addEventListener('blur',afterInteraction);
+  if(supportsOpen){
+    picker.addEventListener('change',afterInteraction);
+    picker.addEventListener('keydown',event=>{if(event.key==='Escape')afterInteraction();});
+  }
+  document?.addEventListener('pointerdown',event=>{
+    if((engaged||pending)&&!picker.contains(event.target))afterInteraction();
+  },true);
+  return {
+    get active(){return Boolean(engaged||isOpen());},
+    update(apply){pending=apply;if(!engaged&&!isOpen())applyPending();}
+  };
+}
+
 export function atArticleEnd(rect,viewportHeight,translationY=0){return Boolean(rect&&Number.isFinite(rect.bottom)&&rect.bottom-translationY<=viewportHeight-12&&rect.bottom-translationY>=0&&rect.top-translationY<viewportHeight);}
 
 export function atArticleTop(rect,viewportHeight,translationY=0){return Boolean(rect&&Number.isFinite(rect.top)&&rect.top-translationY>=-2&&rect.top-translationY<viewportHeight-80);}
