@@ -930,7 +930,7 @@ test('article titles link to their story and feed titles link only to available 
 });
 
 test('return tidying includes only stories behind the front card and is disabled for a one-story folder',async()=>{
-  const r=await reader({demo:true});await flush();r.run("matchMedia=()=>({matches:false});document.getElementById('aboutPopover').hidden=true;scatterDeck=(container,options)=>{window.scattered=options.stories;return {cancel:()=>{}};}");
+  const r=await reader({demo:true});await flush();r.run("matchMedia=()=>({matches:false});scatterDeck=(container,options)=>{window.scattered=options.stories;return {cancel:()=>{}};}");
   assert.equal(r.tidyOptions.canPlay(),true);r.tidyOptions.createEffect({awayMs:3600001});assert.equal(r.run('window.scattered.length'),2);assert.equal(r.run('window.scattered.some(story=>story.story_hash===stories[0].story_hash)'),false);
   r.run("selected='folder:'+JSON.stringify(['Design']);scopeFeeds=['2'];loadSamples()");assert.equal(r.run('stories.length'),1);assert.equal(r.tidyOptions.canPlay(),false);
 });
