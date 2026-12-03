@@ -686,7 +686,7 @@ function linkPost(story){
     const doc=new DOMParser().parseFromString(html,'text/html');
     const links=Array.from(doc.body.querySelectorAll?.('a[href]')||[],link=>({
       url:webUrl(link.getAttribute('href'),homepage||target.href),
-      bookmark:/\bbookmark\b/i.test(link.getAttribute('rel')||'')||/^permalink$/i.test(link.textContent.trim())
+      bookmark:/\bbookmark\b/i.test(link.getAttribute('rel')||'')||/^(?:⌘\s*)?permalink$/i.test(link.textContent.trim())
     }));
     const guid=webUrl(story.id);
     const bookmark=links.find(({url,bookmark})=>bookmark&&url&&publisherHost(url)!==publisherHost(target)&&
