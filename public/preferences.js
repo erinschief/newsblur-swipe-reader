@@ -131,22 +131,30 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
   $('retrySync').onclick=onRetry;
   if(backup){
     const {auth,getOfflineLimit,setOfflineLimit}=backup;
-    const field=$('settingsBackup'),status=$('backupStatus'),restore=$('restoreBackup');
+    const entry=$('backupCodeEntry'),field=$('settingsBackup'),status=$('backupStatus');
+    const copy=$('copyBackup'),paste=$('restoreBackup'),restore=$('restorePastedBackup');
+    function hideBackupCode(){entry.hidden=true;field.value='';restore.disabled=true;}
+    function showBackupCode(value,readOnly){
+      entry.hidden=false;field.value=value;field.readOnly=readOnly;
+      restore.hidden=readOnly;restore.disabled=!value.trim();field.focus();
+      if(readOnly)field.select();
+    }
     field.oninput=()=>{restore.disabled=!field.value.trim();status.textContent='';};
-    $('copyBackup').onclick=async()=>{
+    copy.onclick=async()=>{
       // Construct from explicit preferences and the public ID, never from a storage dump.
       const code=backupPrefix+JSON.stringify({preferences:prefs,debug,offlineLimit:getOfflineLimit(),clientId:auth.getClientId()});
-      try{await navigator.clipboard.writeText(code);status.textContent='Settings backup copied.';}
+      copy.disabled=paste.disabled=true;
+      try{await navigator.clipboard.writeText(code);hideBackupCode();status.textContent='Settings backup copied.';}
       catch{
-        field.value=code;field.oninput();field.focus();field.select();
+        showBackupCode(code,true);
         status.textContent='Copy the selected backup text.';
-      }
+      }finally{copy.disabled=paste.disabled=false;}
     };
-    restore.onclick=()=>{
+    function restoreBackupCode(code){
       let imported;
       let otherClient=false;
       try{
-        imported=readBackup(field.value);
+        imported=readBackup(code);
         if(imported.clientId){
           if(auth.hasSession())otherClient=imported.clientId!==auth.getClientId();
           else auth.setClientId(imported.clientId);
@@ -157,11 +165,27 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
       if(previousFavorite!==favoriteFolder())onFavoriteFolderChange();
       debug=imported.debug;$('debugTidyReturns').checked=debug.tidyEveryReturn;
       const preferencesSaved=savePreferences(),debugSaved=saveDebug(),offlineSaved=setOfflineLimit(imported.offlineLimit);
-      field.value='';field.oninput();
+      hideBackupCode();
       const messages=[preferencesSaved&&debugSaved&&offlineSaved?'Settings restored.':'Settings applied. Some changes could only be saved for this session.'];
       if(otherClient)messages.push('Disconnect the current NewsBlur account before restoring a different client ID.');
       else if(imported.clientId&&!auth.hasSession())messages.push('Your client ID is ready in Connect NewsBlur.');
       status.textContent=messages.join(' ');
+    }
+    paste.onclick=async()=>{
+      copy.disabled=paste.disabled=true;
+      let code;
+      try{code=await navigator.clipboard.readText();}
+      catch{
+        showBackupCode(!entry.hidden&&!field.readOnly?field.value:'',false);
+        status.textContent='Use your device’s Paste command in the backup code field.';
+        return;
+      }finally{copy.disabled=paste.disabled=false;}
+      restoreBackupCode(code);
+    };
+    restore.onclick=()=>{
+      if(paste.disabled||field.readOnly)return;
+      restoreBackupCode(field.value);
+      if(entry.hidden)paste.focus({preventScroll:true});
     };
   }
   let incompleteSince=null,syncIndicatorTimer=null;
