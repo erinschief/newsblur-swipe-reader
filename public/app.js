@@ -2099,7 +2099,7 @@ function renderStoryBody(body,story){
   const first=fragment.firstElementChild||fragment.children?.[0];
   if(state.headline&&first?.className!=='post-source-link'){
     const preview=storyTitleLink(state.headline.title,state.headline.url);
-    formatSourceLink(preview,state.headline.title);
+    formatSourceLink(preview,state.headline.title,publisherHost(webUrl(state.headline.url)));
     fragment.prepend(preview);
   }
   const viewButton=newsletterButtons.get(body);
