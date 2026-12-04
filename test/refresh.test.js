@@ -987,7 +987,7 @@ test('layered post previews use the target URL and an edge swipe keeps the secti
 });
 
 test('publisher-page headline links become linked-article previews and fetch the outbound page',async()=>{
-  const r=await reader({demo:false});await flush();
+  const r=await reader({demo:true});await flush();
   const source='https://512pixels.net/2026/12/jetty-pro/',destination='https://hypercritical.co/2026/11/23/jetty-pro/';
   const item={...story('jetty'),id:source,story_title:'Jetty Pro',story_permalink:source,
     story_content:'<p>John’s new app is wild and has already found a home on my Mac:</p><blockquote>Quotation.</blockquote>'};
@@ -1009,13 +1009,13 @@ test('publisher-page headline links become linked-article previews and fetch the
   `);
   const discovery=r.run('discoverPublisherLinkPost(stories[0])');
   await flush();
-  assert.match(r.requests[0].path,/^article-page\\?hash=jetty$/);
+  assert.match(r.requests[0].path,/^article-page\?hash=jetty$/);
   r.requests[0].resolve('publisher-page');
   const post=await discovery;
   assert.equal(post.sourceUrl,source);
   assert.equal(post.targetUrl,destination);
   assert.equal(post.direct,true);
-  r.run(`fetchArticle=async url=>({content:'<p>External destination article body.</p>',title:'Jetty Pro',byline:'John Siracusa'});`);
+  r.run(`demo=false;fetchArticle=async url=>({content:'<p>External destination article body.</p>',title:'Jetty Pro',byline:'John Siracusa'});`);
   await r.run('prepare(stories[0])');
   assert.match(r.run('linkedText(stories[0])'),/External destination article body/);
   assert.equal(r.run('stories[0].linkedArticleTitle'),'Jetty Pro');
