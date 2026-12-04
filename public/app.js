@@ -4,7 +4,7 @@ import {createOfflineLibrary,collectOfflineWindow,OFFLINE_LIMIT,offlineLimit,cac
 import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
 import {bindRaindrop} from './raindrop-settings.js';
-import {extractArticle,fetchArticle,raindropStory,raindropScopes} from './article-reader.js';
+import {extractArticle,raindropStory,raindropScopes} from './article-reader.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose,bindStackCount} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindNativePickerOptions,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
@@ -46,7 +46,7 @@ let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,p
 let paintedCardY=0;
 const prepared=new Map(),consumed=new Set(),deferred=new Set(),renderedBodies=new WeakMap(),readingBadges=new WeakMap(),fullTextButtons=new WeakMap();
 const storyThumbnails=new WeakMap(),imageFeedBodies=new WeakMap(),comicAltText=new WeakMap(),linkPosts=new WeakMap(),newsletterButtons=new WeakMap();
-const articleLeadRequests=new WeakMap(),linkPageChecks=new WeakMap();
+const articleLeadRequests=new WeakMap(),publisherHeadlines=new WeakMap(),publisherHeadlineChecks=new WeakMap();
 let allScopeStart=[];
 const recentScopeStarts=new Map();
 const updateStorage={getItem:key=>sessionStorage.getItem(key),setItem:(key,value)=>sessionStorage.setItem(key,value),removeItem:key=>sessionStorage.removeItem(key)};
@@ -678,7 +678,7 @@ function samePost(a,b){
 const linkingTo=/^\s*(?:📎|🔗)?\s*linking to\s+/iu;
 function linkPost(story){
   const feed=feeds[story.story_feed_id]||{},homepage=feedHomepage(feed),cached=linkPosts.get(story);
-  if(cached?.homepage===homepage&&cached.id===story.id&&cached.permalink===story.story_permalink&&cached.content===story.story_content)return cached.post;
+  if(cached?.homepage===homepage)return cached.post;
   let post=null;
   const html=story.story_content||'',target=webUrl(story.story_permalink),home=webUrl(homepage);
   const quoted=/<blockquote\b/i.test(html);
@@ -690,13 +690,17 @@ function linkPost(story){
       rel:link.getAttribute('rel')||'',
       label:link.textContent.trim()
     }));
-    // The GUID is the source post URL even when the feed homepage is a relay.
+    // Prefer the source permalink by URL identity, not its visible label.
+    // Feed readers and publishers vary the label and may omit its symbol.
     const sourceLink=links.find(({url})=>url&&samePost(url,guid))||
-      links.find(({url,rel})=>url&&/\bbookmark\b/i.test(rel)&&publisherHost(url)!==publisherHost(target));
+      links.find(({url,rel})=>url&&/\bbookmark\b/i.test(rel)&&
+        publisherHost(url)!==publisherHost(target)&&home&&publisherHost(url)===publisherHost(home));
     const bookmark=sourceLink?.url||links.find(({url,rel,label})=>
       url&&publisherHost(url)!==publisherHost(target)&&
-      (/\bbookmark\b/i.test(rel)||/^[\p{P}\p{S}\s]*(?:permalink|original(?:\s+post)?|source(?:\s+post)?)[\p{P}\p{S}\s]*$/iu.test(label)))?.url;
-    const source=bookmark||(guid&&publisherHost(guid)!==publisherHost(target)?guid:null);
+      (/\bbookmark\b/i.test(rel)||/^[\p{P}\p{S}\s]*(?:permalink|original(?:\s+post)?|source(?:\s+post)?)[\p{P}\p{S}\s]*$/iu.test(label))&&
+      (home?publisherHost(url)===publisherHost(home):samePost(url,guid)))?.url;
+    // A link post can identify the target with a quote or an explicit opening attribution.
+    const source=bookmark||(publisherHost(guid)===publisherHost(home)?guid:null);
     const opening=doc.body.firstElementChild;
     const announced=opening?.tagName==='P'&&linkingTo.test(opening.textContent)&&
       Array.from(opening.querySelectorAll('a[href]')).some(link=>samePost(webUrl(link.getAttribute('href'),target.href),target));
@@ -704,20 +708,28 @@ function linkPost(story){
       post={sourceUrl:source.href,targetUrl:target.href,targetHost:publisherHost(target)};
     }
   }
-  linkPosts.set(story,{homepage,id:story.id,permalink:story.story_permalink,content:story.story_content,post});
+  linkPosts.set(story,{homepage,post});
   return post;
 }
-function discoverPublisherLinkPost(story){
+function discoverPublisherHeadline(story){
   const feed=feeds[story.story_feed_id]||{},homepage=feedHomepage(feed),source=webUrl(story.story_permalink);
   const home=webUrl(homepage),guid=webUrl(story.id),content=story.story_content||'';
   if(!source||!/<blockquote\b/i.test(content)||shortPostKind(story,feed)||isNewsletter(story,feed)||
      !(home&&publisherHost(home)===publisherHost(source)||guid&&samePost(guid,source)))return Promise.resolve(null);
-  const cached=linkPageChecks.get(story);
+  // BirchTree-style link posts already have a citation in the feed body and are
+  // promoted by promoteOpeningCitation. Only inspect the publisher page when
+  // the outbound headline link is absent from that opening citation.
+  const feedDoc=new DOMParser().parseFromString(content,'text/html');
+  const opening=feedDoc.body?.firstElementChild;
+  if(opening?.tagName==='P'&&opening.nextElementSibling?.tagName==='BLOCKQUOTE'){
+    promoteOpeningCitation(feedDoc,source.href);
+    const link=opening.querySelector('a[href]');
+    if(link&&sourcePostLinks.has(link))return Promise.resolve(null);
+  }
+  const cached=publisherHeadlineChecks.get(story);
   if(cached?.homepage===homepage&&cached.id===story.id&&cached.permalink===story.story_permalink&&cached.content===story.story_content)return cached.promise;
   const promise=(async()=>{
     try{
-      // 512 Pixels keeps the article permalink on its own site but links the
-      // headline to the external destination. Read that H1 from the source page.
       const html=await fetchArticles('article-page?'+new URLSearchParams({hash:story.story_hash}));
       if(typeof html!=='string'||!html.trim())return null;
       const doc=new DOMParser().parseFromString(html,'text/html');
@@ -727,19 +739,17 @@ function discoverPublisherLinkPost(story){
       const target=webUrl(anchor.getAttribute('href'),source.href);
       if(!target||publisherHost(target)===publisherHost(source))return null;
       const normalize=value=>String(value||'').replace(/[⇢→↗➜]\s*$/u,'').replace(/\s+/g,' ').trim().toLocaleLowerCase();
-      const articleTitle=normalize(story.story_title),linkedTitle=normalize(anchor.textContent||heading.textContent);
-      if(articleTitle&&linkedTitle&&articleTitle!==linkedTitle)return null;
-      const post={sourceUrl:source.href,targetUrl:target.href,targetHost:publisherHost(target),direct:true};
-      linkPosts.set(story,{homepage,id:story.id,permalink:story.story_permalink,content:story.story_content,post});
-      return post;
-    }catch(error){
-      if(error.name==='AbortError')throw error;
-      return null;
-    }
+      const title=String(anchor.textContent||heading.textContent||'').replace(/[⇢→↗➜]\s*$/u,'').replace(/\s+/g,' ').trim();
+      if(!title||normalize(story.story_title)&&normalize(story.story_title)!==normalize(title))return null;
+      const result={url:target.href,title};
+      publisherHeadlines.set(story,result);
+      return result;
+    }catch{return null;}
   })();
-  linkPageChecks.set(story,{homepage,id:story.id,permalink:story.story_permalink,content:story.story_content,promise});
+  publisherHeadlineChecks.set(story,{homepage,id:story.id,permalink:story.story_permalink,content:story.story_content,promise});
   return promise;
 }
+
 function removeLinkPostNavigation(doc,post){
   const source=webUrl(post.sourceUrl),target=webUrl(post.targetUrl);
   for(const paragraph of Array.from(doc.body.children||[])){
@@ -1758,12 +1768,7 @@ function extractedText(html,feed){
 function prepare(s,{manual=false}={}){
   if(s?.source==='raindrop')return prepareRaindropStory(s);
   if(!s||appUpdating||!navigator.onLine)return Promise.resolve(s);
-  const post=linkPost(s);
-  if(post)return prepareWithPost(s,{manual,post});
-  return discoverPublisherLinkPost(s).then(discovered=>prepareWithPost(s,{manual,post:discovered}));
-}
-function prepareWithPost(s,{manual=false,post}={}){
-  const cachedLinkedText=post&&linkedText(s);
+  const post=linkPost(s),cachedLinkedText=post&&linkedText(s);
   const kind=shortPostKind(s,feeds[s.story_feed_id]);
   const preferFullText=manual||feedTextMode(s)==='full';
   const feed=s.story_content??'',feedBody=post||manual?undefined:preferredFeedBody(s,kind);
@@ -1790,29 +1795,22 @@ function prepareWithPost(s,{manual=false,post}={}){
         else if(needsText){
           let fullText='';
           try{
-            if(post?.direct){
-              const article=await fetchArticle(post.targetUrl);
-              fullText=article.content;
-              s.linkedArticleTitle=article.title||'';
-              s.linkedArticleByline=article.byline||'';
-            }else{
-              const query=new URLSearchParams({hash:s.story_hash});
-              if(failures||manual)query.set('force','true');
-              const data=await fetchArticles('text?'+query).catch(error=>{
-                if(!preferFullText||error.name==='AbortError')throw error;
-                return {failed:true};
-              }),raw=data.original_text||data.story_content;
-              const cleaned=stripExtractedConsent(raw),containedConsent=cleaned!==raw;
-              if(!data.failed&&(!containedConsent||feedText(cleaned).length>=Math.max(100,feedText(feed).length)))fullText=extractedText(cleaned,feed);
-              if(preferFullText&&fullText&&feedText(fullText).length<=feedText(feed).length)fullText='';
-              if(!fullText&&(containedConsent||preferFullText)&&!post&&!request.archiveTried){
-                request.archiveTried=true;
-                const archive=await fetchArticles('article-page?'+new URLSearchParams({hash:s.story_hash}));
-                fullText=archivedArticleText(archive,feed);
-                if(!fullText&&preferFullText){
-                  const body=extractArticle(archive,s.story_permalink).content;
-                  if(feedText(body).length>feedText(feed).length)fullText=extractedText(body,feed);
-                }
+            const query=new URLSearchParams({hash:s.story_hash});
+            if(failures||manual)query.set('force','true');
+            const data=await fetchArticles('text?'+query).catch(error=>{
+              if(!preferFullText||error.name==='AbortError')throw error;
+              return {failed:true};
+            }),raw=data.original_text||data.story_content;
+            const cleaned=stripExtractedConsent(raw),containedConsent=cleaned!==raw;
+            if(!data.failed&&(!containedConsent||feedText(cleaned).length>=Math.max(100,feedText(feed).length)))fullText=extractedText(cleaned,feed);
+            if(preferFullText&&fullText&&feedText(fullText).length<=feedText(feed).length)fullText='';
+            if(!fullText&&(containedConsent||preferFullText)&&!post&&!request.archiveTried){
+              request.archiveTried=true;
+              const archive=await fetchArticles('article-page?'+new URLSearchParams({hash:s.story_hash}));
+              fullText=archivedArticleText(archive,feed);
+              if(!fullText&&preferFullText){
+                const body=extractArticle(archive,s.story_permalink).content;
+                if(feedText(body).length>feedText(feed).length)fullText=extractedText(body,feed);
               }
             }
           }catch(error){
@@ -1869,16 +1867,16 @@ function removeDuplicateComicCaption(fragment,text){
   }
 }
 function storyBodyState(story){
-  if(story.source==='raindrop')return {post:null,kind:'',html:story.body||story.story_content,checked:Boolean(story.articleReady||story.textFailed),view:null};
+  if(story.source==='raindrop')return {post:null,kind:'',html:story.body||story.story_content,checked:Boolean(story.articleReady||story.textFailed),view:null,headline:null};
   const post=linkPost(story);
   const kind=shortPostKind(story,feeds[story.story_feed_id]);
-  const view=newsletterView(story);
-  return {post,kind,html:post?linkedText(story):storyBodyHtml(story,kind),checked:post&&Boolean(story.linkedTextChecked||story.textFailed),view,
+  const view=newsletterView(story),headline=post?null:publisherHeadlines.get(story)||null;
+  return {post,kind,html:post?linkedText(story):storyBodyHtml(story,kind),checked:post&&Boolean(story.linkedTextChecked||story.textFailed),view,headline,
     leadImage:!post&&!kind&&!view&&!isSubstackStory(story)&&!isGeneratedArticleImage(story.leadImage)?story.leadImage:undefined};
 }
 function bodyChanged(body,story){
   const before=renderedBodies.get(body),after=storyBodyState(story);
-  return !before||before.post!==after.post||before.html!==after.html||before.checked!==after.checked||before.view!==after.view||before.kind!==after.kind||before.leadImage!==after.leadImage;
+  return !before||before.post!==after.post||before.html!==after.html||before.checked!==after.checked||before.view!==after.view||before.kind!==after.kind||before.headline!==after.headline||before.leadImage!==after.leadImage;
 }
 function storyTitleLink(title,url){
   if(!url)return document.createTextNode(title);
@@ -1972,7 +1970,7 @@ function renderLinkedStory(body,story,state){
     article=document.createElement('div');
     linked.append(label,article);body.replaceChildren(preview,primary,linked);
   }
-  let title=decodeStoryTitle(story.linkedArticleTitle||story.story_title||'',document)||post.targetHost;
+  let title=decodeStoryTitle(story.story_title||'',document)||post.targetHost;
   if(html){
     article.replaceChildren(clean(html,post.targetUrl,undefined,doc=>{
       normalizeLinkedMedia(doc,post.targetUrl);
@@ -2098,6 +2096,12 @@ function renderStoryBody(body,story){
     return joined;
   }:undefined;
   const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,edit,state.view,story.secure_image_urls,state.kind,thumbnail?.url);
+  const first=fragment.firstElementChild||fragment.children?.[0];
+  if(state.headline&&first?.className!=='post-source-link'){
+    const preview=storyTitleLink(state.headline.title,state.headline.url);
+    formatSourceLink(preview,state.headline.title);
+    fragment.prepend(preview);
+  }
   const viewButton=newsletterButtons.get(body);
   if(viewButton){
     const htmlView=state.view==='html';
@@ -2292,7 +2296,7 @@ function renderNext(){
   nextPaper.style.transform=paperTransform(deckLayout(deckTurn+1).top,paperHeight);
 }
 function refreshNextBody(next,body){
-  prepare(next).then(()=>{
+  Promise.all([prepare(next),discoverPublisherHeadline(next)]).then(()=>{
     if(previewStory===next&&stories[1]===next&&bodyChanged(body,next))renderStoryBody(body,next);
     scheduleTextRetry();
   });
@@ -2315,7 +2319,7 @@ function flushPreparedBody(){
 function watchPreparedBody(s){
   const node=Array.from(content.children).find(child=>child.className==='body');
   if(node)hydrateVideoLinks(node);
-  prepare(s).then(()=>{
+  Promise.all([prepare(s),discoverPublisherHeadline(s)]).then(()=>{
     if(stories[0]===s&&node&&bodyChanged(node,s)){pendingBody={story:s,node};flushPreparedBody();}
     if(stories[0]===s&&node)loadArticleLead(s,node);
     scheduleTextRetry();
