@@ -961,6 +961,7 @@ test('layered post previews use the target URL and an edge swipe keeps the secti
   assert.equal(sourceTitle.href,source);
   assert.equal(preview.className,'post-source-link');
   assert.equal(preview.href,destination);
+   assert.equal(preview.querySelector('.post-source-title').textContent,'Jetty Pro');
   content.querySelector=selector=>selector==='.linked-story[data-linked-url]'?linked:selector==='.post-source-link[data-linked-url]'?preview:null;
   preview.getBoundingClientRect=()=>({top:280,bottom:330});
   linked.getBoundingClientRect=()=>({top:460});
