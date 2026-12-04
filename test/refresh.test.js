@@ -948,8 +948,8 @@ test('edge opening works over linked text and below short cards, with its bubble
 test('layered post previews use the target URL and an edge swipe keeps the section chosen at touchstart',async()=>{
   const r=await reader({demo:true});await flush();
   const source='https://publisher.example/quote',destination='https://linked.example/full/';
-  const item={...story('link'),id:source,story_permalink:destination,story_content:'<blockquote>Quotation.</blockquote>'};
-  const anchors=[[source,'Visit the original'],[destination,'Read it there']].map(([href,textContent])=>({textContent,querySelector:()=>null,getAttribute:attribute=>attribute==='href'?href:attribute==='rel'?'':null}));
+  const item={...story('link'),id:source,story_title:'Jetty Pro',story_permalink:destination,story_content:'<p>John’s new app is wild and has already found a home on my Mac:</p><blockquote>Quotation.</blockquote>'};
+  const anchors=[[source,'Visit the original']].map(([href,textContent])=>({textContent,querySelector:()=>null,getAttribute:attribute=>attribute==='href'?href:attribute==='rel'?'':null}));
   r.get('linkPostParsed').body={childNodes:[],querySelectorAll:selector=>selector==='a[href]'?anchors:[]};
   r.run(`DOMParser=class{parseFromString(){return document.getElementById('linkPostParsed');}};
     feeds['1'].feed_link='https://publisher.example/';
@@ -962,6 +962,7 @@ test('layered post previews use the target URL and an edge swipe keeps the secti
   assert.equal(preview.className,'post-source-link');
   assert.equal(preview.href,destination);
    assert.equal(preview.children[0].textContent,'Jetty Pro');
+  assert.match(body.children[1].textContent,/John’s new app is wild/);
   content.querySelector=selector=>selector==='.linked-story[data-linked-url]'?linked:selector==='.post-source-link[data-linked-url]'?preview:null;
   preview.getBoundingClientRect=()=>({top:280,bottom:330});
   linked.getBoundingClientRect=()=>({top:460});
