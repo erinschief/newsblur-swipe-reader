@@ -697,7 +697,7 @@ function linkPost(story){
         publisherHost(url)!==publisherHost(target)&&home&&publisherHost(url)===publisherHost(home));
     const bookmark=sourceLink?.url||links.find(({url,rel,label})=>
       url&&publisherHost(url)!==publisherHost(target)&&
-      (/\\bbookmark\\b/i.test(rel)||/^[\p{P}\p{S}\s]*(?:permalink|original(?:\s+post)?|source(?:\s+post)?)[\p{P}\p{S}\s]*$/iu.test(label))&&
+      (/\bbookmark\b/i.test(rel)||/^[\p{P}\p{S}\s]*(?:permalink|original(?:\s+post)?|source(?:\s+post)?)[\p{P}\p{S}\s]*$/iu.test(label))&&
       (home?publisherHost(url)===publisherHost(home):samePost(url,guid)))?.url;
     // A link post can identify the target with a quote or an explicit opening attribution.
     const source=bookmark||(publisherHost(guid)===publisherHost(home)?guid:null);
