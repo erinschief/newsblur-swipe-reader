@@ -693,18 +693,18 @@ function linkPost(story){
     // Prefer the source permalink by URL identity, not its visible label.
     // Feed readers and publishers vary the label and may omit its symbol.
     const sourceLink=links.find(({url})=>url&&samePost(url,guid))||
-      links.find(({url,rel})=>url&&/\\bbookmark\\b/i.test(rel)&&
+      links.find(({url,rel})=>url&&/\bbookmark\b/i.test(rel)&&
         publisherHost(url)!==publisherHost(target)&&home&&publisherHost(url)===publisherHost(home));
     const bookmark=sourceLink?.url||links.find(({url,rel,label})=>
       url&&publisherHost(url)!==publisherHost(target)&&
-      (/\\bbookmark\\b/i.test(rel)||/^[\\p{P}\\p{S}\\s]*(?:permalink|original(?:\\s+post)?|source(?:\\s+post)?)[\\p{P}\\p{S}\\s]*$/iu.test(label))&&
+      (/\bbookmark\b/i.test(rel)||/^[\p{P}\p{S}\s]*(?:permalink|original(?:\s+post)?|source(?:\s+post)?)[\p{P}\p{S}\s]*$/iu.test(label))&&
       (home?publisherHost(url)===publisherHost(home):samePost(url,guid)))?.url;
     // A link post can identify the target with a quote or an explicit opening attribution.
     const source=bookmark||(publisherHost(guid)===publisherHost(home)?guid:null);
     const opening=doc.body.firstElementChild;
     const announced=opening?.tagName==='P'&&linkingTo.test(opening.textContent)&&
       Array.from(opening.querySelectorAll('a[href]')).some(link=>samePost(webUrl(link.getAttribute('href'),target.href),target));
-    if(source&&publisherHost(source)!==publisherHost(target)&&(announced||quoted&&(bookmark||links.some(({url})=>samePost(url,target))))){
+    if(source&&publisherHost(source)!==publisherHost(target)&&(announced||quoted)){
       post={sourceUrl:source.href,targetUrl:target.href,targetHost:publisherHost(target)};
     }
   }
