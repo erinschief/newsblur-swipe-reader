@@ -684,15 +684,23 @@ function linkPost(story){
   const quoted=/<blockquote\b/i.test(html);
   if(target&&!shortPostKind(story,feed)&&!isNewsletter(story,feed)&&(quoted||/linking to\s/i.test(html))&&(!home||publisherHost(home)!==publisherHost(target))){
     const doc=new DOMParser().parseFromString(html,'text/html');
+    const guid=webUrl(story.id);
     const links=Array.from(doc.body.querySelectorAll?.('a[href]')||[],link=>({
       url:webUrl(link.getAttribute('href'),homepage||target.href),
-      bookmark:/\bbookmark\b/i.test(link.getAttribute('rel')||'')||/^permalink$/i.test(link.textContent.trim())
+      rel:link.getAttribute('rel')||'',
+      label:link.textContent.trim()
     }));
-    const guid=webUrl(story.id);
-    const bookmark=links.find(({url,bookmark})=>bookmark&&url&&publisherHost(url)!==publisherHost(target)&&
-      (home?publisherHost(url)===publisherHost(home):samePost(url,guid)));
+    // Prefer the source permalink by URL identity, not its visible label.
+    // Feed readers and publishers vary the label and may omit its symbol.
+    const sourceLink=links.find(({url})=>url&&samePost(url,guid))||
+      links.find(({url,rel})=>url&&/\\bbookmark\\b/i.test(rel)&&
+        publisherHost(url)!==publisherHost(target)&&home&&publisherHost(url)===publisherHost(home));
+    const bookmark=sourceLink?.url||links.find(({url,rel,label})=>
+      url&&publisherHost(url)!==publisherHost(target)&&
+      (/\\bbookmark\\b/i.test(rel)||/^[\\p{P}\\p{S}\\s]*(?:permalink|original(?:\\s+post)?|source(?:\\s+post)?)[\\p{P}\\p{S}\\s]*$/iu.test(label))&&
+      (home?publisherHost(url)===publisherHost(home):samePost(url,guid)))?.url;
     // A link post can identify the target with a quote or an explicit opening attribution.
-    const source=bookmark?.url||(publisherHost(guid)===publisherHost(home)?guid:null);
+    const source=bookmark||(publisherHost(guid)===publisherHost(home)?guid:null);
     const opening=doc.body.firstElementChild;
     const announced=opening?.tagName==='P'&&linkingTo.test(opening.textContent)&&
       Array.from(opening.querySelectorAll('a[href]')).some(link=>samePost(webUrl(link.getAttribute('href'),target.href),target));
