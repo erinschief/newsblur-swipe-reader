@@ -949,7 +949,7 @@ test('layered post previews use the target URL and an edge swipe keeps the secti
   const r=await reader({demo:true});await flush();
   const source='https://publisher.example/quote',destination='https://linked.example/full/';
   const item={...story('link'),id:source,story_permalink:destination,story_content:'<blockquote>Quotation.</blockquote>'};
-  const anchors=[[source,'⌘ Permalink'],[destination,'Read it there']].map(([href,textContent])=>({textContent,querySelector:()=>null,getAttribute:attribute=>attribute==='href'?href:null}));
+  const anchors=[[source,'Visit the original'],[destination,'Read it there']].map(([href,textContent])=>({textContent,querySelector:()=>null,getAttribute:attribute=>attribute==='href'?href:attribute==='rel'?'':null}));
   r.get('linkPostParsed').body={childNodes:[],querySelectorAll:selector=>selector==='a[href]'?anchors:[]};
   r.run(`DOMParser=class{parseFromString(){return document.getElementById('linkPostParsed');}};
     feeds['1'].feed_link='https://publisher.example/';
