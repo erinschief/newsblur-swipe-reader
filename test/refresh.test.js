@@ -947,12 +947,17 @@ test('edge opening works over linked text and below short cards, with its bubble
 
 test('layered post previews use the target URL and an edge swipe keeps the section chosen at touchstart',async()=>{
   const r=await reader({demo:true});await flush();
-  const source='https://publisher.example/quote',destination='https://linked.example/full/';
+  const source='https://512pixels.net/2026/12/jetty-pro/',destination='https://hypercritical.co/2026/11/23/jetty-pro/';
   const item={...story('link'),id:source,story_title:'Jetty Pro',story_permalink:destination,story_content:'<p>John’s new app is wild and has already found a home on my Mac:</p><blockquote>Quotation.</blockquote>'};
-  const anchors=[[source,'Visit the original']].map(([href,textContent])=>({textContent,querySelector:()=>null,getAttribute:attribute=>attribute==='href'?href:attribute==='rel'?'':null}));
-  r.get('linkPostParsed').body={childNodes:[],querySelectorAll:selector=>selector==='a[href]'?anchors:[]};
-  r.run(`DOMParser=class{parseFromString(){return document.getElementById('linkPostParsed');}};
-    feeds['1'].feed_link='https://publisher.example/';
+  r.run(`DOMParser=class{parseFromString(html){
+    const node=(tag,text)=>({nodeType:1,tagName:tag,textContent:text,childNodes:[{nodeType:3,textContent:text}],
+      getAttribute:()=>null,hasAttribute:()=>false,querySelector:()=>null,querySelectorAll:()=>[],
+      matches(selector){return selector.split(',').map(value=>value.trim().toLowerCase()).includes(tag.toLowerCase());},remove(){}});
+    const p=node('P','John’s new app is wild and has already found a home on my Mac:');
+    const quote=node('BLOCKQUOTE','Quotation.');
+    return {body:{childNodes:[p,quote],children:[p,quote],firstElementChild:p,querySelectorAll:()=>[],querySelector:()=>null}};
+  }};
+    feeds['1'].feed_link='https://feedpress.me/512pixels';
     stories=[${JSON.stringify(item)}];render();window.opened=[];`);
   const content=r.get('cardContent');
   const sourceTitle=content.children[0].children[0],body=content.children.find(node=>node.className==='body');
@@ -961,7 +966,7 @@ test('layered post previews use the target URL and an edge swipe keeps the secti
   assert.equal(sourceTitle.href,source);
   assert.equal(preview.className,'post-source-link');
   assert.equal(preview.href,destination);
-   assert.equal(preview.children[0].textContent,'Jetty Pro');
+  assert.equal(preview.children[0].textContent,'Jetty Pro');
   assert.match(body.children[1].textContent,/John’s new app is wild/);
   content.querySelector=selector=>selector==='.linked-story[data-linked-url]'?linked:selector==='.post-source-link[data-linked-url]'?preview:null;
   preview.getBoundingClientRect=()=>({top:280,bottom:330});
@@ -979,6 +984,41 @@ test('layered post previews use the target URL and an edge swipe keeps the secti
     assert.equal(r.run('window.opened.at(-1)[0]'),url);
   }
   assert.equal(r.run('consumed.size'),0);
+});
+
+test('publisher-page headline links become linked-article previews and fetch the outbound page',async()=>{
+  const r=await reader({demo:false});await flush();
+  const source='https://512pixels.net/2026/12/jetty-pro/',destination='https://hypercritical.co/2026/11/23/jetty-pro/';
+  const item={...story('jetty'),id:source,story_title:'Jetty Pro',story_permalink:source,
+    story_content:'<p>John’s new app is wild and has already found a home on my Mac:</p><blockquote>Quotation.</blockquote>'};
+  r.run(`feeds['1'].feed_link='https://512pixels.net/';
+    stories=[${JSON.stringify(item)}];
+    DOMParser=class{parseFromString(html){
+      if(html==='publisher-page'){
+        const anchor={textContent:'Jetty Pro ⇢',getAttribute:name=>name==='href'?${JSON.stringify(destination)}:null};
+        const heading={textContent:'Jetty Pro ⇢',querySelector:()=>anchor,closest:()=>null};
+        return {querySelector:()=>heading,body:{querySelector:()=>heading}};
+      }
+      const node=(tag,text)=>({nodeType:1,tagName:tag,textContent:text,childNodes:[{nodeType:3,textContent:text}],
+        getAttribute:()=>null,hasAttribute:()=>false,querySelector:()=>null,querySelectorAll:()=>[],
+        matches(selector){return selector.split(',').map(value=>value.trim().toLowerCase()).includes(tag.toLowerCase());},remove(){}});
+      const p=node('P','John’s new app is wild and has already found a home on my Mac:');
+      const quote=node('BLOCKQUOTE','Quotation.');
+      return {body:{childNodes:[p,quote],children:[p,quote],firstElementChild:p,querySelectorAll:()=>[],querySelector:()=>null}};
+    }};
+  `);
+  const discovery=r.run('discoverPublisherLinkPost(stories[0])');
+  await flush();
+  assert.match(r.requests[0].path,/^article-page\\?hash=jetty$/);
+  r.requests[0].resolve('publisher-page');
+  const post=await discovery;
+  assert.equal(post.sourceUrl,source);
+  assert.equal(post.targetUrl,destination);
+  assert.equal(post.direct,true);
+  r.run(`fetchArticle=async url=>({content:'<p>External destination article body.</p>',title:'Jetty Pro',byline:'John Siracusa'});`);
+  await r.run('prepare(stories[0])');
+  assert.match(r.run('linkedText(stories[0])'),/External destination article body/);
+  assert.equal(r.run('stories[0].linkedArticleTitle'),'Jetty Pro');
 });
 
 test('the current article title can initiate a card swipe without opening its link',async()=>{
