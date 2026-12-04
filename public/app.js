@@ -2326,7 +2326,7 @@ function watchPreparedBody(s){
   });
 }
 function loadArticleLead(story,body){
-  if(!canRetryText()||story.source==='raindrop'||(story.leadImage&&!isGeneratedArticleImage(story.leadImage))||
+  if(!canRetryText()||publisherHeadlines.has(story)||story.source==='raindrop'||(story.leadImage&&!isGeneratedArticleImage(story.leadImage))||
     articleLeadRequests.has(story)||!webUrl(story.story_permalink)||articleImageKey(articleCover(story))||isSubstackStory(story))return;
   if(story.textFailed&&prepared.get(story.story_hash)?.retryAt!==Infinity)return;
   const state=storyBodyState(story);
