@@ -21,6 +21,7 @@ class Element{
   set textContent(text){this.text=String(text);this.children=[];}
   get textContent(){return (this.text||'')+this.children.map(child=>child.textContent||'').join('');}
   append(...children){this.children.push(...children);}
+  prepend(...children){this.children.unshift(...children);}
   replaceChildren(...children){this.text='';this.children=children;}
   add(child){this.append(child);}
   contains(node){return this===node||this.children.some(child=>child===node||child.contains?.(node));}
@@ -957,7 +958,7 @@ test('layered post previews use the target URL and an edge swipe keeps the secti
     const quote=node('BLOCKQUOTE','Quotation.');
     return {body:{childNodes:[p,quote],children:[p,quote],firstElementChild:p,querySelectorAll:()=>[],querySelector:()=>null}};
   }};
-    feeds['1'].feed_link='https://feedpress.me/512pixels';
+    feeds['1'].feed_link='https://512pixels.net/';
     stories=[${JSON.stringify(item)}];render();window.opened=[];`);
   const content=r.get('cardContent');
   const sourceTitle=content.children[0].children[0],body=content.children.find(node=>node.className==='body');
@@ -986,7 +987,7 @@ test('layered post previews use the target URL and an edge swipe keeps the secti
   assert.equal(r.run('consumed.size'),0);
 });
 
-test('publisher-page headline links become linked-article previews and fetch the outbound page',async()=>{
+test('512 Pixels H1 destinations render as BirchTree-style source previews',async()=>{
   const r=await reader({demo:true});await flush();
   const source='https://512pixels.net/2026/12/jetty-pro/',destination='https://hypercritical.co/2026/11/23/jetty-pro/';
   const item={...story('jetty'),id:source,story_title:'Jetty Pro',story_permalink:source,
@@ -1004,21 +1005,26 @@ test('publisher-page headline links become linked-article previews and fetch the
         matches(selector){return selector.split(',').map(value=>value.trim().toLowerCase()).includes(tag.toLowerCase());},remove(){}});
       const p=node('P','John’s new app is wild and has already found a home on my Mac:');
       const quote=node('BLOCKQUOTE','Quotation.');
+      p.nextElementSibling=quote;
       return {body:{childNodes:[p,quote],children:[p,quote],firstElementChild:p,querySelectorAll:()=>[],querySelector:()=>null}};
     }};
+    render();
   `);
-  const discovery=r.run('discoverPublisherLinkPost(stories[0])');
+  const body=r.get('cardContent').children.find(node=>node.className==='body');
+  const request=r.run('discoverPublisherHeadline(stories[0])');
   await flush();
   assert.match(r.requests[0].path,/^article-page\?hash=jetty$/);
   r.requests[0].resolve('publisher-page');
-  const post=await discovery;
-  assert.equal(post.sourceUrl,source);
-  assert.equal(post.targetUrl,destination);
-  assert.equal(post.direct,true);
-  r.run(`demo=false;fetchArticle=async url=>({content:'<p>External destination article body.</p>',title:'Jetty Pro',byline:'John Siracusa'});`);
-  await r.run('prepare(stories[0])');
-  assert.match(r.run('linkedText(stories[0])'),/External destination article body/);
-  assert.equal(r.run('stories[0].linkedArticleTitle'),'Jetty Pro');
+  const headline=await request;
+  assert.deepEqual(JSON.parse(JSON.stringify(headline)),{url:destination,title:'Jetty Pro'});
+  r.run(`renderStoryBody(Array.from(content.children).find(node=>node.className==='body'),stories[0]);`);
+  const rendered=body.children[0],preview=rendered.children[0];
+  assert.equal(preview.className,'post-source-link');
+  assert.equal(preview.href,destination);
+  assert.equal(preview.children[0].textContent,'Jetty Pro');
+  assert.match(body.textContent,/John’s new app is wild/);
+  assert.match(body.textContent,/Quotation/);
+  assert.equal(r.requests.length,1,'the source page is fetched once to discover the linked headline');
 });
 
 test('the current article title can initiate a card swipe without opening its link',async()=>{
