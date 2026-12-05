@@ -98,8 +98,10 @@ export function isAuthorPortraitImage({src='',alt='',title='',context='',authors
   return (Array.isArray(authors)?authors:[authors]).filter(Boolean).some(author=>{
     const name=normalize(author);
     if(!name)return false;
-    return (candidate===name||candidate===('photo of '+name)||candidate===('portrait of '+name)||
-      candidate===('headshot of '+name))&&marker.test(metadata);
+    const namedPortrait=candidate===('photo of '+name)||candidate===('portrait of '+name)||
+      candidate===('headshot of '+name)||candidate===('profile photo of '+name)||
+      candidate===('profile picture of '+name)||candidate===('avatar of '+name);
+    return namedPortrait||candidate===name&&marker.test(metadata);
   });
 }
 
