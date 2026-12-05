@@ -8,7 +8,7 @@ import {extractArticle,raindropStory,raindropScopes} from './article-reader.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose,bindStackCount} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindNativePickerOptions,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
-import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isGeneratedArticleImage,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
+import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isGeneratedArticleImage,isAuthorPortraitImage,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
 import {appendUnread,libraryOptions,feedFolderPaths,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope,prioritizeFolder} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
