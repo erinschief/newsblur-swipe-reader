@@ -92,6 +92,7 @@ test('author portrait detection requires author-specific evidence and preserves 
   const detect=logic.isAuthorPortraitImage;
   assert.equal(detect({src:'https://cdn.example/people/david-pierce-headshot.jpg'}),true);
   assert.equal(detect({alt:'Author portrait of David Pierce'}),true);
+  assert.equal(detect({alt:'Portrait of David Pierce',authors:['David Pierce']}),true);
   assert.equal(detect({src:'https://cdn.example/photo.jpg',alt:'David Pierce',
     context:'DIV article-author-byline',authors:['David Pierce']}),true);
   assert.equal(detect({src:'https://cdn.example/photo.jpg',alt:'David Pierce',
@@ -106,7 +107,10 @@ test('NewsBlur cover and offline image selection exclude portraits identified by
     const hero='https://cdn.example/images/installer-collage.jpg';
     const byline={tagName:'DIV',parentElement:null,getAttribute:name=>name==='class'?'article-author-byline':null};
     const image={tagName:'IMG',parentElement:byline,getAttribute:name=>({src:portrait,alt:'David Pierce'})[name]??null};
-    DOMParser=class{parseFromString(){return {querySelectorAll:()=>[image]};}};
+    DOMParser=class{parseFromString(){
+      const body={querySelectorAll:selector=>selector==='img'?[image]:[],contains:()=>true};
+      return {body,querySelectorAll:selector=>selector.includes('img')?[image]:[]};
+    }};
     const story={story_permalink:'https://example.com/story',story_authors:'David Pierce',
       story_content:'<p>Article body</p>',image_urls:[portrait,hero],leadImage:portrait};
     return JSON.stringify([articleCover(story),storyBodyState(story).leadImage,offlineImageUrls(story)]);
