@@ -78,6 +78,33 @@ export function isGeneratedArticleImage(value){
   }catch{return false;}
 }
 
+export function isAuthorPortraitImage({src='',alt='',title='',context='',authors=[]}={}){
+  const source=String(src||'');
+  let path=source;
+  try{
+    const url=articleImageSource(source);
+    path=url?decodeURIComponent(url.pathname+' '+url.search):decodeURIComponent(source);
+  }catch{try{path=decodeURIComponent(source);}catch{}}
+  const marker=/(?:^|[\\/._\s-])(?:authors?|byline|profile|avatar|headshot|contributors?|writers?)(?=$|[\\/._\s-])|(?:^|[\\/._\s-])(?:author|writer|contributor)(?:photo|image|picture|avatar|portrait|headshot|profile)/i;
+  const description=[alt,title].filter(Boolean).join(' ');
+  const explicit=/\b(?:author|writer|contributor|headshot|avatar)\b.{0,35}\b(?:portrait|photo|image|picture|headshot|avatar)?\b|\b(?:portrait|headshot|avatar)\b.{0,35}\b(?:author|writer|contributor)\b/i;
+  if(marker.test(path)||explicit.test(description))return true;
+  const metadata=String(context||'');
+  if(marker.test(metadata))return true;
+  const normalize=value=>String(value||'').normalize('NFKC').toLocaleLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const candidate=normalize(description);
+  if(!candidate)return false;
+  return (Array.isArray(authors)?authors:[authors]).filter(Boolean).some(author=>{
+    const name=normalize(author);
+    if(!name)return false;
+    const namedPortrait=candidate===('photo of '+name)||candidate===('portrait of '+name)||
+      candidate===('headshot of '+name)||candidate===('profile photo of '+name)||
+      candidate===('profile picture of '+name)||candidate===('avatar of '+name);
+    return namedPortrait||candidate===name&&marker.test(metadata);
+  });
+}
+
 const flickrSizes={s:75,q:150,t:100,m:240,n:320,w:400,'':500,z:640,c:800,b:1024,h:1600,k:2048,
   '3k':3072,'4k':4096,'5k':5120,'6k':6144,o:Infinity};
 function flickrRendition(url){
