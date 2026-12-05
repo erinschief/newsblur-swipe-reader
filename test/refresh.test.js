@@ -102,7 +102,7 @@ test('author portrait detection requires author-specific evidence and preserves 
 test('NewsBlur cover and offline image selection exclude portraits identified by page context',async()=>{
   const r=await reader({demo:true});
   const result=r.run(\`(()=>{
-    const portrait='https://cdn.example/images/profile-photo-01.jpg';
+    const portrait='https://cdn.example/images/portrait-01.jpg';
     const hero='https://cdn.example/images/installer-collage.jpg';
     const byline={tagName:'DIV',parentElement:null,getAttribute:name=>name==='class'?'article-author-byline':null};
     const image={tagName:'IMG',parentElement:byline,getAttribute:name=>({src:portrait,alt:'David Pierce'})[name]??null};
