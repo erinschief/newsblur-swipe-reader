@@ -102,7 +102,7 @@ test('author portrait detection requires author-specific evidence and preserves 
 
 test('NewsBlur cover and offline image selection exclude portraits identified by page context',async()=>{
   const r=await reader({demo:true});
-  const result=r.run(\`(()=>{
+  const result=r.run(`(()=>{
     const portrait='https://cdn.example/images/portrait-01.jpg';
     const hero='https://cdn.example/images/installer-collage.jpg';
     const byline={tagName:'DIV',parentElement:null,getAttribute:name=>name==='class'?'article-author-byline':null};
@@ -114,13 +114,13 @@ test('NewsBlur cover and offline image selection exclude portraits identified by
     const story={story_permalink:'https://example.com/story',story_authors:'David Pierce',
       story_content:'<p>Article body</p>',image_urls:[portrait,hero],leadImage:portrait};
     return JSON.stringify([articleCover(story),storyBodyState(story).leadImage,offlineImageUrls(story)]);
-  })()\`);
+  })()`);
   assert.equal(result,JSON.stringify(['https://cdn.example/images/installer-collage.jpg',null,['https://cdn.example/images/installer-collage.jpg']]));
 });
 
 test('author byline portrait containers are removed before article images are rendered',async()=>{
   const r=await reader({demo:true});
-  const result=r.run(\`(()=>{
+  const result=r.run(`(()=>{
     const removed=[];
     const body={querySelectorAll:selector=>selector==='img'?[image]:[],contains:()=>true};
     const byline={tagName:'DIV',parentElement:body,getAttribute:name=>name==='class'?'author-byline':null,
@@ -129,7 +129,7 @@ test('author byline portrait containers are removed before article images are re
       remove:()=>removed.push('image')};
     cleanArticleControls({body,createElement:()=>({})},'https://example.com/story',undefined,['David Pierce']);
     return removed.join(',');
-  })()\`);
+  })()`);
   assert.equal(result,'byline');
 });
 
