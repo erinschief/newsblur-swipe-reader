@@ -82,10 +82,10 @@ export function isAuthorPortraitImage({src='',alt='',title='',context='',authors
   const source=String(src||'');
   let path=source;
   try{
-    const url=new URL(source);
-    path=decodeURIComponent(url.pathname+' '+url.search);
+    const url=articleImageSource(source);
+    path=url?decodeURIComponent(url.pathname+' '+url.search):decodeURIComponent(source);
   }catch{try{path=decodeURIComponent(source);}catch{}}
-  const marker=/(?:^|[\\/._\s-])(?:authors?|byline|profile|avatar|headshot|contributors?|writers?)(?=$|[\\/._\s-])/i;
+  const marker=/(?:^|[\\/._\s-])(?:authors?|byline|profile|avatar|headshot|contributors?|writers?)(?=$|[\\/._\s-])|(?:^|[\\/._\s-])(?:author|writer|contributor)(?:photo|image|picture|avatar|portrait|headshot|profile)/i;
   const description=[alt,title].filter(Boolean).join(' ');
   const explicit=/\b(?:author|writer|contributor|headshot|avatar)\b.{0,35}\b(?:portrait|photo|image|picture|headshot|avatar)?\b|\b(?:portrait|headshot|avatar)\b.{0,35}\b(?:author|writer|contributor)\b/i;
   if(marker.test(path)||explicit.test(description))return true;
