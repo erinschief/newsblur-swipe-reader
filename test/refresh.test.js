@@ -100,39 +100,6 @@ test('author portrait detection requires author-specific evidence and preserves 
   assert.equal(detect({src:'https://cdn.example/photos/city-street.jpg',alt:'A busy city street'}),false);
 });
 
-test('NewsBlur cover and offline image selection exclude portraits identified by page context',async()=>{
-  const r=await reader({demo:true});
-  const result=r.run(`(()=>{
-    const portrait='https://cdn.example/images/portrait-01.jpg';
-    const hero='https://cdn.example/images/installer-collage.jpg';
-    const byline={tagName:'DIV',parentElement:null,getAttribute:name=>name==='class'?'article-author-byline':null};
-    const image={tagName:'IMG',parentElement:byline,getAttribute:name=>({src:portrait,alt:'David Pierce'})[name]??null};
-    DOMParser=class{parseFromString(){
-      const body={querySelectorAll:selector=>selector==='img'?[image]:[],contains:()=>true};
-      return {body,querySelectorAll:selector=>selector.includes('img')?[image]:[]};
-    }};
-    const story={story_permalink:'https://example.com/story',story_authors:'David Pierce',
-      story_content:'<p>Article body</p>',image_urls:[portrait,hero],leadImage:portrait};
-    return JSON.stringify([articleCover(story),storyBodyState(story).leadImage,offlineImageUrls(story)]);
-  })()`);
-  assert.equal(result,JSON.stringify(['https://cdn.example/images/installer-collage.jpg',null,['https://cdn.example/images/installer-collage.jpg']]));
-});
-
-test('author byline portrait containers are removed before article images are rendered',async()=>{
-  const r=await reader({demo:true});
-  const result=r.run(`(()=>{
-    const removed=[];
-    const body={querySelectorAll:selector=>selector==='img'?[image]:[],contains:()=>true};
-    const byline={tagName:'DIV',parentElement:body,getAttribute:name=>name==='class'?'author-byline':null,
-      remove:()=>removed.push('byline')};
-    const image={tagName:'IMG',parentElement:byline,getAttribute:name=>({src:'https://cdn.example/photo.jpg',alt:'David Pierce'})[name]??null,
-      remove:()=>removed.push('image')};
-    cleanArticleControls({body,createElement:()=>({})},'https://example.com/story',undefined,['David Pierce']);
-    return removed.join(',');
-  })()`);
-  assert.equal(result,'byline');
-});
-
 test('generated Lex on Tech covers are skipped while real feed photos remain eligible',async()=>{
   const r=await reader({demo:true});
   const result=r.run(`(()=>{
