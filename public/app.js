@@ -1645,7 +1645,7 @@ function updateCompletionLabels(
   allTarget=scopeRead()?completionDestination('down'):null
 ){
   const spatial=settings.arrowDirection()==='spatial';
-  $('feedReadNote').textContent=target||allTarget?'':'No unread feeds remain.';
+  $('feedReadNote').textContent=target||allTarget?'':'No unread stories.';
   $('allUnreadNote').textContent=allTarget?`${spatial?'↑':'↓'} All Unread`:'';
   $('nextFeedName').textContent=target?`${spatial?'↓':'↑'} ${target.title}`:'';
 }
