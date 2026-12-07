@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {animateUndoToast,createUndoToast,restoreUndoQueue,createUnreadWrites} from '../public/undo.js';
+import {animateUndoToast,animateUndoToastExit,createUndoToast,restoreUndoQueue,createUnreadWrites} from '../public/undo.js';
 import {requestFor,configureAuth,api} from '../public/newsblur.js';
 
 function setup(onUndo=async()=>{}){
@@ -16,16 +16,22 @@ test('toast reuses the geocaching damped rise and roll and settles centered in a
   let frames,options;animateUndoToast({offsetHeight:150,animate:(f,o)=>{frames=f;options=o;return {finished:Promise.resolve()};}});
   assert.equal(frames.length,121);assert.equal(frames[0].transform,'translate(-50%,215px) rotate(-11deg)');assert.equal(frames.at(-1).transform,'translate(-50%,0px) rotate(0deg)');assert.ok(options.duration>900&&options.duration<1000);assert.ok(frames.some(f=>/translate\(-50%,-/.test(f.transform)),'rise must overshoot rather than slide linearly');
   assert.equal(animateUndoToast({animate:()=>assert.fail()},true),null);
+  let exitFrames,exitOptions;animateUndoToastExit({offsetHeight:150,animate:(f,o)=>{exitFrames=f;exitOptions=o;return {finished:Promise.resolve()};}});
+  assert.equal(exitFrames[0].transform,'translate(-50%,0px) rotate(0deg)');
+  assert.equal(exitFrames[1].transform,'translate(-50%,215px) rotate(5deg)');
+  assert.equal(exitOptions.duration,220);
+  let topFrames;animateUndoToastExit({offsetHeight:150,animate:f=>{topFrames=f;return {finished:Promise.resolve()};}},false,'top');
+  assert.equal(topFrames[1].transform,'translate(-50%,-215px) rotate(-5deg)');
 });
 
 test('whole toast undoes once; the normal window lasts five seconds',async()=>{
   const calls=[],s=setup(async r=>calls.push(r));s.toast.show(record());assert.equal(s.button.hidden,false);assert.equal(s.title.textContent,'Marked as read');assert.equal(s.subtitle.textContent,'tap to undo');s.advance(4999);assert.equal(s.toast.active,true);await s.button.onclick({target:s.subtitle});assert.equal(calls.length,1);assert.equal(s.button.hidden,true);assert.equal(s.toast.active,false);
-  const expired=setup(()=>assert.fail('expired action must not be undone'));expired.toast.show(record());expired.advance(5000);assert.equal(expired.button.hidden,true);await expired.button.onclick();
+  const expired=setup(()=>assert.fail('expired action must not be undone'));expired.toast.show(record());expired.advance(5000);await Promise.resolve();assert.equal(expired.button.hidden,true);await expired.button.onclick();
 });
 
 test('expiration uses wall-clock time even when a suspended browser delays its timer',async()=>{
   const s=setup(()=>assert.fail());s.toast.show(record());s.setNow(7000);await s.button.onclick();assert.equal(s.toast.active,false);
-  s.toast.show(record());s.setNow(13000);s.region.dispatchEvent(new Event('visibilitychange'));assert.equal(s.button.hidden,true);
+  s.toast.show(record());s.setNow(13000);s.region.dispatchEvent(new Event('visibilitychange'));await Promise.resolve();assert.equal(s.button.hidden,true);
 });
 
 test('a newer successful swipe replaces the old record and timer',async()=>{

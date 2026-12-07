@@ -16,6 +16,16 @@ export function animateUndoToast(button,reducedMotion=false,placement='bottom'){
   animation.finished?.catch(()=>{});return animation;
 }
 
+export function animateUndoToastExit(button,reducedMotion=false,placement='bottom'){
+  if(reducedMotion||!button.animate)return null;
+  const direction=placement==='top'?-1:1,distance=button.offsetHeight+65;
+  const animation=button.animate([
+    {transform:'translate(-50%,0px) rotate(0deg)'},
+    {transform:`translate(-50%,${direction*distance}px) rotate(${direction*5}deg)`}
+  ],{duration:220,fill:'forwards',easing:'cubic-bezier(.4,0,1,1)'});
+  animation.finished?.catch(()=>{});return animation;
+}
+
 export function restoreUndoQueue(record,current,consumed){
   const restoredConsumed=new Set(consumed);restoredConsumed.delete(record.story.story_hash);
   const deferred=new Set(record.deferred);
@@ -24,19 +34,32 @@ export function restoreUndoQueue(record,current,consumed){
 }
 
 export function createUndoToast({button,title,subtitle,region,onUndo,placement='bottom',actionLabel='tap to undo',onError=()=>{},canUndo=()=>true,onIdle=()=>{},reducedMotion=()=>false,now=Date.now,schedule=setTimeout,unschedule=clearTimeout}){
-  let record=null,deadline=0,timer=null,animation=null,working=false;
+  let record=null,deadline=0,timer=null,animation=null,working=false,generation=0;
   function clear(notify=true){
-    if(timer!==null)unschedule(timer);timer=null;animation?.cancel();animation=null;record=null;button.hidden=true;button.disabled=false;
+    generation++;if(timer!==null)unschedule(timer);timer=null;animation?.cancel();animation=null;record=null;button.hidden=true;button.disabled=false;
     if(notify)onIdle();
   }
-  function expire(){if(record&&!working&&now()>=deadline)clear();}
+  function dismiss(force=false){
+    if(!record||(working&&!force))return;
+    if(timer!==null)unschedule(timer);timer=null;record=null;button.disabled=false;
+    animation?.cancel();animation=null;
+    if(reducedMotion()||!button.animate){button.hidden=true;onIdle();return;}
+    const current=++generation,exit=animateUndoToastExit(button,false,placement);
+    if(!exit){button.hidden=true;onIdle();return;}
+    animation=exit;
+    Promise.resolve(exit.finished).then(()=>{
+      if(generation!==current)return;
+      animation=null;button.hidden=true;onIdle();
+    }).catch(()=>{});
+  }
+  function expire(){if(record&&!working&&now()>=deadline)dismiss();}
   function arm(){if(timer!==null)unschedule(timer);deadline=now()+5000;timer=schedule(expire,5000);}
   function label(){title.textContent=record.title;subtitle.textContent=actionLabel;button.setAttribute('aria-label',record.title+(record.title.endsWith('?')?' ':'. ')+actionLabel[0].toUpperCase()+actionLabel.slice(1));}
   button.onclick=async()=>{
     expire();if(!record||working||!canUndo())return;
     const current=record;working=true;if(timer!==null)unschedule(timer);timer=null;
     button.disabled=true;title.textContent='Undoing…';subtitle.textContent='Please wait';button.setAttribute('aria-label','Undoing last action');
-    try{await onUndo(current);if(record===current)clear(false);}
+    try{await onUndo(current);if(record===current)dismiss(true);}
     catch(error){if(record===current){label();arm();}onError(error);}
     finally{working=false;button.disabled=false;onIdle();}
   };
