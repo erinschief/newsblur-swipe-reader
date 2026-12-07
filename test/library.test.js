@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {libraryOptions,appendUnread,normalizeFeeds,unreadCount} from '../public/library.js';
+import {libraryOptions,appendUnread,normalizeFeeds,unreadCount,prioritizeFolder} from '../public/library.js';
 import {preferences} from '../public/preferences.js';
 import {pivotAt,swipeTransform} from '../public/motion.js';
 import {requestFor} from '../public/newsblur.js';
@@ -21,6 +21,16 @@ test('background refresh preserves the active story object and ordering and appe
   const current={story_hash:'current',body:'prepared body'},next={story_hash:'queued'};
   const merged=appendUnread([current,next],[{story_hash:'newest'},{story_hash:'current'},{story_hash:'read-elsewhere',read_status:1},{story_hash:'just-read'},{story_hash:'newest'}],new Set(['just-read']));
   assert.equal(merged[0],current);assert.equal(merged[1],next);assert.deepEqual(merged.map(s=>s.story_hash),['current','queued','newest']);
+});
+test('favorite folder priority includes other feeds and keeps deferred stories at the end',()=>{
+  const queue=[
+    {story_hash:'other',story_feed_id:'1'},
+    {story_hash:'favorite-deferred',story_feed_id:'2'},
+    {story_hash:'favorite',story_feed_id:'2'},
+    {story_hash:'other-deferred',story_feed_id:'1'}
+  ];
+  const ordered=prioritizeFolder(queue,['2'],false,new Set(['favorite-deferred','other-deferred']));
+  assert.deepEqual(ordered.map(story=>story.story_hash),['favorite','other','favorite-deferred','other-deferred']);
 });
 test('text stays level and follows the thumb at every article height',()=>{
   for(const height of [700,3000,30000])for(const scroll of [0,height/2,height-500]){
