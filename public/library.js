@@ -34,13 +34,14 @@ export function appendUnread(current,incoming,consumed=new Set(),deferred=new Se
   return active?[active,...upcoming]:upcoming;
 }
 
-export function prioritizeFolder(queue,feedIds,preserveActive=false){
+export function prioritizeFolder(queue,feedIds,preserveActive=false,deferred=new Set()){
   if(!feedIds.length||!queue.length)return queue;
-  const ids=new Set(feedIds),favorite=[],rest=[];
+  const ids=new Set(feedIds),favorite=[],rest=[],postponed=[];
   for(const story of preserveActive?queue.slice(1):queue){
-    (ids.has(String(story.story_feed_id))?favorite:rest).push(story);
+    if(deferred.has(story.story_hash))postponed.push(story);
+    else (ids.has(String(story.story_feed_id))?favorite:rest).push(story);
   }
-  return preserveActive?[queue[0],...favorite,...rest]:[...favorite,...rest];
+  return preserveActive?[queue[0],...favorite,...rest,...postponed]:[...favorite,...rest,...postponed];
 }
 
 // The active deck tracks its deferred cards in FIFO order.
