@@ -39,8 +39,8 @@ export function createUndoToast({button,title,subtitle,region,onUndo,placement='
     generation++;if(timer!==null)unschedule(timer);timer=null;animation?.cancel();animation=null;record=null;button.hidden=true;button.disabled=false;
     if(notify)onIdle();
   }
-  function dismiss(){
-    if(!record||working)return;
+  function dismiss(force=false){
+    if(!record||(working&&!force))return;
     if(timer!==null)unschedule(timer);timer=null;record=null;button.disabled=false;
     animation?.cancel();animation=null;
     if(reducedMotion()||!button.animate){button.hidden=true;onIdle();return;}
@@ -59,7 +59,7 @@ export function createUndoToast({button,title,subtitle,region,onUndo,placement='
     expire();if(!record||working||!canUndo())return;
     const current=record;working=true;if(timer!==null)unschedule(timer);timer=null;
     button.disabled=true;title.textContent='Undoing…';subtitle.textContent='Please wait';button.setAttribute('aria-label','Undoing last action');
-    try{await onUndo(current);if(record===current)dismiss();}
+    try{await onUndo(current);if(record===current)dismiss(true);}
     catch(error){if(record===current){label();arm();}onError(error);}
     finally{working=false;button.disabled=false;onIdle();}
   };
