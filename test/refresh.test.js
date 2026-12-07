@@ -1257,10 +1257,14 @@ test('stack count shows the selected scope unread total independently of buffere
   r.run("selected='folder:'+JSON.stringify(['Fixture']);scopeFeeds=['1'];options()");assert.equal(r.get('count').textContent,'80');assert.equal(r.get('scopeTitle').textContent,'Fixture');
 });
 
-test('All Unread fetches the favorite folder and its descendants through exhaustion before other feeds',async()=>{
+test('All Unread prioritizes the favorite folder, keeps other feeds queued, and defers across the full stack',async()=>{
   const r=await reader();
   r.run(`settings.favoriteFolder=()=> 'folder:["Newsletters"]'`);
-  const account={feeds:{1:{nt:1},2:{nt:1},3:{nt:1}},folders:[{Blogs:[1]},{Newsletters:[2,{Weekly:[3]}]}]};
+  const account={feeds:{
+    1:{feed_title:'Blogs',active:true,nt:1},
+    2:{feed_title:'Daily',active:true,nt:1},
+    3:{feed_title:'Weekly',active:true,nt:1}
+  },folders:[{Blogs:[1]},{Newsletters:[2,{Weekly:[3]}]}]};
   const older={...story('older'),story_feed_id:'1',story_timestamp:100};
   const newsletters=[{...story('daily'),story_feed_id:'2',story_timestamp:300},{...story('weekly'),story_feed_id:'3',story_timestamp:400}];
   r.requests[0].resolve(account);await flush();
@@ -1268,22 +1272,21 @@ test('All Unread fetches the favorite folder and its descendants through exhaust
   r.requests[1].resolve({stories:newsletters.slice(0,1),has_more:true});await flush();
   assert.equal(r.requests[2].path,'stories?page=2&order=oldest&feed=2&feed=3');
   r.requests[2].resolve({stories:newsletters.slice(1),has_more:false});await flush();
+  assert.equal(r.requests[3].path,'stories?page=1&order=oldest&feed=1');
+  r.requests[3].resolve({stories:[older],has_more:false});await flush();
+
   assert.equal(r.title(),'Story daily');
   assert.equal(r.get('scopeTitle').textContent,'All Unread');
   assert.equal(r.get('count').textContent,'3');
-  assert.equal(r.requests.length,3);
+  assert.equal(r.run("stories.map(story=>story.story_hash).join(',')"),'daily,weekly,older');
 
-  const first=r.run("act('read',0,{refill:false})");await flush();
-  r.requests[3].resolve({code:1});await first;
+  await r.run("dragging=gestureActive=true;act('defer',0,{axis:'down',dy:150})");
   assert.equal(r.title(),'Story weekly');
-  const last=r.run("act('read')");await flush();
-  r.requests[4].resolve({code:1});await last;
-  assert.equal(r.requests[5].path,'feeds');
-  r.requests[5].resolve(account);await flush();
-  assert.equal(r.requests[6].path,'stories?page=1&order=oldest&feed=1');
-  r.requests[6].resolve({stories:[older],has_more:false});await flush();
+  assert.equal(r.run("stories.map(story=>story.story_hash).join(',')"),'weekly,older,daily');
+  await r.run("dragging=gestureActive=true;act('defer',0,{axis:'down',dy:150})");
   assert.equal(r.title(),'Story older');
-  assert.equal(r.get('count').textContent,'1');
+  assert.equal(r.run("stories.map(story=>story.story_hash).join(',')"),'older,daily,weekly');
+  assert.equal(r.get('count').textContent,'3');
 });
 
 test('resuming an article shows its exact card byline and dismisses the banner on the first action',async()=>{
