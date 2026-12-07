@@ -1,6 +1,14 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl,feedHomepage,articleImageKey,flickrImage,isXkcdComicImage,newsletterImageSource,shortPostKind,untitledPostHeading} from '../public/logic.js';
+import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl,feedHomepage,articleImageKey,inlineEmojiText,flickrImage,isXkcdComicImage,newsletterImageSource,shortPostKind,untitledPostHeading} from '../public/logic.js';
+
+test('publisher emoji images become inline Unicode characters without converting ordinary images',()=>{
+  const hand='👋🏽';
+  assert.equal(inlineEmojiText({className:'emoji',alt:hand,src:'https://s.w.org/images/core/emoji/16.0.1/svg/1f44b-1f3fd.svg'}),hand);
+  assert.equal(inlineEmojiText({className:'',alt:hand,src:'https://twemoji.maxcdn.com/v/latest/svg/1f44b.svg'}),hand);
+  assert.equal(inlineEmojiText({className:'emoji',alt:'newsletter logo',src:'https://example.com/logo.png'}),null);
+  assert.equal(inlineEmojiText({className:'publisher-avatar',alt:hand,src:'https://example.com/avatar.png'}),null);
+});
 
 test('Flickr feed photos match across CDN sizes and original-image secrets',()=>{
   const feed='https://live.staticflickr.com/65535/55682365356_b79b5fc0b8_m.jpg';

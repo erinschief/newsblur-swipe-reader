@@ -8,7 +8,7 @@ import {extractArticle,raindropStory,raindropScopes} from './article-reader.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose,bindStackCount} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindNativePickerOptions,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
-import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,isGeneratedArticleImage,isAuthorPortraitImage,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
+import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,inlineEmojiText,isGeneratedArticleImage,isAuthorPortraitImage,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
 import {appendUnread,libraryOptions,feedFolderPaths,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope,prioritizeFolder} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
@@ -530,6 +530,11 @@ function mergeSectionDividers(fragment){
 function copyArticleNode(node,parent,base,source,descriptions,newsletter){
   if(node.nodeType===3){parent.append(document.createTextNode(node.textContent));return;}
   if(node.nodeType!==1||droppedTags.has(node.tagName))return;
+  if(node.tagName==='IMG'){
+    const emoji=inlineEmojiText({className:node.getAttribute('class'),alt:node.getAttribute('alt'),
+      src:node.getAttribute('src')||node.getAttribute('data-src')});
+    if(emoji){parent.append(document.createTextNode(emoji));return;}
+  }
   if(!source&&node.tagName==='A'&&(node.getAttribute('role')==='doc-backlink'||
     /^#(?:fnref|footnote-ref|cite_ref)/i.test(node.getAttribute('href')||'')))return;
   const section=source&&newsletter!=='html'&&isBoxedArticleSection(node);

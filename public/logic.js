@@ -117,6 +117,14 @@ export function flickrImage(value){
   try{return flickrRendition(articleImageSource(value));}catch{return null;}
 }
 
+export function inlineEmojiText({className='',alt='',src=''}={}){
+  const text=String(alt||'').trim();
+  if(!text||!/[\\p{Extended_Pictographic}\\p{Regional_Indicator}\\u20e3]/u.test(text))return null;
+  const marked=String(className).split(/\\s+/).some(name=>/^(?:emoji|wp-smiley|emojione)$/i.test(name));
+  const emojiAsset=/(?:twemoji|emojione|\\/images\\/core\\/emoji\\/|\\/emoji(?:s)?\\/)/i.test(String(src));
+  return marked||emojiAsset?text:null;
+}
+
 export function articleImageKey(value){
   try{
     const url=articleImageSource(value);
