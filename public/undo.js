@@ -20,8 +20,8 @@ export function animateUndoToastExit(button,reducedMotion=false,placement='botto
   if(reducedMotion||!button.animate)return null;
   const direction=placement==='top'?-1:1,distance=button.offsetHeight+65;
   const animation=button.animate([
-    {transform:'translate(-50%,0px) rotate(0deg)',opacity:.85},
-    {transform:`translate(-50%,${direction*distance}px) rotate(${direction*5}deg)`,opacity:0}
+    {transform:'translate(-50%,0px) rotate(0deg)'},
+    {transform:`translate(-50%,${direction*distance}px) rotate(${direction*5}deg)`}
   ],{duration:220,fill:'forwards',easing:'cubic-bezier(.4,0,1,1)'});
   animation.finished?.catch(()=>{});return animation;
 }
