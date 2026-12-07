@@ -119,9 +119,10 @@ export function flickrImage(value){
 
 export function inlineEmojiText({className='',alt='',src=''}={}){
   const text=String(alt||'').trim();
-  if(!text||!/[\\p{Extended_Pictographic}\\p{Regional_Indicator}\\u20e3]/u.test(text))return null;
-  const marked=String(className).split(/\\s+/).some(name=>/^(?:emoji|wp-smiley|emojione)$/i.test(name));
-  const emojiAsset=/(?:twemoji|emojione|\\/images\\/core\\/emoji\\/|\\/emoji(?:s)?\\/)/i.test(String(src));
+  if(!text||!/[ \p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(text))return null;
+  const marked=String(className).split(/\s+/).some(name=>/^(?:emoji|wp-smiley|emojione)$/i.test(name));
+  const source=String(src).toLowerCase();
+  const emojiAsset=['twemoji','emojione','/images/core/emoji/','/emoji/','/emojis/'].some(part=>source.includes(part));
   return marked||emojiAsset?text:null;
 }
 
