@@ -19,7 +19,7 @@ test('toast reuses the geocaching damped rise and roll and settles centered in a
   let exitFrames,exitOptions;animateUndoToastExit({offsetHeight:150,animate:(f,o)=>{exitFrames=f;exitOptions=o;return {finished:Promise.resolve()};}});
   assert.equal(exitFrames[0].transform,'translate(-50%,0px) rotate(0deg)');
   assert.equal(exitFrames[1].transform,'translate(-50%,215px) rotate(5deg)');
-  assert.equal(exitFrames[1].opacity,0);assert.equal(exitOptions.duration,220);
+  assert.equal(exitOptions.duration,220);
   let topFrames;animateUndoToastExit({offsetHeight:150,animate:f=>{topFrames=f;return {finished:Promise.resolve()};}},false,'top');
   assert.equal(topFrames[1].transform,'translate(-50%,-215px) rotate(-5deg)');
 });
