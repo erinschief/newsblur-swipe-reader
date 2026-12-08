@@ -15,6 +15,7 @@ import * as undo from '../public/undo.js';
 import * as offlineModule from '../public/offline.js';
 import * as raindrop from '../public/raindrop-settings.js';
 import * as articleReader from '../public/article-reader.js';
+import {parseDocument} from '../public/vendor/defuddle.js';
 
 class Element{
   constructor(tag='div'){this.tagName=tag;this.children=[];this.dataset={};this.style={};this.attributes={};this.value='';this.offsetHeight=320;const names=new Set();this.classList={toggle:(name,on)=>on?names.add(name):names.delete(name),add:(...values)=>values.forEach(name=>names.add(name)),remove:(...values)=>values.forEach(name=>names.delete(name)),contains:name=>names.has(name)};}
@@ -40,7 +41,7 @@ class Element{
 const metadata=count=>({feeds:{1:{feed_title:'Fixture feed',active:true,nt:count}},folders:[{Fixture:[1]}]});
 const story=hash=>({story_hash:hash,story_feed_id:'1',story_title:'Story '+hash,story_timestamp:100,read_status:0,story_content:'<p>'+'Test article. '.repeat(100)+'</p>'});
 const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
-async function reader({demo=false,share,updating=false,offlineBackend,online=true,deviceStorage:providedStorage,animateCount=false,raindropService}={}){
+async function reader({demo=false,share,updating=false,offlineBackend,online=true,deviceStorage:providedStorage,animateCount=false,raindropService,DOMParser:CustomDOMParser}={}){
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
   const trainingDialog=get('training');
   trainingDialog.showModal=()=>{trainingDialog.open=true;};
@@ -52,7 +53,7 @@ async function reader({demo=false,share,updating=false,offlineBackend,online=tru
   if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
   const storage=providedStorage||{getItem:()=>null,setItem:()=>{},removeItem:()=>{}},sessionValues=new Map();
   const session={getItem:key=>sessionValues.get(key)||null,setItem:(key,value)=>sessionValues.set(key,value),removeItem:key=>sessionValues.delete(key)};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...offlineModule,...raindrop,...articleReader,bindRaindrop:args=>raindropService?{service:raindropService,refresh:()=>{},syncing:false}:raindrop.bindRaindrop(args),bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createElementNS:(namespace,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...offlineModule,...raindrop,...articleReader,bindRaindrop:args=>raindropService?{service:raindropService,refresh:()=>{},syncing:false}:raindrop.bindRaindrop(args),bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createElementNS:(namespace,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:CustomDOMParser||class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
   const countFrames=new Map();
   if(animateCount){
     let frame=0;
@@ -165,6 +166,83 @@ test('Substack stories skip the separate feed cover on hosted and custom publica
     }));
   })()`);
   assert.equal(covers,'[[false,false],[false,false],[false,false],[true,true]]');
+});
+
+test('archivedLeadImage skips meta social cards and site header banners absent from article content, while keeping real hero photos',async()=>{
+  const RealDOMParser=class{parseFromString(html){return parseDocument(html,'https://www.dgriffinjones.com/extraordinary/i-was-wrong-about-the-iphone-air.html');}};
+  const r=await reader({demo:true,DOMParser:RealDOMParser});
+  const results=r.run(`(()=>{
+    const base='https://www.dgriffinjones.com/extraordinary/i-was-wrong-about-the-iphone-air.html';
+    const blogCard='https://www.dgriffinjones.com/assets/extraordinary-card.png';
+    const heroOg='https://cdn.example/photos/iphone-air-hero.jpg?w=1200';
+    const heroInline='https://cdn.example/photos/iphone-air-hero.jpg?w=800';
+    const metaOnlyHtml=\`<!doctype html><html><head>
+      <meta property="og:image" content="\${blogCard}">
+      <meta name="twitter:image" content="\${blogCard}">
+    </head><body>
+      <header><a href="/extraordinary/"><img src="\${blogCard}" alt="D. Griffin Jones - Extra Ordinary"></a></header>
+      <main><article><h1>I Was Wrong About The iPhone Air</h1><p>It's not what you think! As anyone who has listened to any of my podcasts is aware, I formulate strong opinions very quickly.</p></article></main>
+    </body></html>\`;
+    const heroHtml=\`<!doctype html><html><head>
+      <meta property="og:image" content="\${heroOg}">
+    </head><body>
+      <header><a href="/"><img src="\${blogCard}" alt="Site logo"></a></header>
+      <main><article><figure><picture><source srcset="\${heroInline} 800w, \${heroOg} 1200w"><img src="\${heroInline}" alt="iPhone Air"></picture></figure><p>Real editorial article with a hero photo inside the story body.</p></article></main>
+    </body></html>\`;
+    const staleStory={story_permalink:base,story_content:'<p>Essay text.</p>',leadImage:blogCard};
+    const verifiedStory={story_permalink:base,story_content:'<p>Essay text.</p>',leadImage:heroOg,leadImageVerified:true};
+    return JSON.stringify([
+      archivedLeadImage(metaOnlyHtml,base),
+      archivedLeadImage(heroHtml,base),
+      storyBodyState(staleStory).leadImage??null,
+      storyBodyState(verifiedStory).leadImage??null,
+      offlineImageUrls(staleStory),
+      offlineImageUrls(verifiedStory)
+    ]);
+  })()`);
+  assert.equal(results,JSON.stringify([
+    '',
+    'https://cdn.example/photos/iphone-air-hero.jpg?w=1200',
+    null,
+    'https://cdn.example/photos/iphone-air-hero.jpg?w=1200',
+    [],
+    ['https://cdn.example/photos/iphone-air-hero.jpg?w=1200']
+  ]));
+});
+
+test('un-inlined feed covers absent from the archived article content or repeated across a feed are suppressed',async()=>{
+  const RealDOMParser=class{parseFromString(html){return parseDocument(html,'https://www.dgriffinjones.com/extraordinary/i-was-wrong-about-the-iphone-air.html');}};
+  const r=await reader({demo:false,DOMParser:RealDOMParser});
+  await flush();
+  const base='https://www.dgriffinjones.com/extraordinary/i-was-wrong-about-the-iphone-air.html';
+  const banner='https://www.dgriffinjones.com/assets/extraordinary-card.png';
+  r.requests[0].resolve(metadata(1));await flush();
+  const feedReq=r.requests.find(req=>req.path.startsWith('stories'));
+  feedReq.resolve({stories:[{
+    story_hash:'1:dgj-1',story_feed_id:'1',story_title:'I Was Wrong About The iPhone Air',
+    story_permalink:base,story_timestamp:100,read_status:0,
+    story_content:'<p>It is not what you think! As anyone who has listened to any of my podcasts is aware, I formulate strong opinions very quickly. '.repeat(4)+'</p>',
+    image_urls:[banner]
+  }]});
+  await flush();
+  const pageReq=r.requests.find(req=>req.path.startsWith('article-page?hash=1%3Adgj-1'));
+  assert.ok(pageReq,'un-inlined feed cover should be verified against archived article HTML');
+  pageReq.resolve(`<!doctype html><html><head><meta property="og:image" content="${banner}"></head><body><header><a href="/extraordinary/"><img src="${banner}"></a></header><main><article><p>It is not what you think! As anyone who has listened to any of my podcasts is aware, I formulate strong opinions very quickly.</p></article></main></body></html>`);
+  await flush();
+  const checked=r.run(`(()=>{
+    const thumb=Array.from(content.children).find(n=>n.className==='thumbnail');
+    return JSON.stringify([Boolean(thumb?.hidden),articleCover(stories[0])??null,stories[0].coverVerified,stories[0].rejectedCovers]);
+  })()`);
+  assert.equal(checked,JSON.stringify([true,null,true,['www.dgriffinjones.com/assets/extraordinary-card.png']]));
+
+  // Repeated non-inline cover across two stories in the same feed is suppressed synchronously.
+  const repeated=r.run(`(()=>{
+    const s1={story_hash:'2:a',story_feed_id:'2',story_permalink:'https://blog.example/a',story_content:'<p>Post A.</p>',image_urls:['https://blog.example/header.png']};
+    const s2={story_hash:'2:b',story_feed_id:'2',story_permalink:'https://blog.example/b',story_content:'<p>Post B.</p>',image_urls:['https://blog.example/header.png']};
+    stories=[s1,s2];
+    return JSON.stringify([articleCover(s1)??null,articleCover(s2)??null]);
+  })()`);
+  assert.equal(repeated,'[null,null]');
 });
 
 test('article cleanup removes flattened follow cards and standalone related lists without losing neighboring content',async()=>{
