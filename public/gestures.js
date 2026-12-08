@@ -3,7 +3,7 @@ import {direction,releaseAction,threshold} from './logic.js';
 export function bindFocusInput(document){
   const root=document.documentElement;
   if(!root)return ()=>{};
-  const pointer=()=>{root.dataset.focusInput='pointer';};
+  const pointer=()=>{if(root.dataset.focusInput!=='pointer')root.dataset.focusInput='pointer';};
   for(const type of ['pointerdown','touchstart'])document.addEventListener(type,pointer,{capture:true,passive:true});
   document.addEventListener('click',event=>{if(event.detail>0)pointer();},true);
   document.addEventListener('keydown',event=>{
@@ -128,10 +128,10 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
   function blockClick(){if(active.tapTarget)blockedClick={target:active.tapTarget,link:active.link,until:Date.now()+1000};}
   function begin(id,x,y,target,kind){
     blockedClick=null;
+    if(!canStart({x,y,target})||ignored(target))return;
     // Read the fixed home-bar guard once at gesture start, never while tracking.
     const safeArea=document.getElementById?.('gestureSafeArea')?.getBoundingClientRect();
     if(safeArea&&safeArea.bottom>safeArea.top&&y>=safeArea.top&&y<=safeArea.bottom)return;
-    if(!canStart({x,y,target})||ignored(target))return;
     const selection=selectedRanges(document);if(insideSelection(selection,x,y))return;
     const link=target?.closest?.('a');
     active={id,x,y,axis:null,kind,pullAllowed:false,downAllowed:false,verticalMode:null,selection,startedAt:Date.now(),link,tapTarget:imageTarget(target)||link};onStart({x,y});active.pullAllowed=canPullUp();active.downAllowed=canPullDown();
@@ -182,11 +182,15 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     if(!active||active.id!==id)return;
     if(cancelForSelection())return;
     const dx=x-active.x,dy=y-active.y;
+    // Fast flicks can cross threshold on release even when Safari coalesced
+    // touchmove samples. Resolve the horizontal axis from the release sample.
+    const axis=active.axis||direction(dx,dy,horizontalDistance,horizontalBias);
     const pull=active.verticalMode==='up'&&active.pullAllowed&&canPullUp();
     const down=active.verticalMode==='down'&&active.downAllowed&&canPullDown();
-    const action=pull?(dy<=-threshold?'read':null):down?(dy>=threshold?'defer':null):releaseAction(dx,active.axis);
-    const tap=onTap&&active.tapTarget&&!active.axis&&Math.hypot(dx,dy)<16&&Date.now()-active.startedAt<=400?active.tapTarget:null;
+    const action=pull?(dy<=-threshold?'read':null):down?(dy>=threshold?'defer':null):releaseAction(dx,axis);
+    const tap=onTap&&active.tapTarget&&!axis&&Math.hypot(dx,dy)<16&&Date.now()-active.startedAt<=400?active.tapTarget:null;
     const link=active.link;
+    if(action)blockClick();
     clearActive();
     if(tap&&onTap(tap)){
       blockedClick={target:tap,link,until:Date.now()+1000};
@@ -228,7 +232,15 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     if(active?.kind==='pointer')move(event.pointerId,event.clientX,event.clientY,event);
   });
   surface.addEventListener('pointerup',event=>{
-    if(active?.kind==='pointer')finish(event.pointerId,event.clientX,event.clientY,event);
+    if(active?.kind==='pointer'){finish(event.pointerId,event.clientX,event.clientY,event);return;}
+    // On iOS WebKit, touch pointerup fires before touchend and carries transient
+    // user activation even when a post-drag touchend does not.
+    if(active?.kind==='touch'&&event.pointerType==='touch'&&event.isPrimary!==false&&!active.verticalMode&&
+       document.defaultView?.navigator?.userActivation?.isActive){
+      const dx=event.clientX-active.x,dy=event.clientY-active.y;
+      const axis=active.axis||direction(dx,dy,horizontalDistance,horizontalBias);
+      if(releaseAction(dx,axis)==='share')finish(active.id,event.clientX,event.clientY,event);
+    }
   });
   surface.addEventListener('pointercancel',event=>{
     if(active?.kind==='pointer'&&active.id===event.pointerId)cancel();

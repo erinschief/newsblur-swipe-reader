@@ -9,7 +9,6 @@ export function requestSignal(caller,deadline){
 }
 const NB='https://www.newsblur.com';
 const KEYS={client:'fieldnotes.oauth.client',pending:'fieldnotes.oauth.pending',tokens:'fieldnotes.oauth.tokens'};
-export const registrationUrl='https://www.newsblur.com/api';
 export function parseReturn(value){
   const raw=value.trim();
   const fragment=raw.includes('#')?raw.slice(raw.indexOf('#')+1):raw;

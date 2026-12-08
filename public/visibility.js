@@ -45,22 +45,33 @@ export function publicationDate(story){
   const date=new Date(normalized);return Number.isNaN(+date)?null:date;
 }
 export const storyDetailsSeparator=' · ';
+const numberWords=['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve'];
+const calendarFormatters=new Map(),relativeFormatters=new Map(),actualFormatters=new Map();
+function cached(map,key,create){
+  let value=map.get(key);
+  if(!value){
+    if(map.size>=32)map.clear();
+    value=create();
+    map.set(key,value);
+  }
+  return value;
+}
 export function publicationLabel(story,locale,timezone,now=new Date()){
   const date=publicationDate(story);if(!date)return '';
-  const zone=timezone?{timeZone:timezone}:{};
+  const zone=timezone?{timeZone:timezone}:{},zoneKey=timezone||'';
   // Compare calendar days in the display timezone, including 23/25-hour DST days.
-  const calendar=new Intl.DateTimeFormat('en-US-u-ca-gregory-nu-latn',{year:'numeric',month:'numeric',day:'numeric',...zone});
+  const calendar=cached(calendarFormatters,zoneKey,()=>new Intl.DateTimeFormat('en-US-u-ca-gregory-nu-latn',{year:'numeric',month:'numeric',day:'numeric',...zone}));
   const day=value=>{const parts=Object.fromEntries(calendar.formatToParts(value).map(part=>[part.type,part.value]));return Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day))/86400000;};
   const age=day(now)-day(date),recent=age===0||age===1;
   const distance=Math.abs(age),unit=distance<7?'day':distance<28?'week':distance<365?'month':'year';
   const divisor={day:1,week:7,month:30.4375,year:365.25}[unit];
-  const formatter=new Intl.RelativeTimeFormat(locale,{numeric:unit==='day'?'auto':'always'});
+  const numeric=unit==='day'?'auto':'always';
+  const formatter=cached(relativeFormatters,(locale||'')+'|'+numeric,()=>new Intl.RelativeTimeFormat(locale,{numeric}));
   let relative=formatter.format(-Math.sign(age)*Math.round(distance/divisor),unit);
   if(/^en(?:-|$)/i.test(formatter.resolvedOptions().locale)){
-    const words=['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve'];
-    relative=relative.replace(/\b([1-9]|1[0-2])\b/g,number=>words[Number(number)]);
+    relative=relative.replace(/\b([1-9]|1[0-2])\b/g,number=>numberWords[Number(number)]);
   }
   relative=relative.charAt(0).toLocaleUpperCase(locale)+relative.slice(1);
-  const actual=date.toLocaleString(locale,{month:'short',day:'numeric',year:'numeric',...(recent?{hour:'numeric',minute:'2-digit'}:{}),...zone});
-  return relative+storyDetailsSeparator+actual;
+  const actualFormatter=cached(actualFormatters,(locale||'')+'|'+zoneKey+'|'+(recent?1:0),()=>new Intl.DateTimeFormat(locale,{month:'short',day:'numeric',year:'numeric',...(recent?{hour:'numeric',minute:'2-digit'}:{}),...zone}));
+  return relative+storyDetailsSeparator+actualFormatter.format(date);
 }

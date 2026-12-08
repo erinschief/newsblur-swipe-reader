@@ -39,6 +39,12 @@ test('manifest and HTML keep installation within the project site',async()=>{
   assert.match(html,/rel="icon" href="\.\/on-deck\.svg"/);
   assert.match(html,/<svg class="mark"[^>]*fill="none" stroke="currentColor"[^>]*aria-hidden="true"/);
   assert.match(html,/Content-Security-Policy/);
+  const shareSvg=html.match(/<button id="share"[\s\S]*?(<svg[\s\S]*?<\/svg>)/)?.[1];
+  const retrySvg=html.match(/<button id="shareRetry"[\s\S]*?(<svg[\s\S]*?<\/svg>)/)?.[1];
+  assert.ok(shareSvg&&retrySvg,'share and shareRetry buttons must both include share SVGs');
+  assert.equal(retrySvg,shareSvg,'shareRetry must use the exact same rounded U share icon as #share');
+  assert.match(shareSvg,/M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8/);
+  assert.doesNotMatch(html,/M6 11H4v10h16V11h-2/);
 });
 
 test('only approved article images are cached offline, without credentials, and removed after eviction',async()=>{

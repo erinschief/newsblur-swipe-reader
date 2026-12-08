@@ -33,7 +33,8 @@ export function readingTimeLabel(text){
   return words?Math.max(1,Math.ceil(words/225))+' min read':'';
 }
 
-export function knownAuthor(value){const author=typeof value==='string'?value.trim():'';return /^unknown(?: author)?$/i.test(author)?'':author;}
+function knownAuthor(value){const author=typeof value==='string'?value.trim():'';return /^unknown(?: author)?$/i.test(author)?'':author;}
+function normalizeName(value){return String(value||'').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();}
 
 export function decodeStoryTitle(title='',document=globalThis.document){
   if(typeof title!=='string')return '';
@@ -91,17 +92,14 @@ export function isAuthorPortraitImage({src='',alt='',title='',context='',authors
   if(marker.test(path)||explicit.test(description))return true;
   const metadata=String(context||'');
   if(marker.test(metadata))return true;
-  const normalize=value=>String(value||'').normalize('NFKC').toLocaleLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-  const candidate=normalize(description);
+  const candidate=normalizeName(description);
   if(!candidate)return false;
   return (Array.isArray(authors)?authors:[authors]).filter(Boolean).some(author=>{
-    const name=normalize(author);
+    const name=normalizeName(author);
     if(!name)return false;
-    const namedPortrait=candidate===('photo of '+name)||candidate===('portrait of '+name)||
+    return candidate===('photo of '+name)||candidate===('portrait of '+name)||
       candidate===('headshot of '+name)||candidate===('profile photo of '+name)||
       candidate===('profile picture of '+name)||candidate===('avatar of '+name);
-    return namedPortrait||candidate===name&&marker.test(metadata);
   });
 }
 
@@ -212,13 +210,14 @@ export function shortPostKind(story,feed={}){
   return '';
 }
 
+const sentenceSegmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'sentence'}):null;
 export function untitledPostHeading(text){
   const [first,following]=text.trim().split(/\r?\n[ \t]*\r?\n/,2);
   if(!first)return '';
   if(following&&!first.includes('\n'))return first.trim();
   const line=first.replace(/\s+/g,' ').trim();
-  if(typeof Intl.Segmenter==='function'){
-    return [...new Intl.Segmenter(undefined,{granularity:'sentence'}).segment(line)][0]?.segment.trim()||line;
+  if(sentenceSegmenter){
+    for(const {segment} of sentenceSegmenter.segment(line))return segment.trim()||line;
   }
   return line.split(/(?<=[.!?])\s+/,1)[0];
 }
@@ -237,9 +236,8 @@ export function isNewsletter(story={},feed={}){
 export function articleAuthor(story,feed={}){
   if(isNewsletter(story,feed))return '';
   const author=knownAuthor(story.story_authors),title=feed.feed_title||story.publisher||'';
-  const normalize=value=>value.normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-  const name=normalize(author);
-  return name&&(' '+normalize(title)+' ').includes(' '+name+' ')?'':author;
+  const name=normalizeName(author);
+  return name&&(' '+normalizeName(title)+' ').includes(' '+name+' ')?'':author;
 }
 export function articleUrl(story,feed={}){
   if(isNewsletter(story,feed)){

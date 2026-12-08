@@ -556,7 +556,9 @@ test('successful sharing can undo its read state without sharing twice; cancella
 
 test('a denied share swipe offers a tap and leaves the story unread until that tap shares successfully',async()=>{
   const attempts=[];
+  let disabledAtShareCall=null;
   const r=await reader({demo:true,share:async data=>{
+    disabledAtShareCall=r.get('share').disabled;
     attempts.push(data.url);
     if(attempts.length===1)throw new DOMException('Swipe has no activation','NotAllowedError');
   }});
@@ -567,6 +569,7 @@ test('a denied share swipe offers a tap and leaves the story unread until that t
     card.handlers[type]({touches:type==='touchend'?[]:[touch],changedTouches:[touch],target:card,cancelable:true,preventDefault(){}});
   }
   gesture('touchstart',295);gesture('touchmove',145);gesture('touchend',145);
+  assert.equal(disabledAtShareCall,false,'navigator.share must run synchronously before disabling controls');
   await flush();
   assert.equal(r.title(),initial);
   assert.equal(r.run('menu.total'),3);
