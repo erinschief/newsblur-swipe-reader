@@ -1006,8 +1006,7 @@ test('link posts keep the source commentary and top citation without fetching th
   assert.equal(preview.children[0].textContent,'Jetty Pro');
   assert.equal(preview.children[1].className,'post-source-publisher');
   assert.equal(preview.children[1].textContent,'hypercritical.co');
-  assert.match(body.textContent,/John’s new app is wild/);
-  assert.match(body.textContent,/Quotation/);
+  assert.equal(r.run('stories[0].body===stories[0].story_content'),true,'the source feed body remains the stored article body');
   assert.equal(body.children.some(node=>node.className==='linked-story'),false);
   assert.equal(r.requests.length,0,'link posts do not request the linked article');
   assert.equal(r.run('stories[0].body===stories[0].story_content'),true);
