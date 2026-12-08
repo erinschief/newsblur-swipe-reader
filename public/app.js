@@ -1859,9 +1859,8 @@ function prepare(s,{manual=false}={}){
   }
   if(!navigator.onLine)return Promise.resolve(s);
   const preferFullText=manual||feedTextMode(s)==='full';
-  const preferFullText=manual||feedTextMode(s)==='full';
-  const feed=s.story_content??'',feedBody=post||manual?undefined:preferredFeedBody(s,kind);
-  const needsText=!demo&&(post?!cachedLinkedText:!feedBody);
+  const feedBody=manual?undefined:preferredFeedBody(s,kind);
+  const needsText=!demo&&!feedBody;
   if(s.offlineReady&&s.body!==undefined&&(!post||s.linkedTextChecked)&&(!feedBody||s.body===feedBody||prefersFeedText(s))&&
      (!needsText||!s.textFailed&&extractedText(stripExtractedConsent(s.body),feed))){
     if(manual)rememberFeedTextMode(s,'full');
@@ -1874,14 +1873,13 @@ function prepare(s,{manual=false}={}){
   }
   if(!request||(request.retryAt<=Date.now()&&canRetryText())){
     const previous=request,failures=previous?.failures||0;
-    const fetchingText=needsText&&!cachedLinkedText;
+    const fetchingText=needsText;
     request=(async()=>{
       preparing++;
       try{
-        let body=cachedLinkedText||(feedBody??feed);
+        let body=feedBody??feed;
         if(!needsText)s.textFailed=false;
-        if(cachedLinkedText)s.linkedTextChecked=true;
-        else if(needsText){
+        if(needsText){
           let fullText='';
           try{
             const query=new URLSearchParams({hash:s.story_hash});
