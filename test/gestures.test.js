@@ -86,16 +86,17 @@ test('a native picker that retains focus after cancel refreshes on its next page
   assert.deepEqual(applied,['updated']);assert.equal(options.active,true);
 });
 
-function setup({atEnd=false,atTop=false,safeTop,allowLinkStart=false,onTap=null,userActivation=null}={}){
+function setup({atEnd=false,atTop=false,safeTop,allowLinkStart=false,onTap=null,userActivation=null,onShareDebug=null}={}){
   const handlers={},moves=[],actions=[],pulls=[],downPulls=[],releases=[];let resets=0,captures=0,released=0,allowed=true,selection=null;const documentHandlers={};
   const card={ownerDocument:{defaultView:userActivation?{navigator:{userActivation}}:undefined,getSelection:()=>selection,addEventListener:(name,fn)=>documentHandlers[name]=fn,getElementById:()=>safeTop===undefined?null:{getBoundingClientRect:()=>({top:safeTop,bottom:844})}},addEventListener:(name,fn,options)=>handlers[name]={fn,options},setPointerCapture:()=>{captures++;},releasePointerCapture:()=>{released++;}};
-  const controller=bindSwipe(card,{allowLinkStart,onTap,canStart:()=>allowed,onStart:()=>{},onMove:x=>moves.push(x),onCancel:()=>resets++,canPullDown:()=>atTop,onPullDown:d=>downPulls.push(d),canPullUp:()=>atEnd,onPull:d=>pulls.push(d),onRelease:(a,dx,motion)=>{actions.push(a);releases.push({a,dx,motion});}});
+  const controller=bindSwipe(card,{allowLinkStart,onTap,onShareDebug,canStart:()=>allowed,onStart:()=>{},onMove:x=>moves.push(x),onCancel:()=>resets++,canPullDown:()=>atTop,onPullDown:d=>downPulls.push(d),canPullUp:()=>atEnd,onPull:d=>pulls.push(d),onRelease:(a,dx,motion)=>{actions.push(a);releases.push({a,dx,motion});}});
   const fire=(name,props={})=>{let prevented=false;handlers[name].fn({target:card,cancelable:true,preventDefault:()=>prevented=true,...props});return prevented;};
+  const documentFire=(name,props={})=>{let prevented=false;documentHandlers[name]?.({target:card,cancelable:true,preventDefault:()=>prevented=true,...props});return prevented;};
   const point=(x,y=0)=>({identifier:7,clientX:x,clientY:y});
   const start=(x=200,y=0)=>fire('touchstart',{touches:[point(x,y)],changedTouches:[point(x,y)]});
   const move=(x,y=0)=>fire('touchmove',{touches:[point(x,y)]});
   const end=x=>fire('touchend',{touches:[],changedTouches:[point(x)]});
-  return {controller,handlers,card,fire,start,move,end,point,moves,actions,pulls,downPulls,releases,get released(){return released;},setSelection:value=>selection=value,selectionChange:()=>documentHandlers.selectionchange(),setTop:value=>atTop=value,setEnd:value=>atEnd=value,get captures(){return captures;},get resets(){return resets;},disable:()=>allowed=false};
+  return {controller,handlers,card,fire,documentFire,start,move,end,point,moves,actions,pulls,downPulls,releases,get released(){return released;},setSelection:value=>selection=value,selectionChange:()=>documentHandlers.selectionchange(),setTop:value=>atTop=value,setEnd:value=>atEnd=value,get captures(){return captures;},get resets(){return resets;},disable:()=>allowed=false};
 }
 test('Safari touch swipe follows thumb and commits only at release',()=>{
   const s=setup();s.start();assert.equal(s.move(70),true);assert.deepEqual(s.moves,[-130]);assert.deepEqual(s.actions,[]);s.end(70);assert.deepEqual(s.actions,['share']);assert.equal(s.resets,0,'committed release must retain the drag offset for departure');assert.equal(s.handlers.touchmove.options.passive,false);
@@ -105,11 +106,14 @@ test('fast flicks without a locking touchmove and activated touch pointerup comm
   flick.start(220,300);flick.fire('touchend',{touches:[],changedTouches:[flick.point(80,300)]});
   flick.start(220,300);flick.fire('touchend',{touches:[],changedTouches:[flick.point(360,300)]});
   assert.deepEqual(flick.actions,['share','read']);
-  const activated=setup({userActivation:{isActive:true}});
+  const traces=[];
+  const activated=setup({userActivation:{isActive:true},onShareDebug:trace=>traces.push(trace)});
   activated.fire('pointerdown',{pointerType:'touch',isPrimary:true,button:0,pointerId:1,clientX:220,clientY:300});
-  activated.start(220,300);activated.move(80,300);
-  activated.fire('pointerup',{pointerType:'touch',isPrimary:true,pointerId:1,clientX:80,clientY:300});
+  activated.start(220,300);
+  activated.move(80,300);
+  activated.documentFire('pointerup',{pointerType:'touch',isPrimary:true,pointerId:1,clientX:80,clientY:300});
   assert.deepEqual(activated.actions,['share']);
+  assert.equal(traces[0].event,'pointerup');assert.equal(traces[0].pointerUp,true);assert.equal(traces[0].pointerUpActive,true);assert.equal(traces[0].pointerCancel,false);
   activated.fire('touchend',{touches:[],changedTouches:[activated.point(80,300)]});
   assert.deepEqual(activated.actions,['share'],'subsequent touchend must not duplicate share');
 });
