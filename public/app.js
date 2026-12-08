@@ -2785,6 +2785,9 @@ async function act(action,releaseDx=0,motion={},shareRequest=null){
   if(busy||!stories.length)return;
   if(card.dataset.storyHash!==stories[0].story_hash){resetDrag();return;}
   const fromDrag=dragging||gestureActive,s=stories[0];
+  // Preserve direct/test callers; UI handlers normally pass a request that they
+  // started in the trusted input event before this async transaction begins.
+  if(action==='share'&&!shareRequest)shareRequest=beginNativeShare(s,fromDrag);
   dismissShareRetry();
   const bucket=storyScore(s)>0?'ps':'nt';
   const undo=fromDrag||action!=='defer'?{action,story:s,queue:stories.slice(),deferred:[...deferred],deckTurn,scrollY:window.scrollY,nodes:Array.from(content.childNodes||content.children),scope:selected,demo,bucket,bucketBefore:Number(feeds[s.story_feed_id]?.[bucket]||0)}:null;
