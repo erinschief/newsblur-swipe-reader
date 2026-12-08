@@ -1847,9 +1847,18 @@ function extractedText(html,feed){
 }
 function prepare(s,{manual=false}={}){
   if(s?.source==='raindrop')return prepareRaindropStory(s);
-  if(!s||appUpdating||!navigator.onLine)return Promise.resolve(s);
-  const post=linkPost(s),cachedLinkedText=post&&linkedText(s);
-  const kind=shortPostKind(s,feeds[s.story_feed_id]);
+  if(!s||appUpdating)return Promise.resolve(s);
+  const post=linkPost(s),kind=shortPostKind(s,feeds[s.story_feed_id]);
+  const feed=s.story_content??'';
+  // Link posts are commentary with an outbound citation, not requests to inline
+  // the destination article. Keep their feed content and never fetch linked text.
+  if(post){
+    s.body=feed;s.offlineReady=true;s.linkedTextChecked=true;s.textFailed=false;
+    s.offlineImages=offlineImageUrls(s);offline.updateStory(s);
+    return Promise.resolve(s);
+  }
+  if(!navigator.onLine)return Promise.resolve(s);
+  const preferFullText=manual||feedTextMode(s)==='full';
   const preferFullText=manual||feedTextMode(s)==='full';
   const feed=s.story_content??'',feedBody=post||manual?undefined:preferredFeedBody(s,kind);
   const needsText=!demo&&(post?!cachedLinkedText:!feedBody);
@@ -1952,7 +1961,7 @@ function storyBodyState(story){
   const kind=shortPostKind(story,feeds[story.story_feed_id]);
   const view=newsletterView(story),headline=post?null:publisherHeadlines.get(story)||null;
   const leadImage=story.leadImage;
-  return {post,kind,html:post?linkedText(story):storyBodyHtml(story,kind),checked:post&&Boolean(story.linkedTextChecked||story.textFailed),view,headline,
+  return {post,kind,html:post?story.story_content:storyBodyHtml(story,kind),checked:post&&Boolean(story.linkedTextChecked||story.textFailed),view,headline,
     leadImage:!post&&!kind&&!view&&!isSubstackStory(story)&&leadImage&&!isGeneratedArticleImage(leadImage)&&
       !isStoryAuthorPortraitUrl(story,leadImage)?leadImage:undefined};
 }
@@ -2040,36 +2049,20 @@ function appendArticleContinuation(doc,feed){
   return true;
 }
 function renderLinkedStory(body,story,state){
-  const {post,html,checked}=state;
+  const {post}=state;
   const previous=renderedBodies.get(body);
-  let {preview,article}=previous||{};
-  if(!article||previous.post.sourceUrl!==post.sourceUrl||previous.post.targetUrl!==post.targetUrl){
+  let preview=previous?.preview;
+  if(!preview||previous.post.sourceUrl!==post.sourceUrl||previous.post.targetUrl!==post.targetUrl){
     const primary=clean(story.story_content,post.sourceUrl,imageFeedInfo(story).descriptions,doc=>{
       removeLinkPostNavigation(doc,post);removeLeadingPublicationDate(doc,story);
     });
     preview=storyTitleLink('',post.targetUrl);preview.dataset.linkedUrl=post.targetUrl;
-    const linked=document.createElement('section');linked.className='linked-story';linked.dataset.linkedUrl=post.targetUrl;
-    const label=document.createElement('h2');label.className='linked-story-label';label.textContent='Linked article';
-    article=document.createElement('div');
-    linked.append(label,article);body.replaceChildren(preview,primary,linked);
+    formatSourceLink(preview,decodeStoryTitle(story.story_title||'',document)||post.targetHost,post.targetHost);
+    body.replaceChildren(preview,primary);
   }
-  let title=decodeStoryTitle(story.story_title||'',document)||post.targetHost;
-  if(html){
-    article.replaceChildren(clean(html,post.targetUrl,undefined,doc=>{
-      normalizeLinkedMedia(doc,post.targetUrl);
-      const extractedHeading=doc.body.querySelector?.('h1');
-      const extractedTitle=extractedHeading?.textContent.trim()||doc.title?.trim();
-      if(extractedTitle)title=extractedTitle;
-      if(extractedHeading)extractedHeading.remove();
-    }));
-  }else{
-    const note=document.createElement('p');note.className='linked-story-note';
-    note.textContent=checked||demo?'Full text unavailable. Use the preview above to open it.':navigator.onLine?'Loading linked article…':'Full text unavailable offline.';
-    article.replaceChildren(note);
-  }
-  formatSourceLink(preview,title,post.targetHost);
-  renderedBodies.set(body,{...state,preview,article});
+  renderedBodies.set(body,{...state,preview});
 }
+
 function stitchAdjacentImages(fragment){
   let previous=null;
   function mark(image,wrappers,edge,shared){
