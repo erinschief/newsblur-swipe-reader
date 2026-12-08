@@ -1,4 +1,5 @@
 // App shell and explicitly approved article images only. Never cache API/auth traffic.
+// v189 republish trigger: ensure the hosted Pages source refreshes the release.
 const VERSION='fieldnotes-shell-v189';
 // Raindrop collection sync, entirely on device.
 const base=new URL('./',self.location.href);
