@@ -1850,8 +1850,8 @@ function prepare(s,{manual=false}={}){
   if(!s||appUpdating)return Promise.resolve(s);
   const post=linkPost(s),kind=shortPostKind(s,feeds[s.story_feed_id]);
   const feed=s.story_content??'';
-  // Link posts are commentary with an outbound citation, not requests to inline
-  // the destination article. Keep their feed content and never fetch linked text.
+  // Link posts remain feed-native: preserve the source commentary and citation,
+  // but never inline or cache the linked destination article.
   if(post){
     s.body=feed;s.offlineReady=true;s.linkedTextChecked=true;s.textFailed=false;
     s.offlineImages=offlineImageUrls(s);offline.updateStory(s);
