@@ -329,7 +329,8 @@ test('empty-feed copy distinguishes refresh, failure, stale positive counts, and
 
 test('confirmed empty scopes show card-free completion while background checks continue',async()=>{
   const r=await reader();assert.equal(r.title(),'Refreshing feed…');assert.equal(r.get('stage').attributes['aria-busy'],'true');assert.equal(r.get('stage').dataset.depth,'4');assert.equal(r.get('stage').classList.contains('shuffling'),true);
-  r.requests[0].resolve(metadata(0));await flush();assert.equal(r.title(),'Stack cleared');assert.equal(r.get('stage').classList.contains('refreshing'),false);assert.equal(r.get('stage').classList.contains('shuffling'),false);
+  r.requests[0].resolve(metadata(0));await flush();assert.equal(r.title(),'Stack cleared');
+  assert.equal(r.get('feedReadNote').textContent,'No unread stories.');assert.equal(r.get('stage').classList.contains('refreshing'),false);assert.equal(r.get('stage').classList.contains('shuffling'),false);
   const pending=r.retry();assert.equal(r.title(),'Stack cleared');assert.equal(r.get('stage').hidden,true);assert.equal(r.get('count').textContent,'0');assert.equal(r.get('cardContent').children.some(child=>child.tagName==='button'),false);
   r.requests[1].resolve(metadata(0));await pending;assert.equal(r.title(),'Stack cleared');assert.equal(r.get('stage').attributes['aria-busy'],'false');
 });
