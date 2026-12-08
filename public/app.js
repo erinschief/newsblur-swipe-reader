@@ -121,7 +121,7 @@ function offlineImageUrls(s){
   const post=linkPost(s),email=newsletterBody(s),kind=shortPostKind(s,feeds[s.story_feed_id]),authors=storyAuthorNames(s);
   const urls=post||email||kind||isSubstackStory(s)?[]:[s.leadImage,...(s.image_urls||[])].filter(Boolean)
     .filter(url=>!isStoryAuthorPortraitUrl(s,url,authors));
-  const bodies=post?[[s.story_content,post.sourceUrl],[linkedText(s),post.targetUrl]]:[[storyBodyHtml(s,kind),s.story_permalink]];
+  const bodies=post?[[s.story_content,post.sourceUrl]]:[[storyBodyHtml(s,kind),s.story_permalink]];
   for(const [html,base] of bodies){
     if(!html)continue;
     const doc=new DOMParser().parseFromString(html,'text/html');
