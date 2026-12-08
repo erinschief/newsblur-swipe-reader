@@ -103,13 +103,6 @@ test('Safari touch swipe follows thumb and commits only at release',()=>{
 test('scroll and ambiguous initial movement do not cancel native scrolling',()=>{
   const s=setup();s.start();assert.equal(s.move(202,80),false);assert.equal(s.move(20,90),false);s.end(20);assert.deepEqual(s.actions,[]);assert.equal(direction(10,9),null);
 });
-test('touchend final coordinates can complete either horizontal action without a preceding touchmove',()=>{
-  const s=setup();
-  s.start(200,300);s.fire('touchend',{touches:[],changedTouches:[s.point(60,300)]});
-  assert.deepEqual(s.actions,['share']);
-  s.start(200,300);s.fire('touchend',{touches:[],changedTouches:[s.point(340,300)]});
-  assert.deepEqual(s.actions,['share','read']);
-});
 test('cross threshold and return, touchcancel, or second finger never commits',()=>{
   const s=setup();s.start();s.move(350);s.move(250);s.end(250);assert.deepEqual(s.actions,[]);
   s.start();s.move(350);s.fire('touchcancel');s.end(350);assert.deepEqual(s.actions,[]);

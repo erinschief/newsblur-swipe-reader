@@ -2749,47 +2749,11 @@ function setPivot(clientY){
   card.style.transformOrigin=`50% ${pivotAt(clientY,rect.top,rect.height)}px`;
   horizontalAnchor=Math.max(80,Math.min(window.innerHeight-100,clientY-31));$('bubble').style.top=horizontalAnchor+'px';
 }
-function beginNativeShare(s,fromDrag){
-  if(typeof navigator.share!=='function')return Promise.reject(new Error('Native sharing is unavailable in this browser.'));
-  let url='';
-  try{
-    const rawUrl=currentArticleUrl();
-    if(typeof rawUrl==='string'&&rawUrl.trim()){
-      const parsed=new URL(rawUrl,location.href);
-      if(parsed.protocol==='https:'||parsed.protocol==='http:')url=parsed.href;
-    }
-  }catch{/* Invalid or unavailable article URLs cannot be shared. */}
-  if(!url)return Promise.reject(new Error('No valid article link is available to share.'));
-  const data={url},title=String(s.story_title||'').trim();
-  if(title)data.title=title;
-  // This is called by startAction directly inside the trusted click/touchend
-  // handler, before entering the async read/advance transaction.
-  let request;
-  try{request=navigator.share(data);}catch(error){request=Promise.reject(error);}
-  return Promise.resolve(request).catch(error=>{
-    if(fromDrag&&error.name!=='AbortError'){
-      const retry=$('shareRetry');retry.dataset.storyHash=s.story_hash;
-      retry.style.top=(horizontalAnchor+31)+'px';retry.hidden=false;
-      throw new Error('Tap the share icon to retry sharing ('+(error.name||'unknown error')+').');
-    }
-    throw error;
-  });
-}
-function startAction(action,releaseDx=0,motion={},fromGesture=false){
+async function act(action,releaseDx=0,motion={}){
   if(busy||!stories.length)return;
   if(card.dataset.storyHash!==stories[0].story_hash){resetDrag();return;}
-  const shareRequest=action==='share'?beginNativeShare(stories[0],fromGesture):null;
-  return act(action,releaseDx,motion,shareRequest);
-}
-async function act(action,releaseDx=0,motion={},shareRequest=null){
-  if(busy||!stories.length)return;
-  if(card.dataset.storyHash!==stories[0].story_hash){resetDrag();return;}
-  const fromDrag=dragging||gestureActive,s=stories[0];
-  // Preserve direct/test callers; UI handlers normally pass a request that they
-  // started in the trusted input event before this async transaction begins.
-  if(action==='share'&&!shareRequest)shareRequest=beginNativeShare(s,fromDrag);
   dismissShareRetry();
-  const bucket=storyScore(s)>0?'ps':'nt';
+  const fromDrag=dragging||gestureActive,s=stories[0],bucket=storyScore(s)>0?'ps':'nt';
   const undo=fromDrag||action!=='defer'?{action,story:s,queue:stories.slice(),deferred:[...deferred],deckTurn,scrollY:window.scrollY,nodes:Array.from(content.childNodes||content.children),scope:selected,demo,bucket,bucketBefore:Number(feeds[s.story_feed_id]?.[bucket]||0)}:null;
   busy=true;let marking=false,tuck=null,departure=null;
   if(frame){cancelAnimationFrame(frame);frame=0;}
@@ -2808,8 +2772,18 @@ async function act(action,releaseDx=0,motion={},shareRequest=null){
         scrollReaderTo(0);readerStatus(stories.length===1?'Only one unread card remains in this scope. Kept unread.':s.source==='raindrop'?'Sent to the bottom. Kept in your Raindrop collection.':'Sent to the bottom. Kept unread in NewsBlur.',true);
       },
       share:async()=>{
-        if(!shareRequest)throw new Error('Share request was not started from the user action.');
-        await shareRequest;
+        if(!navigator.share)throw new Error('Native sharing is unavailable in this browser.');
+        const url=currentArticleUrl();
+        if(!url)throw new Error('No article link is available to share.');
+        try{await navigator.share({url});}
+        catch(error){
+          if(fromDrag&&error.name==='NotAllowedError'){
+            const retry=$('shareRetry');retry.dataset.storyHash=s.story_hash;
+            retry.style.top=(horizontalAnchor+31)+'px';retry.hidden=false;
+            throw new Error('Tap the share icon to open the share sheet.');
+          }
+          throw error;
+        }
         departure=startDeparture();
       },
       mark:async()=>{if(s.source==='raindrop'){if(!navigator.onLine)throw new Error('Connect to the internet to archive this bookmark. It was kept unread.');const archived=await raindropSettings.service.archive(s.raindropId);if(undo)undo.raindropArchive=archived;return;}if(!demo){if(!eligibleStory(s,feeds))throw new Error('This story is now hidden or its site is muted. It was kept unread.');marking=true;if(!navigator.onLine){await offline.markRead(s,{hold:5000,queueWrite:true});marking=false;return;}if(offline.enabled&&offline.pending)await offline.beforeRead(s.story_hash);if(unreadWrites.active)await unreadWrites.beforeRead(s.story_hash);await api('read',{hash:s.story_hash});unreadWrites.readSucceeded(s.story_hash);offline.markRead(s,{hold:5000}).catch(()=>{});marking=false;}},
@@ -2853,7 +2827,7 @@ function dismissShareRetry(){
 }
 $('shareRetry').onclick=()=>{
   const match=stories[0]?.story_hash===$('shareRetry').dataset.storyHash;
-  if(match)startAction('share');else dismissShareRetry();
+  if(match)act('share');else dismissShareRetry();
 };
 function undoAction(record){
   if(record.story.source==='raindrop')return undoRaindrop(record);
@@ -2886,15 +2860,9 @@ function paint(){
   const visual=cardFrame({axis:dragAxis,dx,dy,pose:deckPose.top,height:paperHeight});
   paintedCardY=moving&&dragAxis!=='horizontal'?dy:0;
   card.style.transform=moving?visual.card:'none';paper.style.transform=visual.paper;
-  // Keep the threshold-qualified release action and the glyph already shown
-  // during the drag. A final coordinate sample must not replace the icon.
   const bubble=$('bubble'),action=dragAxis==='down'?'defer':dragAxis==='up'?'read':dx<0?'share':'read';
   const progress=Math.min((dragAxis!=='horizontal'?pullDistance:Math.abs(dx))/threshold,1);
-  if(bubble.dataset.action!==action){
-    const icon=(action==='defer'?$('deferIcon'):$(action).querySelector('svg'))?.cloneNode(true);
-    if(icon){icon.removeAttribute('id');bubble.replaceChildren(icon);}
-    bubble.dataset.action=action;
-  }
+  if(bubble.dataset.action!==action){const icon=(action==='defer'?$('deferIcon'):$(action).querySelector('svg'))?.cloneNode(true);if(icon){icon.removeAttribute('id');bubble.replaceChildren(icon);}bubble.dataset.action=action;}
   if(dragAxis!=='horizontal'){bubble.style.left='calc(50% - 31px)';bubble.style.right='auto';bubble.style.top=pullAnchor+'px';}
   else{bubble.style.left=dx<0?'auto':'16px';bubble.style.right=dx<0?'16px':'auto';bubble.style.top=horizontalAnchor+'px';}
   bubble.style.opacity=String(progress);bubble.style.transform=`scale(${.55+progress*.45})`;bubble.classList.toggle('ready',progress===1);
@@ -2930,7 +2898,7 @@ const cardSwipe=bindSwipe(card,{
   onMove:value=>{dx=value;paintCardDrag('horizontal');},
   onPull:distance=>{pullDistance=distance;dy=-distance;paintCardDrag('up');},
   onPullDown:distance=>{pullDistance=distance;dy=distance;pullAnchor=topAnchor;paintCardDrag('down');},
-  onCancel:resetDrag,onRelease:(action,releaseDx,motion)=>startAction(action,releaseDx,motion,true)
+  onCancel:resetDrag,onRelease:act
 });
 function paintCardDrag(axis){
   if(!dragging){
@@ -3221,7 +3189,7 @@ const completionSwipe=bindSwipe($('feedRead'),{
 });
 $('nextFeedButton').onclick=()=>moveFromCleared('up');
 $('allUnreadButton').onclick=()=>moveFromCleared('down');
-$('read').onclick=()=>startAction('read');$('share').onclick=()=>startAction('share');
+$('read').onclick=()=>act('read');$('share').onclick=()=>act('share');
 picker.onchange=()=>{
   if(isRaindropScope(picker.value))return chooseRaindropScope(picker.value);
   try{deviceStorage.setItem('fieldnotes.reader.source','newsblur');}catch{}
