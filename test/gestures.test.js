@@ -105,9 +105,9 @@ test('scroll and ambiguous initial movement do not cancel native scrolling',()=>
 });
 test('touchend final coordinates can complete either horizontal action without a preceding touchmove',()=>{
   const s=setup();
-  s.start(200,300);s.end(60);
+  s.start(200,300);s.fire('touchend',{touches:[],changedTouches:[s.point(60,300)]});
   assert.deepEqual(s.actions,['share']);
-  s.start(200,300);s.end(340);
+  s.start(200,300);s.fire('touchend',{touches:[],changedTouches:[s.point(340,300)]});
   assert.deepEqual(s.actions,['share','read']);
 });
 test('cross threshold and return, touchcancel, or second finger never commits',()=>{
