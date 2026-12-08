@@ -1,5 +1,6 @@
 import {isVisible,isActive,publicationDate} from './visibility.js';
-const compare=(a,b)=>a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'});
+const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+const compare=(a,b)=>collator.compare(a,b);
 export function unreadCount(feed){if(!isActive(feed))return 0;return ['ps','nt'].reduce((n,key)=>n+Math.max(0,Number(feed?.[key])||0),0);}
 export function normalizeFeeds(value){return Array.isArray(value)?Object.fromEntries(value.map(feed=>[String(feed.id),feed])):value||{};}
 export function libraryOptions(folders,feeds,{includeEmpty=false}={}){

@@ -5,7 +5,8 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
-    "build:parser": "node scripts/build-parser.mjs"
+    "build:parser": "node scripts/build-parser.mjs",
+    "stage:pages": "node scripts/stage-pages.mjs"
   },
   "engines": {
     "node": ">=22"

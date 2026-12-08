@@ -8,19 +8,19 @@ export function cardFrame({axis='horizontal',dx=0,dy=0,pose,height}){
 
 export function bindStackCount({document,number,digits,caption,reducedMotion}){
   const page=document.defaultView;
-  let position=null,target=null,scope=null,frame=null,columns=[];
+  let position=null,target=null,scope=null,frame=null,columns=[],measureContext=null;
   function digit(text,className=''){
     const node=document.createElement('span');node.className=className;node.textContent=text;return node;
   }
   function alignEdge(){
     const slot=digits.firstElementChild?.getBoundingClientRect().width;
     if(!slot)return;
-    const context=document.createElement('canvas').getContext?.('2d');
-    if(!context)return;
+    measureContext ||= document.createElement('canvas').getContext?.('2d')||null;
+    if(!measureContext)return;
     function ink(node,text){
       const style=page.getComputedStyle(node);
-      context.font=`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-      return context.measureText(text);
+      measureContext.font=`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      return measureContext.measureText(text);
     }
     const reference=ink(digits,'8'),label=ink(caption,caption.textContent);
     const digitInset=(slot+reference.width)/2-reference.actualBoundingBoxRight;

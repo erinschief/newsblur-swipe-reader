@@ -25,9 +25,9 @@ export async function collectOfflineWindow(fetchPage,{feeds,excluded=new Set(),p
   const stories=oldestUnread(buffered,feeds,excluded,limit);
   return {stories,buffered,complete:stories.length>=limit||!more,exhausted:!more,nextPage:page};
 }
-export function indexedLibrary(indexedDB=globalThis.indexedDB){
+function indexedLibrary(indexedDB=globalThis.indexedDB){
   if(!indexedDB)return null;let opened;
-  function db(){return opened ||= new Promise((resolve,reject)=>{const request=indexedDB.open('fieldnotes-offline',1);request.onupgradeneeded=()=>request.result.createObjectStore('library');request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);request.onblocked=()=>reject(Error('Offline storage is busy in another window.'));});}
+  function db(){return opened ||= new Promise((resolve,reject)=>{const request=indexedDB.open('fieldnotes-offline',1);request.onupgradeneeded=()=>request.result.createObjectStore('library');request.onsuccess=()=>{const database=request.result;database.onversionchange=()=>{database.close();opened=null;};resolve(database);};request.onerror=()=>{opened=null;reject(request.error);};request.onblocked=()=>{opened=null;reject(Error('Offline storage is busy in another window.'));};});}
   async function transaction(mode,operation){const database=await db();return new Promise((resolve,reject)=>{const tx=database.transaction('library',mode),request=operation(tx.objectStore('library'));tx.oncomplete=()=>resolve(request.result);tx.onabort=tx.onerror=()=>reject(tx.error||request.error||Error('Could not save offline articles.'));});}
   return {load:()=>transaction('readonly',store=>store.get('snapshot')),save:value=>transaction('readwrite',store=>store.put(value,'snapshot')),clear:()=>transaction('readwrite',store=>store.clear()),
     loadReadingStory:()=>transaction('readonly',store=>store.get('readingStory')),
@@ -173,9 +173,13 @@ export function createOfflineLibrary({limit=OFFLINE_LIMIT,backend=indexedLibrary
     updateStory(story){const index=state.stories.findIndex(item=>item.story_hash===story.story_hash);if(index<0){const held=state.holds.find(item=>item.story.story_hash===story.story_hash);if(held){held.story=savedStory(story);later();}return;}if(state.stories[index].story_content!==story.story_content)return;state.stories[index]=savedStory(story);later();},
     async markRead(story,{hold=5000,queueWrite=false}={}){
       if(!enabled){if(queueWrite)throw Error('Offline storage is unavailable. Reconnect before marking this story read.');return;}
-      const before=snapshot();const feed=state.feeds[story.story_feed_id],bucket=storyScore(story)>0?'ps':'nt';if(feed)feed[bucket]=Math.max(0,Number(feed[bucket]||0)-1);
+      const prevStories=state.stories,prevHolds=state.holds.slice(),prevPending=state.pending,prevSerial=state.serial;
+      const feed=state.feeds[story.story_feed_id],bucket=storyScore(story)>0?'ps':'nt',prevCount=feed?.[bucket];
+      if(feed)feed[bucket]=Math.max(0,Number(feed[bucket]||0)-1);
       state.stories=state.stories.filter(item=>item.story_hash!==story.story_hash);state.holds=state.holds.filter(item=>item.story.story_hash!==story.story_hash);
-      if(limit&&hold>0)state.holds.push({story:savedStory(story),until:now()+hold});if(queueWrite)queue(story.story_hash,'read');changed();try{await commit();}catch(e){state=before;state.stories=state.stories.slice(0,limit);if(!limit)state.holds=[];changed();throw e;}
+      if(limit&&hold>0)state.holds.push({story:savedStory(story),until:now()+hold});if(queueWrite)queue(story.story_hash,'read');changed();
+      try{await commit();}
+      catch(e){if(feed)feed[bucket]=prevCount;state.stories=prevStories.slice(0,limit);state.holds=limit?prevHolds:[];state.pending=prevPending;state.serial=prevSerial;changed();throw e;}
     },
     retainForUndo(story){const item=state.holds.find(item=>item.story.story_hash===story.story_hash);if(item){item.until=now()+5000;later();prune();}},
     restore(story,{queueWrite=false}={}){

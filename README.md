@@ -18,19 +18,19 @@ The app is a Home Screen web app. Its files and original sample stories download
 
 ### GitHub Pages setup (once)
 
-The root URL opens `./public/`, which is the stable installation path. GitHub's built-in Pages workflow publishes the repository from the main branch.
+The root URL opens `./public/`, which is the stable installation path. A single GitHub Actions workflow (`.github/workflows/pages.yml`) runs the test suite and deploys the site from `main`.
 
 This is a **project site**, separate from your existing account site. It uses `https://erinschief.github.io/newsblur-swipe-reader/` and never changes your other repository, site, or custom-domain configuration.
 
-1. In this repository on GitHub, open **Settings → Pages → Build and deployment → Source → Deploy from a branch**. Select **main** and **/ (root)**, then save.
-2. Future pushes to main publish through **Actions → pages build and deployment**. The separate **Validate iPhone web app** workflow checks the tests.
+1. In this repository on GitHub, open **Settings → Pages → Build and deployment → Source → GitHub Actions**.
+2. Future merges or pushes to `main` run the tests first and then publish through **Actions → Test and deploy Pages**, automatically stamping the deployed service worker cache version, release note, and build date without extra version-bump commits.
 3. Wait for a successful deployment, then open the Pages URL shown in the workflow on your iPhone in **Safari**.
 4. Wait for **Ready for offline use**, then choose **Share → Add to Home Screen → Open as Web App → Add**.
 5. Launch On Deck from the Home Screen. Wait for **Saved on this device**, turn on Airplane Mode, fully close the app, then reopen it. Sample reading, scrolling, and marking samples read must still work.
 
 GitHub supports one account site plus a project site per repository. This repository and its Pages website are public. NewsBlur credentials and tokens are not included in either; they remain in device-local website storage. GitHub's limits include a 1 GB published site and a soft 100 GB/month bandwidth limit—this app is far smaller. See https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits and https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages .
 
-The site is live at https://erinschief.github.io/newsblur-swipe-reader/public/. If reconfiguring hosting, use the branch-publishing settings above; no separate custom Pages deployment is needed.
+The site is live at https://erinschief.github.io/newsblur-swipe-reader/public/.
 
 ### Offline behavior and updates
 
@@ -40,7 +40,7 @@ On launch, cached stories can appear immediately. Online startup sends any queue
 
 **Offline reading** shows download progress, queued changes, storage errors, and estimated article storage. **All unread** includes separate estimates for the oldest 50 and 100 saved articles. The estimates count serialized article data and cached images the browser can measure. Some cross-origin images hide their sizes. Downloads run while On Deck is open. Publisher failures, extraction limits, and Safari storage limits can affect what is available offline. Reloading forgets the temporary send-to-bottom order. Pending read/unread changes are protected from an authoritative refresh until they have synced.
 
-App updates install automatically when the reader is idle. The banner shows update progress and briefly announces the installed release. Article downloads pause during installation. When shipping changed app files, increment `VERSION` in `public/sw.js` and update the Settings release line and build date in `public/index.html`. An update replaces the app shell and preserves the IndexedDB library and image cache. Removing the Home Screen icon alone may leave Safari website data on the device. Use iPhone Settings → Apps → Safari → Advanced → Website Data to clear the app's local website data.
+App updates install automatically when the reader is idle. The banner shows update progress and briefly announces the installed release. Article downloads pause during installation. On each successful deploy from `main`, `scripts/stage-pages.mjs` stamps a fresh `VERSION` in `public/sw.js` along with the Settings release line and build date in `public/index.html`, so no manual version-bump commits are needed. An update replaces the app shell and preserves the IndexedDB library and image cache. Removing the Home Screen icon alone may leave Safari website data on the device. Use iPhone Settings → Apps → Safari → Advanced → Website Data to clear the app's local website data.
 
 For desktop development, `npm start` serves the same files at localhost. For temporary iPhone testing you may still use an HTTPS tunnel; it is not needed once GitHub Pages is enabled. `HOST=0.0.0.0` permits LAN access, but ordinary LAN HTTP does not support service workers or Web Share. Configure `PORT` as needed. No credentials or tokens belong in environment variables.
 

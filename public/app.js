@@ -125,7 +125,6 @@ function offlineImageUrls(s){
   for(const [html,base] of bodies){
     if(!html)continue;
     const doc=new DOMParser().parseFromString(html,'text/html');
-    if(post&&base===post.targetUrl)normalizeLinkedMedia(doc,base);
     if(kind||/bsky\.app/i.test(html))normalizePostMedia(doc,base,kind);
     cleanArticleControls(doc,base,email?newsletterView(s):undefined,authors);
     if(email)normalizeNewsletterImages(doc,base,s.secure_image_urls);
@@ -436,11 +435,13 @@ const newsletterLayoutTags=new Set(['DIV','TABLE','THEAD','TBODY','TFOOT','TR','
 const emailPresentation=/^(?:background(?:-color|-image|-position|-size|-repeat)?|border(?:-(?:top|right|bottom|left))?(?:-(?:color|style|width))?|border-(?:radius|collapse|spacing|(?:top|bottom)-(?:left|right)-radius)|font(?:-family|-size|-style|-weight|-variant)?|line-height|letter-spacing|word-spacing|color|text-(?:align|decoration(?:-line|-color|-style)?|indent|transform|shadow)|vertical-align|(?:min-|max-)?(?:width|height)|(?:margin|padding)(?:-(?:top|right|bottom|left))?|display|float|clear|white-space|word-break|overflow-wrap|direction|table-layout|box-sizing|box-shadow|opacity|list-style-type)$/;
 const emailStyleFunctions=new Set(['rgb','rgba','hsl','hsla','linear-gradient','radial-gradient','calc','min','max','clamp']);
 
+let inlineStyleParser=null;
 function articleInlineStyle(node){
   const declarations=node.getAttribute('style');
   if(!declarations)return null;
   // Parse in detached CSSOM so the page CSP can keep blocking raw inline styles.
-  const style=document.createElement('span').style;
+  const style=(inlineStyleParser ||= document.createElement('span').style);
+  style.cssText='';
   style.cssText=declarations;
   return style;
 }
@@ -789,6 +790,8 @@ function discoverPublisherHeadline(story){
   const home=webUrl(homepage),guid=webUrl(story.id),content=story.story_content||'';
   if(!source||!/<blockquote\b/i.test(content)||shortPostKind(story,feed)||isNewsletter(story,feed)||
      !(home&&publisherHost(home)===publisherHost(source)||guid&&samePost(guid,source)))return Promise.resolve(null);
+  const cached=publisherHeadlineChecks.get(story);
+  if(cached?.homepage===homepage&&cached.id===story.id&&cached.permalink===story.story_permalink&&cached.content===story.story_content)return cached.promise;
   // BirchTree-style link posts already have a citation in the feed body and are
   // promoted by promoteOpeningCitation. Only inspect the publisher page when
   // the outbound headline link is absent from that opening citation.
@@ -797,10 +800,12 @@ function discoverPublisherHeadline(story){
   if(opening?.tagName==='P'&&opening.nextElementSibling?.tagName==='BLOCKQUOTE'){
     promoteOpeningCitation(feedDoc,source.href);
     const link=opening.querySelector('a[href]');
-    if(link&&sourcePostLinks.has(link))return Promise.resolve(null);
+    if(link&&sourcePostLinks.has(link)){
+      const none=Promise.resolve(null);
+      publisherHeadlineChecks.set(story,{homepage,id:story.id,permalink:story.story_permalink,content:story.story_content,promise:none});
+      return none;
+    }
   }
-  const cached=publisherHeadlineChecks.get(story);
-  if(cached?.homepage===homepage&&cached.id===story.id&&cached.permalink===story.story_permalink&&cached.content===story.story_content)return cached.promise;
   const promise=(async()=>{
     try{
       const html=await fetchArticles('article-page?'+new URLSearchParams({hash:story.story_hash}));
@@ -852,10 +857,6 @@ function promoteOpeningCitation(doc,base){
   if(after.toString().trim()||credit&&!/^[\p{L}\p{M}][\p{L}\p{M}\s.,’'&–-]{0,99}:$/u.test(credit))return;
   sourcePostLinks.set(link,credit.slice(0,-1).trim()||publisherHost(target));
   opening.replaceChildren(link);
-}
-function linkedText(story){
-  const body=stripExtractedConsent(story.body);
-  return body&&body!==story.story_content?body:'';
 }
 function mediaDestination(value,base){
   const url=webUrl(value,base);
@@ -1024,6 +1025,7 @@ function hydrateVideoLinks(body){
     requestedVideoLinks.add(link);
     const {videoId}=parts;
     if(!videoMetadata.has(videoId)){
+      if(videoMetadata.size>=64)videoMetadata.delete(videoMetadata.keys().next().value);
       // Public lookup sends only the canonical video URL. Use the feed title
       // as the immediate label and keep the link usable when metadata is unavailable.
       const endpoint='https://noembed.com/embed?'+new URLSearchParams({url:youtubeWatchUrl(videoId)});
@@ -1053,19 +1055,6 @@ function shortPostTitle(story){
   const title=untitledPostHeading(text)||decodeStoryTitle(story.story_title||'',document)||'Bluesky post';
   shortPostTitles.set(story,title);
   return title;
-}
-function normalizeLinkedMedia(doc,base){
-  // Unsung declares <base href="/">, which NewsBlur's extracted HTML omits.
-  const target=webUrl(base);
-  if(publisherHost(target)!=='unsung.aresluna.org')return;
-  const directory=target.pathname.replace(/\/?$/,'/');
-  for(const image of doc.body.querySelectorAll?.('img[src]')||[]){
-    const url=webUrl(image.getAttribute('src'),base);
-    if(url?.origin===target.origin&&url.pathname.startsWith(directory+'_media/')){
-      url.pathname=url.pathname.slice(directory.length-1);
-      image.setAttribute('src',url.href);
-    }
-  }
 }
 
 function imageFeedInfo(story){
@@ -1133,12 +1122,17 @@ try{
   for(const [id,mode] of entries)if(typeof id==='string'&&(mode==='full'||mode==='feed'))feedTextModes.set(id,mode);
 }catch{/* Start without saved feed preferences. */}
 function feedTextMode(story){return feedTextModes.get(String(story.story_feed_id));}
+const feedVideoChecks=new WeakMap();
 function hasFeedVideo(story){
   const html=story.story_content||'';
   if(!/<(?:iframe|oembed|figure)\b/i.test(html))return false;
+  const cached=feedVideoChecks.get(story);
+  if(cached&&cached.html===html&&cached.permalink===story.story_permalink)return cached.result;
   const doc=new DOMParser().parseFromString(html,'text/html');
-  return [...doc.body.querySelectorAll(videoFrames+','+youtubeFigures)].some(media=>
+  const result=[...doc.body.querySelectorAll(videoFrames+','+youtubeFigures)].some(media=>
     embeddedMediaDestination(media,story.story_permalink)?.videoId);
+  feedVideoChecks.set(story,{html,permalink:story.story_permalink,result});
+  return result;
 }
 function hasFeedBody(story){
   const html=story.story_content||'';
@@ -1679,8 +1673,8 @@ function warmNextScope(target){
     if(token!==scopePreviewToken||appUpdating)return;
     record.ready=true;record.loading=false;const targetContent=$('scopePreviewContent');targetContent.replaceChildren();
     if(record.stories[0])fillStory(targetContent,record.stories[0]);
-    sizeScopePreview();
-    if(scopeRead()){locateScopePreview();paintScopePreview();}prepare(record.stories[1]);
+    if(scopeRead()){locateScopePreview();paintScopePreview();}else sizeScopePreview();
+    prepare(record.stories[1]);
   }).catch(error=>{if(token===scopePreviewToken){record.ready=false;record.loading=false;if(error.name==='AbortError')scopePreview=null;}});
 }
 function sizeScopePreview(){
@@ -1861,7 +1855,7 @@ function prepare(s,{manual=false}={}){
   const preferFullText=manual||feedTextMode(s)==='full';
   const feedBody=manual?undefined:preferredFeedBody(s,kind);
   const needsText=!demo&&!feedBody;
-  if(s.offlineReady&&s.body!==undefined&&(!post||s.linkedTextChecked)&&(!feedBody||s.body===feedBody||prefersFeedText(s))&&
+  if(s.offlineReady&&s.body!==undefined&&(!feedBody||s.body===feedBody||prefersFeedText(s))&&
      (!needsText||!s.textFailed&&extractedText(stripExtractedConsent(s.body),feed))){
     if(manual)rememberFeedTextMode(s,'full');
     return Promise.resolve(s);
@@ -1891,7 +1885,7 @@ function prepare(s,{manual=false}={}){
             const cleaned=stripExtractedConsent(raw),containedConsent=cleaned!==raw;
             if(!data.failed&&(!containedConsent||feedText(cleaned).length>=Math.max(100,feedText(feed).length)))fullText=extractedText(cleaned,feed);
             if(preferFullText&&fullText&&feedText(fullText).length<=feedText(feed).length)fullText='';
-            if(!fullText&&(containedConsent||preferFullText)&&!post&&!request.archiveTried){
+            if(!fullText&&(containedConsent||preferFullText)&&!request.archiveTried){
               request.archiveTried=true;
               const archive=await fetchArticles('article-page?'+new URLSearchParams({hash:s.story_hash}));
               fullText=archivedArticleText(archive,feed);
@@ -1910,7 +1904,7 @@ function prepare(s,{manual=false}={}){
             }
           }
           s.textFailed=!fullText;
-          if(fullText){body=fullText;if(post)s.linkedTextChecked=true;}
+          if(fullText)body=fullText;
           else{
             request.failures=failures+1;
             request.retryAt=failures<textRetryDelays.length?Date.now()+textRetryDelays[failures]:Infinity;
@@ -1918,7 +1912,7 @@ function prepare(s,{manual=false}={}){
         }
         if(manual&&needsText&&!s.textFailed)rememberFeedTextMode(s,'full');
         s.body=body;s.offlineReady=!s.textFailed;s.offlineImages=offlineImageUrls(s);offline.updateStory(s);
-        const image=post||newsletterBody(s)||kind?null:articleCover(s);if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
+        const image=newsletterBody(s)||kind?null:articleCover(s);if(image&&/^https?:/.test(image)){const img=new Image();img.src=image;}
         return s;
       }finally{
         if(fetchingText){
@@ -1931,6 +1925,10 @@ function prepare(s,{manual=false}={}){
     })();
     request.storyContent=s.story_content;request.storyPermalink=s.story_permalink;request.archiveTried=Boolean(previous?.archiveTried);request.wantsText=needsText;
     request.fetchingText=fetchingText;
+    if(prepared.size>=40){
+      const activeHashes=new Set(stories.map(item=>item.story_hash));
+      for(const [hash,entry] of prepared)if(!activeHashes.has(hash)&&!entry.fetchingText){prepared.delete(hash);if(prepared.size<40)break;}
+    }
     prepared.set(s.story_hash,request);
     if(fetchingText)refreshFullTextButtons(s.story_hash);
   }
@@ -2377,10 +2375,9 @@ function refreshNextBody(next,body){
     scheduleTextRetry();
   });
 }
-function alignNext(){
+function alignNext(rect=card.getBoundingClientRect()){
   // Keep the next article's beginning in view even halfway down a long story.
   // Read layout once at gesture start, never in the animation-frame loop.
-  const rect=card.getBoundingClientRect();
   nextContent.style.transform=`translate3d(0,${Math.max(0,-rect.top+16)}px,0)`;
 }
 function flushPreparedBody(){
@@ -2467,8 +2464,13 @@ function applyReadingScroll(){
   updateResumeProgress();
 }
 // Retry after delayed images/extracted text grow the article, until the reader interacts.
-content.addEventListener('load',()=>{if(pendingReadingScroll||resumeBannerHash!==null)requestAnimationFrame(applyReadingScroll);},true);
-if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>{if(pendingReadingScroll||resumeBannerHash!==null)requestAnimationFrame(applyReadingScroll);}).observe(content);
+let readingScrollFrame=0;
+function scheduleReadingScroll(){
+  if(readingScrollFrame||(!pendingReadingScroll&&resumeBannerHash===null))return;
+  readingScrollFrame=requestAnimationFrame(()=>{readingScrollFrame=0;applyReadingScroll();});
+}
+content.addEventListener('load',scheduleReadingScroll,true);
+if(typeof ResizeObserver!=='undefined')new ResizeObserver(scheduleReadingScroll).observe(content);
 for(const type of ['touchstart','pointerdown','wheel','keydown','click','change']){
   window.addEventListener(type,event=>{
     pendingReadingScroll=null;
@@ -2534,7 +2536,7 @@ function loadSamples(){
   const ids=selectedFeeds();stories=sample.filter(s=>(!ids.length||ids.includes(s.story_feed_id))&&!consumed.has(s.story_hash)).map(s=>({...s}));stories=prioritizeFolder(appendUnread([],stories,consumed,deferred),favoriteFeedIds(),false,deferred);
   options();render();
 }
-async function sync({refill=false,continuation=null,opening=false,reorder=false}={}){
+async function sync({continuation=null,opening=false,reorder=false}={}){
   if(isRaindropScope())return syncRaindrop();
   if(appUpdating)return false;
   if(unreadWrites.active){syncAgain=true;if(unreadWrites.failed){issue=issue||'Undo changes still need to save to NewsBlur. Retry in Settings.';updateConnection();updateRefresh();if(!stories.length)render();}return false;}
@@ -2617,7 +2619,7 @@ async function sync({refill=false,continuation=null,opening=false,reorder=false}
           setTimeout(()=>{
             if(v!==version)return;
             scanningMore=false;
-            sync({refill,continuation:{
+            sync({continuation:{
               favoriteKey,revision,
               favoritePage:favoriteNeedsMore?result.nextPage:1,
               fetchNonFavorite:remainingNeedsMore,
@@ -2627,7 +2629,6 @@ async function sync({refill=false,continuation=null,opening=false,reorder=false}
         }else scanningMore=false;
       }
       if(ids.length&&!readingFavorite){
-        const order='oldest';
         const fetchPage=async page=>{
           if(v!==version)throw new Error('Selection changed.');
           let data;
@@ -2646,7 +2647,7 @@ async function sync({refill=false,continuation=null,opening=false,reorder=false}
         // Continue a sparse, hidden-heavy scan in a later task instead of treating
         // a safety budget as end-of-unread. Never mark excluded stories read.
         const noFresh=!incoming.some(s=>!known.has(s.story_hash)&&Number(s.read_status)!==1);
-        if((cacheWindow&&!result.complete)||(!cacheWindow&&result.more&&noFresh)){scanningMore=true;setTimeout(()=>{if(v!==version)return;scanningMore=false;if(auth.hasSession()&&!demo)sync({refill,continuation:{page:result.nextPage,order,...(cacheWindow?{previous:result.stories}:{})}});else if(!stories.length)render();},2000);}else scanningMore=false;
+        if((cacheWindow&&!result.complete)||(!cacheWindow&&result.more&&noFresh)){scanningMore=true;setTimeout(()=>{if(v!==version)return;scanningMore=false;if(auth.hasSession()&&!demo)sync({continuation:{page:result.nextPage,...(cacheWindow?{previous:result.stories}:{})}});else if(!stories.length)render();},2000);}else scanningMore=false;
 
       }
       if(v!==version)return false;
@@ -2735,20 +2736,42 @@ async function sync({refill=false,continuation=null,opening=false,reorder=false}
 function highlightAction(action,ready=false){
   for(const name of ['read','share']){const button=$(name),active=name===action&&ready;if(button.classList.contains('is-ready')!==active)button.classList.toggle('is-ready',active);}
 }
-function setPivot(clientY){
-  const rect=card.getBoundingClientRect();paperHeight=card.offsetHeight;
+let gestureCardRect=null,gestureEndRect=null,bubblePlacement='';
+function setPivot(clientY,rect=card.getBoundingClientRect(),height=card.offsetHeight){
+  paperHeight=height;
   card.style.transformOrigin=`50% ${pivotAt(clientY,rect.top,rect.height)}px`;
-  horizontalAnchor=Math.max(80,Math.min(window.innerHeight-100,clientY-31));$('bubble').style.top=horizontalAnchor+'px';
+  horizontalAnchor=Math.max(80,Math.min(window.innerHeight-100,clientY-31));
+  $('bubble').style.top=horizontalAnchor+'px';bubblePlacement='';
+}
+function requestNativeShare(story,fromDrag){
+  if(typeof navigator.share!=='function')return Promise.reject(new Error('Native sharing is unavailable in this browser.'));
+  const url=webUrl(currentArticleUrl(),location.href)?.href||'';
+  if(!url)return Promise.reject(new Error('No article link is available to share.'));
+  // Invoke Web Share synchronously inside the trusted release/click handler,
+  // before any DOM mutations, so transient user activation stays intact on iOS.
+  let request;
+  try{request=navigator.share({url});}catch(error){request=Promise.reject(error);}
+  return Promise.resolve(request).catch(error=>{
+    if(fromDrag&&error.name==='NotAllowedError'){
+      const retry=$('shareRetry');retry.dataset.storyHash=story.story_hash;
+      retry.style.top=(horizontalAnchor+31)+'px';retry.hidden=false;
+      throw new Error('Tap the share icon to open the share sheet.');
+    }
+    throw error;
+  });
 }
 async function act(action,releaseDx=0,motion={}){
   if(busy||!stories.length)return;
   if(card.dataset.storyHash!==stories[0].story_hash){resetDrag();return;}
+  const fromDrag=dragging||gestureActive,s=stories[0];
+  const shareRequest=action==='share'?requestNativeShare(s,fromDrag):null;
   dismissShareRetry();
-  const fromDrag=dragging||gestureActive,s=stories[0],bucket=storyScore(s)>0?'ps':'nt';
+  const bucket=storyScore(s)>0?'ps':'nt';
   const undo=fromDrag||action!=='defer'?{action,story:s,queue:stories.slice(),deferred:[...deferred],deckTurn,scrollY:window.scrollY,nodes:Array.from(content.childNodes||content.children),scope:selected,demo,bucket,bucketBefore:Number(feeds[s.story_feed_id]?.[bucket]||0)}:null;
   busy=true;let marking=false,tuck=null,departure=null;
   if(frame){cancelAnimationFrame(frame);frame=0;}
-  if(!dragging){setPivot(window.innerHeight/2);alignNext();}
+  if(!dragging){const rect=card.getBoundingClientRect();setPivot(window.innerHeight/2,rect,card.offsetHeight);alignNext(rect);}
+  gestureCardRect=gestureEndRect=null;
   gestureActive=false;dragging=false;dragAxis=['up','down'].includes(motion.axis)?motion.axis:'horizontal';pullDistance=dragAxis==='horizontal'?0:Math.abs(motion.dy);dy=(dragAxis==='down'?1:-1)*pullDistance;dx=releaseDx;paint();highlightAction(action,true);
   $('read').disabled=$('share').disabled=picker.disabled=$('account').disabled=true;
   const departureDy=dy;
@@ -2763,18 +2786,7 @@ async function act(action,releaseDx=0,motion={}){
         scrollReaderTo(0);readerStatus(stories.length===1?'Only one unread card remains in this scope. Kept unread.':s.source==='raindrop'?'Sent to the bottom. Kept in your Raindrop collection.':'Sent to the bottom. Kept unread in NewsBlur.',true);
       },
       share:async()=>{
-        if(!navigator.share)throw new Error('Native sharing is unavailable in this browser.');
-        const url=currentArticleUrl();
-        if(!url)throw new Error('No article link is available to share.');
-        try{await navigator.share({url});}
-        catch(error){
-          if(fromDrag&&error.name==='NotAllowedError'){
-            const retry=$('shareRetry');retry.dataset.storyHash=s.story_hash;
-            retry.style.top=(horizontalAnchor+31)+'px';retry.hidden=false;
-            throw new Error('Tap the share icon to open the share sheet.');
-          }
-          throw error;
-        }
+        await shareRequest;
         departure=startDeparture();
       },
       mark:async()=>{if(s.source==='raindrop'){if(!navigator.onLine)throw new Error('Connect to the internet to archive this bookmark. It was kept unread.');const archived=await raindropSettings.service.archive(s.raindropId);if(undo)undo.raindropArchive=archived;return;}if(!demo){if(!eligibleStory(s,feeds))throw new Error('This story is now hidden or its site is muted. It was kept unread.');marking=true;if(!navigator.onLine){await offline.markRead(s,{hold:5000,queueWrite:true});marking=false;return;}if(offline.enabled&&offline.pending)await offline.beforeRead(s.story_hash);if(unreadWrites.active)await unreadWrites.beforeRead(s.story_hash);await api('read',{hash:s.story_hash});unreadWrites.readSucceeded(s.story_hash);offline.markRead(s,{hold:5000}).catch(()=>{});marking=false;}},
@@ -2800,11 +2812,11 @@ async function act(action,releaseDx=0,motion={}){
       if(action==='defer'){
         // Moving an unread card never drains offline storage. Fill a short
         // selection in the background only if it has unread stories beyond its buffer.
-        if(lowDeck&&scopeUnread()>stories.length&&!syncing&&!syncAgain&&!scanningMore)sync({refill:true});
+        if(lowDeck&&scopeUnread()>stories.length&&!syncing&&!syncAgain&&!scanningMore)sync();
       }else{
         const refillDownload=offline.enabled&&offline.limit>0&&Number.isFinite(offline.limit);
         const favoriteRefill=selected==='all'&&settings.favoriteFolder()&&lowDeck&&scopeUnread()>stories.length;
-        if(favoriteRefill||(refillDownload?offline.count<offline.limit:lowDeck))sync({refill:true});
+        if(favoriteRefill||(refillDownload?offline.count<offline.limit:lowDeck))sync();
       }
     }
   }catch(error){if(marking){unreadWrites.readFailed(s.story_hash);noteIssue(error);}readerStatus(error.name==='AbortError'?'Share cancelled. Kept unread.':error.message||'Sharing failed. Kept unread.',Boolean($('shareRetry').dataset.storyHash));}
@@ -2850,18 +2862,30 @@ function paint(){
   card.classList.toggle('held',displaced);
   const visual=cardFrame({axis:dragAxis,dx,dy,pose:deckPose.top,height:paperHeight});
   paintedCardY=moving&&dragAxis!=='horizontal'?dy:0;
-  card.style.transform=moving?visual.card:'none';paper.style.transform=visual.paper;
+  card.style.transform=moving?visual.card:'none';
+  if(paper.style.transform!==visual.paper)paper.style.transform=visual.paper;
   const bubble=$('bubble'),action=dragAxis==='down'?'defer':dragAxis==='up'?'read':dx<0?'share':'read';
   const progress=Math.min((dragAxis!=='horizontal'?pullDistance:Math.abs(dx))/threshold,1);
   if(bubble.dataset.action!==action){const icon=(action==='defer'?$('deferIcon'):$(action).querySelector('svg'))?.cloneNode(true);if(icon){icon.removeAttribute('id');bubble.replaceChildren(icon);}bubble.dataset.action=action;}
-  if(dragAxis!=='horizontal'){bubble.style.left='calc(50% - 31px)';bubble.style.right='auto';bubble.style.top=pullAnchor+'px';}
-  else{bubble.style.left=dx<0?'auto':'16px';bubble.style.right=dx<0?'16px':'auto';bubble.style.top=horizontalAnchor+'px';}
+  const place=dragAxis!=='horizontal'?`v:${pullAnchor}`:`h:${dx<0?'r':'l'}:${horizontalAnchor}`;
+  if(bubblePlacement!==place){
+    bubblePlacement=place;
+    if(dragAxis!=='horizontal'){bubble.style.left='calc(50% - 31px)';bubble.style.right='auto';bubble.style.top=pullAnchor+'px';}
+    else{bubble.style.left=dx<0?'auto':'16px';bubble.style.right=dx<0?'16px':'auto';bubble.style.top=horizontalAnchor+'px';}
+  }
   bubble.style.opacity=String(progress);bubble.style.transform=`scale(${.55+progress*.45})`;bubble.classList.toggle('ready',progress===1);
-  const hint=$('pullHint');if(hint){hint.textContent=dragAxis==='up'&&progress===1?'Release to mark read and view next article':'Pull up to mark as read and view next article';$('articleEnd').classList.toggle('ready',dragAxis==='up'&&progress===1);}
+  const hint=$('pullHint');
+  if(hint){
+    const pullReady=dragAxis==='up'&&progress===1;
+    const label=pullReady?'Release to mark read and view next article':'Pull up to mark as read and view next article';
+    if(hint.textContent!==label)hint.textContent=label;
+    $('articleEnd').classList.toggle('ready',pullReady);
+  }
   highlightAction(action,progress===1);
 }
 function resetDrag(){
   if(frame){cancelAnimationFrame(frame);frame=0;}
+  gestureCardRect=gestureEndRect=null;
   gestureActive=false;dragging=false;dx=dy=pullDistance=0;dragAxis='horizontal';card.classList.remove('dragging','held');card.style.transition='transform 180ms ease-out';paint();
   if(card.dataset.storyHash&&card.dataset.storyHash!==(stories[0]?.story_hash||'')){scrollReaderTo(0);render();}
   if(!busy){flushPreparedBody();window.dispatchEvent(new Event('fieldnotes:idle'));}
@@ -2876,15 +2900,19 @@ const cardSwipe=bindSwipe(card,{
   horizontalDistance:18,horizontalBias:1.65,
   canStart:({x})=>!imageViewer.active&&!edgeAwaitingTap&&!openingEdge(x,window.innerWidth)&&!busy&&!scopeEntryAnimation&&stories.length>0,
   canPullDown:()=>(document.scrollingElement?.scrollTop??window.scrollY)<=2&&
-    atArticleTop(card.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,paintedCardY),
+    atArticleTop((!dragging&&gestureCardRect)||card.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,paintedCardY),
   // The last touch move can be ahead of the animation frame at release.
-  canPullUp:()=>readerAtBottom()&&atArticleEnd($('articleEnd')?.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,paintedCardY),
+  canPullUp:()=>readerAtBottom()&&atArticleEnd((!dragging&&gestureEndRect)||$('articleEnd')?.getBoundingClientRect(),window.visualViewport?.height||window.innerHeight,paintedCardY),
   onStart:({y})=>{
     gestureActive=true;
     if(frame){cancelAnimationFrame(frame);frame=0;}
-    dx=dy=pullDistance=paintedCardY=0;dragAxis='horizontal';card.style.transition='none';card.style.transform='none';setPivot(y);
-    topAnchor=Math.max(80,Math.min(window.innerHeight-80,card.getBoundingClientRect().top+30));
-    const end=$('articleEnd');pullAnchor=Math.max(80,Math.min(window.innerHeight-80,(end?.getBoundingClientRect().bottom||window.innerHeight)-62));
+    // Batch all layout reads before any style writes to avoid forced sync reflows.
+    const rect=card.getBoundingClientRect(),height=card.offsetHeight,endRect=$('articleEnd')?.getBoundingClientRect()||null;
+    gestureCardRect=rect;gestureEndRect=endRect;
+    dx=dy=pullDistance=paintedCardY=0;dragAxis='horizontal';card.style.transition='none';card.style.transform='none';
+    setPivot(y,rect,height);
+    topAnchor=Math.max(80,Math.min(window.innerHeight-80,rect.top+30));
+    pullAnchor=Math.max(80,Math.min(window.innerHeight-80,(endRect?.bottom||window.innerHeight)-62));
   },
   onMove:value=>{dx=value;paintCardDrag('horizontal');},
   onPull:distance=>{pullDistance=distance;dy=-distance;paintCardDrag('up');},
@@ -2893,7 +2921,8 @@ const cardSwipe=bindSwipe(card,{
 });
 function paintCardDrag(axis){
   if(!dragging){
-    alignNext();
+    alignNext(gestureCardRect||card.getBoundingClientRect());
+    gestureCardRect=gestureEndRect=null;
     dragging=true;
     card.classList.add('dragging');
   }
@@ -2915,8 +2944,6 @@ function articleUrlAt(y){
     const bounds=preview.getBoundingClientRect();
     if(y>=bounds.top&&y<=bounds.bottom)return preview.dataset.linkedUrl;
   }
-  const linked=content.querySelector('.linked-story[data-linked-url]');
-  if(linked?.dataset.linkedUrl&&y>=linked.getBoundingClientRect().top)return linked.dataset.linkedUrl;
   return currentArticleUrl();
 }
 function openCurrentArticle(url=currentArticleUrl()){
@@ -3019,7 +3046,7 @@ function checkpointReadingPosition({browserReturn=false}={}){
   return position;
 }
 window.addEventListener('scroll',()=>{
-  if(readingCheckpointTimer!==null)return;
+  if(readingCheckpointTimer!==null)clearTimeout(readingCheckpointTimer);
   readingCheckpointTimer=setTimeout(()=>{
     readingCheckpointTimer=null;
     if(document.visibilityState!=='hidden')checkpointReadingPosition();
@@ -3144,9 +3171,9 @@ function moveFromCleared(direction,expected=null){
   resetCompletion(false,Boolean(pendingScopeEnter.dial));picker.value=target.value;picker.onchange();window.dispatchEvent(new Event('fieldnotes:idle'));
 }
 function paintCompletionPull(direction,distance){
-  const target=completionDestination(direction);
-  if(!target)return;
-  if(completionTarget!==target.value){
+  if(!completionTarget||completionDirection!==direction){
+    const target=completionDestination(direction);
+    if(!target)return;
     completionTarget=target.value;
     completionDirection=direction;
     warmNextScope(target);
@@ -3353,7 +3380,7 @@ function startDemo(){
   clearScopeDial();
   stopOfflineScan();offlineScanError='';undoToast?.clear(false);unreadWrites.clear();offline.clear().then(()=>syncOfflineImages()).catch(()=>{});initialReconcile=true;
   scopePreviewToken++;scopePreview=null;$('scopePreviewContent').replaceChildren();$('scopePreview').hidden=true;pendingScopeEnter=null;scopeEntryAnimation?.cancel();scopeEntryAnimation=null;
-  version++;completedScope=null;demo=true;scopeChecked=true;countHasBaseline=false;scanningMore=false;issue='';lastSync=lastNewsBlurMetadata=0;selected='all';scopeFeeds=[];consumed.clear();deferred.clear();prepared.clear();
+  version++;completedScope=null;demo=true;scopeChecked=true;countHasBaseline=false;scanningMore=false;issue='';lastSync=lastNewsBlurMetadata=0;selected='all';scopeFeeds=[];consumed.clear();deferred.clear();prepared.clear();videoMetadata.clear();
   feeds={'1':{feed_title:'The Everyday',nt:2},'2':{feed_title:'Common Ground',nt:1}};rawFolders=[{Life:[1]},{Design:[2]}];loadSamples();readerStatus('Sample stories · connect in Settings');updateConnection();
 }
 window.addEventListener('fieldnotes:update-state',()=>{
@@ -3443,16 +3470,27 @@ window.addEventListener('online',()=>{retryVisibleText();if(isRaindropScope())re
 window.addEventListener('offline',()=>{scheduleTextRetry();stopOfflineScan();updateOfflineStatus();if(auth.hasSession()){issue='Offline · unread sync will retry when the connection returns.';updateConnection();}});
 setInterval(()=>{if(document.visibilityState==='hidden')return;refreshPublicationLabels();if(isRaindropScope())refreshNewsBlurPicker();else if(auth.hasSession()&&!demo)retryUnread();},120000);
 
+let lastViewportGap='',viewportFrame=0,deckResizeFrame=0;
 function refreshReaderViewport(){
   const viewport=window.visualViewport,scroll=document.scrollingElement;
   // Returning from Safari can leave the visible viewport shorter than the layout viewport.
-  const gap=scroll&&viewport&&viewport.scale===1?Math.max(0,scroll.clientHeight-viewport.height-(viewport.offsetTop||0)):0;
-  document.documentElement?.style.setProperty('--reader-viewport-gap',gap+'px');
+  const gap=(scroll&&viewport&&viewport.scale===1?Math.max(0,scroll.clientHeight-viewport.height-(viewport.offsetTop||0)):0)+'px';
+  if(gap!==lastViewportGap){
+    lastViewportGap=gap;
+    document.documentElement?.style.setProperty('--reader-viewport-gap',gap);
+  }
   if(!busy&&!gestureActive)applyDeck();
   if(pendingReadingScroll)applyReadingScroll();
 }
-if('ResizeObserver'in window)new ResizeObserver(()=>applyDeck()).observe(card);
-window.addEventListener('resize',refreshReaderViewport);
-window.visualViewport?.addEventListener?.('resize',refreshReaderViewport);
+function scheduleViewportRefresh(){
+  if(viewportFrame)return;
+  viewportFrame=requestAnimationFrame(()=>{viewportFrame=0;refreshReaderViewport();});
+}
+if('ResizeObserver'in window)new ResizeObserver(()=>{
+  if(deckResizeFrame||busy||gestureActive)return;
+  deckResizeFrame=requestAnimationFrame(()=>{deckResizeFrame=0;if(!busy&&!gestureActive)applyDeck();});
+}).observe(card);
+window.addEventListener('resize',scheduleViewportRefresh);
+window.visualViewport?.addEventListener?.('resize',scheduleViewportRefresh);
 
 const selectionDismissal=bindSelectionDismissal(document);

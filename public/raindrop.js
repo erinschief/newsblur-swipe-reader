@@ -223,6 +223,7 @@ export function createRaindropSync({storage,cache=createRaindropCache(),fetchImp
       if(!saved?.collectionId)throw new Error('Select a Raindrop collection first.');
       cancel();const version=generation,controller=new AbortController();active=controller;
       const api=client(),selection={account:saved.user.id,collectionId:saved.collectionId,nested:saved.nested},items=new Map();
+      const previousById=new Map((snapshot?.items||[]).map(item=>[item.id,item]));
       try{
         for(let page=0;page<1000;page++){
           if(page)await pause(550,controller.signal);
@@ -230,8 +231,8 @@ export function createRaindropSync({storage,cache=createRaindropCache(),fetchImp
           for(const row of rows){
             if(!Number.isSafeInteger(row?._id)||row._id<=0)throw new Error('Raindrop returned a bookmark without a valid ID.');
             if(!selection.nested&&String(row.collection?.$id)!==selection.collectionId)throw new Error('Raindrop returned a bookmark outside the selected collection.');
-            const previous=snapshot?.items.find(item=>item.id===row._id&&item.link===bookmarkUrl(row.link));
-            items.set(row._id,{...(previous?.article?{article:previous.article}:{}),id:row._id,title:String(row.title||'Untitled'),link:bookmarkUrl(row.link),excerpt:String(row.excerpt||''),tags:Array.isArray(row.tags)?row.tags.filter(tag=>typeof tag==='string'):[],created:typeof row.created==='string'?row.created:'',collectionId:row.collection?.$id});
+            const link=bookmarkUrl(row.link),found=previousById.get(row._id),previous=found?.link===link?found:null;
+            items.set(row._id,{...(previous?.article?{article:previous.article}:{}),id:row._id,title:String(row.title||'Untitled'),link,excerpt:String(row.excerpt||''),tags:Array.isArray(row.tags)?row.tags.filter(tag=>typeof tag==='string'):[],created:typeof row.created==='string'?row.created:'',collectionId:row.collection?.$id});
           }
           onProgress(items.size);check(version);
           if(rows.length<50){
