@@ -2753,8 +2753,11 @@ function beginNativeShare(s,fromDrag){
   if(typeof navigator.share!=='function')return Promise.reject(new Error('Native sharing is unavailable in this browser.'));
   let url='';
   try{
-    const parsed=new URL(currentArticleUrl(),location.href);
-    if(parsed.protocol==='https:'||parsed.protocol==='http:')url=parsed.href;
+    const rawUrl=currentArticleUrl();
+    if(typeof rawUrl==='string'&&rawUrl.trim()){
+      const parsed=new URL(rawUrl,location.href);
+      if(parsed.protocol==='https:'||parsed.protocol==='http:')url=parsed.href;
+    }
   }catch{/* Invalid or unavailable article URLs cannot be shared. */}
   if(!url)return Promise.reject(new Error('No valid article link is available to share.'));
   const data={url},title=String(s.story_title||'').trim();
