@@ -5,7 +5,7 @@ export function offlineLimit(value){
   if(value==='all'||value===Infinity)return Infinity;
   return ['0','50','100'].includes(String(value))?Number(value):OFFLINE_LIMIT;
 }
-const fields=['story_hash','id','is_newsletter','story_feed_id','story_title','story_authors','story_tags','publisher','story_date','story_timestamp','story_permalink','story_content','body','image_urls','leadImage','secure_image_urls','intelligence','score','read_status','textFailed','linkedTextChecked','offlineReady','offlineImages'];
+const fields=['story_hash','id','is_newsletter','story_feed_id','story_title','story_authors','story_tags','publisher','story_date','story_timestamp','story_permalink','story_content','body','image_urls','leadImage','leadImageVerified','coverVerified','rejectedCovers','secure_image_urls','intelligence','score','read_status','textFailed','linkedTextChecked','offlineReady','offlineImages'];
 export function savedStory(story){return Object.fromEntries(fields.filter(key=>story[key]!==undefined).map(key=>[key,story[key]]));}
 export function oldestUnread(stories,feeds,excluded=new Set(),limit=OFFLINE_LIMIT){
   if(!limit)return [];
@@ -155,7 +155,7 @@ export function createOfflineLibrary({limit=OFFLINE_LIMIT,backend=indexedLibrary
       state.stories=oldestUnread(candidates,state.feeds,omitted,limit).map(story=>{
         const cached=old.get(story.story_hash);
         if(cached===story)return cached;
-        return savedStory(cached?.offlineReady&&cached.story_content===story.story_content&&cached.story_permalink===story.story_permalink?{...story,body:cached.body,leadImage:cached.leadImage,offlineReady:true,offlineImages:cached.offlineImages,linkedTextChecked:cached.linkedTextChecked,textFailed:false}:story);
+        return savedStory(cached?.offlineReady&&cached.story_content===story.story_content&&cached.story_permalink===story.story_permalink?{...story,body:cached.body,leadImage:cached.leadImage,leadImageVerified:cached.leadImageVerified,coverVerified:cached.coverVerified,rejectedCovers:cached.rejectedCovers,offlineReady:true,offlineImages:cached.offlineImages,linkedTextChecked:cached.linkedTextChecked,textFailed:false}:story);
       });
       if(complete)state.verifiedAt=now();
       later();return state.stories;
