@@ -991,47 +991,26 @@ test('edge opening works over linked text and below short cards, with its bubble
   assert.equal(r.run('window.opened.length'),2);assert.equal(r.run('consumed.size'),0);
 });
 
-test('layered post previews use the target URL and an edge swipe keeps the section chosen at touchstart',async()=>{
+test('link posts keep the source commentary and top citation without fetching the linked article',async()=>{
   const r=await reader({demo:true});await flush();
   const source='https://512pixels.net/2026/12/jetty-pro/',destination='https://hypercritical.co/2026/11/23/jetty-pro/';
-  const item={...story('link'),id:source,story_title:'Jetty Pro',story_permalink:destination,story_content:'<p>John’s new app is wild and has already found a home on my Mac:</p><blockquote>Quotation.</blockquote>'};
-  r.run(`DOMParser=class{parseFromString(html){
-    const node=(tag,text)=>({nodeType:1,tagName:tag,textContent:text,childNodes:[{nodeType:3,textContent:text}],
-      getAttribute:()=>null,hasAttribute:()=>false,querySelector:()=>null,querySelectorAll:()=>[],
-      matches(selector){return selector.split(',').map(value=>value.trim().toLowerCase()).includes(tag.toLowerCase());},remove(){}});
-    const p=node('P','John’s new app is wild and has already found a home on my Mac:');
-    const quote=node('BLOCKQUOTE','Quotation.');
-    return {body:{childNodes:[p,quote],children:[p,quote],firstElementChild:p,querySelectorAll:()=>[],querySelector:()=>null}};
-  }};
-    feeds['1'].feed_link='https://512pixels.net/';
-    stories=[${JSON.stringify(item)}];render();window.opened=[];`);
-  const content=r.get('cardContent');
-  const sourceTitle=content.children[0].children[0],body=content.children.find(node=>node.className==='body');
+  const item={...story('link'),id:source,story_title:'Jetty Pro',story_permalink:destination,
+    story_content:'<p>John’s new app is wild and has already found a home on my Mac:</p><blockquote>Quotation.</blockquote>'};
+  r.run(`feeds['1'].feed_link='https://512pixels.net/';stories=[${JSON.stringify(item)}];render();`);
+  await flush();
+  const content=r.get('cardContent'),body=content.children.find(node=>node.className==='body');
   const preview=body.children[0];
-  const linked=body.children.find(node=>node.className==='linked-story');
-  assert.equal(sourceTitle.href,source);
+  assert.equal(content.children[0].children[0].href,source);
   assert.equal(preview.className,'post-source-link');
   assert.equal(preview.href,destination);
   assert.equal(preview.children[0].textContent,'Jetty Pro');
   assert.equal(preview.children[1].className,'post-source-publisher');
   assert.equal(preview.children[1].textContent,'hypercritical.co');
   assert.match(body.children[1].textContent,/John’s new app is wild/);
-  content.querySelector=selector=>selector==='.linked-story[data-linked-url]'?linked:selector==='.post-source-link[data-linked-url]'?preview:null;
-  preview.getBoundingClientRect=()=>({top:280,bottom:330});
-  linked.getBoundingClientRect=()=>({top:460});
-  r.get('gestureSafeArea').getBoundingClientRect=()=>({top:772,bottom:800});
-  for(const [start,end,url] of [[300,350,destination],[420,480,source],[500,440,destination]]){
-    r.run('finishNavigationReturn()');
-    const fire=(type,x,y)=>{
-      const point={identifier:1,clientX:x,clientY:y};
-      r.documentHandlers[type]({target:r.get('card'),cancelable:true,preventDefault(){},touches:type==='touchend'?[]:[point],changedTouches:[point]});
-    };
-    fire('touchstart',385,start);fire('touchmove',245,end);
-    assert.equal(r.get('edgeOpenHint').href,url);
-    fire('touchend',245,end);r.timers.at(-1)();
-    assert.equal(r.run('window.opened.at(-1)[0]'),url);
-  }
-  assert.equal(r.run('consumed.size'),0);
+  assert.match(body.children[1].textContent,/Quotation/);
+  assert.equal(body.children.some(node=>node.className==='linked-story'),false);
+  assert.equal(r.requests.length,0,'link posts do not request the linked article');
+  assert.equal(r.run('stories[0].body===stories[0].story_content'),true);
 });
 
 test('512 Pixels H1 destinations render as BirchTree-style source previews',async()=>{
