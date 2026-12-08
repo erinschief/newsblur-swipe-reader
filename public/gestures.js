@@ -182,11 +182,21 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     if(!active||active.id!==id)return;
     if(cancelForSelection())return;
     const dx=x-active.x,dy=y-active.y;
+    // touchend can carry the threshold-crossing coordinate even when Safari
+    // omitted or coalesced the final touchmove. Resolve the axis from that
+    // trusted release sample so left/right actions share identical activation.
+    const axis=active.axis||direction(dx,dy,horizontalDistance,horizontalBias);
     const pull=active.verticalMode==='up'&&active.pullAllowed&&canPullUp();
     const down=active.verticalMode==='down'&&active.downAllowed&&canPullDown();
-    const action=pull?(dy<=-threshold?'read':null):down?(dy>=threshold?'defer':null):releaseAction(dx,active.axis);
-    const tap=onTap&&active.tapTarget&&!active.axis&&Math.hypot(dx,dy)<16&&Date.now()-active.startedAt<=400?active.tapTarget:null;
+    const action=pull?(dy<=-threshold?'read':null):down?(dy>=threshold?'defer':null):releaseAction(dx,axis);
+    const tap=onTap&&active.tapTarget&&!axis&&Math.hypot(dx,dy)<16&&Date.now()-active.startedAt<=400?active.tapTarget:null;
     const link=active.link;
+    if(action){
+      // Suppress a synthetic click when the release sample itself completes
+      // a swipe without a preceding touchmove.
+      blockClick();
+      if(event?.cancelable)event.preventDefault();
+    }
     clearActive();
     if(tap&&onTap(tap)){
       blockedClick={target:tap,link,until:Date.now()+1000};
