@@ -2779,7 +2779,7 @@ async function act(action,releaseDx=0,motion={}){
   busy=true;let marking=false,tuck=null,departure=null;
   if(frame){cancelAnimationFrame(frame);frame=0;}
   if(!dragging){setPivot(window.innerHeight/2);alignNext();}
-  gestureActive=false;dragging=false;dragAxis=['up','down'].includes(motion.axis)?motion.axis:'horizontal';pullDistance=dragAxis==='horizontal'?0:Math.abs(motion.dy);dy=(dragAxis==='down'?1:-1)*pullDistance;dx=releaseDx;paint(action);highlightAction(action,true);
+  gestureActive=false;dragging=false;dragAxis=['up','down'].includes(motion.axis)?motion.axis:'horizontal';pullDistance=dragAxis==='horizontal'?0:Math.abs(motion.dy);dy=(dragAxis==='down'?1:-1)*pullDistance;dx=releaseDx;paint(action,true);highlightAction(action,true);
   $('read').disabled=$('share').disabled=picker.disabled=$('account').disabled=true;
   const departureDy=dy;
   const startDeparture=()=>swipeAway(card,action,releaseDx,{width:window.innerWidth,height:window.innerHeight,axis:dragAxis,dy,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
@@ -2861,7 +2861,7 @@ function undoAction(record){
   else if(!demo)sync();
 }
 
-function paint(actionOverride=null){
+function paint(actionOverride=null,preserveVisibleIcon=false){
   frame=0;
   const moving=dragging||busy;
   const displaced=moving&&Boolean(dx||dy);
@@ -2870,10 +2870,12 @@ function paint(actionOverride=null){
   const visual=cardFrame({axis:dragAxis,dx,dy,pose:deckPose.top,height:paperHeight});
   paintedCardY=moving&&dragAxis!=='horizontal'?dy:0;
   card.style.transform=moving?visual.card:'none';paper.style.transform=visual.paper;
-  // Keep the threshold-qualified release action stable through the handoff.
+  // Keep the threshold-qualified release action and the glyph already shown
+  // during the drag. A final coordinate sample must not replace the icon.
   const bubble=$('bubble'),action=actionOverride||(dragAxis==='down'?'defer':dragAxis==='up'?'read':dx<0?'share':'read');
   const progress=Math.min((dragAxis!=='horizontal'?pullDistance:Math.abs(dx))/threshold,1);
-  if(bubble.dataset.action!==action){const icon=(action==='defer'?$('deferIcon'):$(action).querySelector('svg'))?.cloneNode(true);if(icon){icon.removeAttribute('id');bubble.replaceChildren(icon);}bubble.dataset.action=action;}
+  if(preserveVisibleIcon){bubble.dataset.action=action;}
+  else if(bubble.dataset.action!==action){const icon=(action==='defer'?$('deferIcon'):$(action).querySelector('svg'))?.cloneNode(true);if(icon){icon.removeAttribute('id');bubble.replaceChildren(icon);}bubble.dataset.action=action;}
   if(dragAxis!=='horizontal'){bubble.style.left='calc(50% - 31px)';bubble.style.right='auto';bubble.style.top=pullAnchor+'px';}
   else{bubble.style.left=dx<0?'auto':'16px';bubble.style.right=dx<0?'16px':'auto';bubble.style.top=horizontalAnchor+'px';}
   bubble.style.opacity=String(progress);bubble.style.transform=`scale(${.55+progress*.45})`;bubble.classList.toggle('ready',progress===1);
