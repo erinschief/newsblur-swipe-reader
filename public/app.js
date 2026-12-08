@@ -2743,6 +2743,14 @@ function setPivot(clientY,rect=card.getBoundingClientRect(),height=card.offsetHe
   horizontalAnchor=Math.max(80,Math.min(window.innerHeight-100,clientY-31));
   $('bubble').style.top=horizontalAnchor+'px';bubblePlacement='';
 }
+let lastShareDebug=null;
+function recordShareDebug(outcome){
+  const el=$('debugShareStatus');
+  if(!el||!lastShareDebug)return;
+  const d=lastShareDebug;
+  const pu=d.pointerUp?`yes(ua=${d.pointerUpActive})`:'no';
+  el.textContent=`Last share swipe: ${outcome} · ev=${d.event} · ua=${d.userActivation} · pointerup=${pu} · pointercancel=${d.pointerCancel?'yes':'no'} · dx=${d.dx}`;
+}
 function requestNativeShare(story,fromDrag){
   if(typeof navigator.share!=='function')return Promise.reject(new Error('Native sharing is unavailable in this browser.'));
   const url=webUrl(currentArticleUrl(),location.href)?.href||'';
@@ -2751,7 +2759,11 @@ function requestNativeShare(story,fromDrag){
   // before any DOM mutations, so transient user activation stays intact on iOS.
   let request;
   try{request=navigator.share({url});}catch(error){request=Promise.reject(error);}
-  return Promise.resolve(request).catch(error=>{
+  return Promise.resolve(request).then(value=>{
+    if(fromDrag)recordShareDebug('ok');
+    return value;
+  },error=>{
+    if(fromDrag)recordShareDebug(error?.name||error?.message||'error');
     if(fromDrag&&error.name==='NotAllowedError'){
       const retry=$('shareRetry');retry.dataset.storyHash=story.story_hash;
       retry.style.top=(horizontalAnchor+31)+'px';retry.hidden=false;
@@ -2897,6 +2909,7 @@ function readerAtBottom(){
 }
 const cardSwipe=bindSwipe(card,{
   allowLinkStart:true,allowImageTap:true,onTap:activateArticleTarget,
+  onShareDebug:trace=>{lastShareDebug=trace;},
   horizontalDistance:18,horizontalBias:1.65,
   canStart:({x})=>!imageViewer.active&&!edgeAwaitingTap&&!openingEdge(x,window.innerWidth)&&!busy&&!scopeEntryAnimation&&stories.length>0,
   canPullDown:()=>(document.scrollingElement?.scrollTop??window.scrollY)<=2&&

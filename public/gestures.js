@@ -121,10 +121,11 @@ function insideSelection(ranges,x,y){
 
 // Touch Events let Safari keep native vertical scrolling while we prevent its
 // default handling only after a horizontal intent is clear. Mouse/pen use capture.
-export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,canPullUp=()=>false,onPull=()=>{},canPullDown=()=>false,onPullDown=()=>{},allowLinkStart=false,allowImageTap=false,onTap=null,horizontalDistance,horizontalBias}){
+export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,canPullUp=()=>false,onPull=()=>{},canPullDown=()=>false,onPullDown=()=>{},allowLinkStart=false,allowImageTap=false,onTap=null,onShareDebug=null,horizontalDistance,horizontalBias}){
   let active=null,blockedClick=null;const document=surface.ownerDocument||surface;
   const ignored=target=>target?.closest?.('button,input,select,textarea')||(!allowLinkStart&&target?.closest?.('a'));
   const imageTarget=target=>allowImageTap?target?.closest?.('img[data-viewer-image]'):null;
+  const userActivationActive=()=>Boolean(document.defaultView?.navigator?.userActivation?.isActive);
   function blockClick(){if(active.tapTarget)blockedClick={target:active.tapTarget,link:active.link,until:Date.now()+1000};}
   function begin(id,x,y,target,kind){
     blockedClick=null;
@@ -134,7 +135,7 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     if(safeArea&&safeArea.bottom>safeArea.top&&y>=safeArea.top&&y<=safeArea.bottom)return;
     const selection=selectedRanges(document);if(insideSelection(selection,x,y))return;
     const link=target?.closest?.('a');
-    active={id,x,y,axis:null,kind,pullAllowed:false,downAllowed:false,verticalMode:null,selection,startedAt:Date.now(),link,tapTarget:imageTarget(target)||link};onStart({x,y});active.pullAllowed=canPullUp();active.downAllowed=canPullDown();
+    active={id,x,y,axis:null,kind,pullAllowed:false,downAllowed:false,verticalMode:null,selection,startedAt:Date.now(),link,tapTarget:imageTarget(target)||link,pointerCancel:false,pointerUp:false,pointerUpActive:null};onStart({x,y});active.pullAllowed=canPullUp();active.downAllowed=canPullDown();
   }
   function move(id,x,y,event){
     if(!active||active.id!==id)return;
@@ -178,7 +179,7 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     if(selectedRanges(document).length){cancel();return;}
     if(active&&allowLinkStart&&event.target?.closest?.('a,img'))event.preventDefault();
   });
-  function finish(id,x,y,event){
+  function finish(id,x,y,event,source){
     if(!active||active.id!==id)return;
     if(cancelForSelection())return;
     const dx=x-active.x,dy=y-active.y;
@@ -190,14 +191,29 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     const action=pull?(dy<=-threshold?'read':null):down?(dy>=threshold?'defer':null):releaseAction(dx,axis);
     const tap=onTap&&active.tapTarget&&!axis&&Math.hypot(dx,dy)<16&&Date.now()-active.startedAt<=400?active.tapTarget:null;
     const link=active.link;
+    const shareTrace=action==='share'&&onShareDebug?{event:source||event?.type||'',userActivation:userActivationActive(),pointerUp:active.pointerUp,pointerUpActive:active.pointerUpActive,pointerCancel:active.pointerCancel,dx:Math.round(dx)}:null;
     if(action)blockClick();
     clearActive();
     if(tap&&onTap(tap)){
       blockedClick={target:tap,link,until:Date.now()+1000};
       event?.preventDefault?.();onCancel();return;
     }
+    if(shareTrace)onShareDebug(shareTrace);
     // Run synchronously inside the release handler to retain Web Share activation.
     if(action)onRelease(action,pull||down?0:dx,pull||down?{axis:pull?'up':'down',dy}:undefined);else onCancel();
+  }
+  function handleTouchPointerUp(event){
+    if(active?.kind!=='touch'||event.pointerType!=='touch'||event.isPrimary===false||active.verticalMode)return;
+    const ua=userActivationActive();
+    active.pointerUp=true;
+    active.pointerUpActive=ua;
+    if(!ua)return;
+    const dx=event.clientX-active.x,dy=event.clientY-active.y;
+    const axis=active.axis||direction(dx,dy,horizontalDistance,horizontalBias);
+    if(releaseAction(dx,axis)==='share')finish(active.id,event.clientX,event.clientY,event,'pointerup');
+  }
+  function handleTouchPointerCancel(event){
+    if(active?.kind==='touch'&&event.pointerType==='touch'&&event.isPrimary!==false)active.pointerCancel=true;
   }
   if(allowLinkStart||allowImageTap)surface.addEventListener('click',event=>{
     // Programmatic title activation and keyboard clicks must not consume the
@@ -220,7 +236,7 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
   surface.addEventListener('touchend',event=>{
     if(!active||active.kind!=='touch')return;
     const t=Array.from(event.changedTouches).find(t=>t.identifier===active.id);
-    if(t)finish(t.identifier,t.clientX,t.clientY,event);
+    if(t)finish(t.identifier,t.clientX,t.clientY,event,'touchend');
   },{passive:!onTap});
   surface.addEventListener('touchcancel',cancel,{passive:true});
   surface.addEventListener('pointerdown',event=>{
@@ -232,19 +248,17 @@ export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,ca
     if(active?.kind==='pointer')move(event.pointerId,event.clientX,event.clientY,event);
   });
   surface.addEventListener('pointerup',event=>{
-    if(active?.kind==='pointer'){finish(event.pointerId,event.clientX,event.clientY,event);return;}
-    // On iOS WebKit, touch pointerup fires before touchend and carries transient
-    // user activation even when a post-drag touchend does not.
-    if(active?.kind==='touch'&&event.pointerType==='touch'&&event.isPrimary!==false&&!active.verticalMode&&
-       document.defaultView?.navigator?.userActivation?.isActive){
-      const dx=event.clientX-active.x,dy=event.clientY-active.y;
-      const axis=active.axis||direction(dx,dy,horizontalDistance,horizontalBias);
-      if(releaseAction(dx,axis)==='share')finish(active.id,event.clientX,event.clientY,event);
-    }
+    if(active?.kind==='pointer'){finish(event.pointerId,event.clientX,event.clientY,event,'pointerup');return;}
+    handleTouchPointerUp(event);
   });
   surface.addEventListener('pointercancel',event=>{
-    if(active?.kind==='pointer'&&active.id===event.pointerId)cancel();
+    if(active?.kind==='pointer'&&active.id===event.pointerId){cancel();return;}
+    handleTouchPointerCancel(event);
   });
+  if(document!==surface&&document?.addEventListener){
+    document.addEventListener('pointerup',handleTouchPointerUp);
+    document.addEventListener('pointercancel',handleTouchPointerCancel);
+  }
   surface.addEventListener('lostpointercapture',event=>{
     // Descendants' implicit capture can be lost and bubble through the article.
     // That is not a loss of this surface's active pointer.
