@@ -2794,7 +2794,7 @@ async function act(action,releaseDx=0,motion={},shareRequest=null){
   busy=true;let marking=false,tuck=null,departure=null;
   if(frame){cancelAnimationFrame(frame);frame=0;}
   if(!dragging){setPivot(window.innerHeight/2);alignNext();}
-  gestureActive=false;dragging=false;dragAxis=['up','down'].includes(motion.axis)?motion.axis:'horizontal';pullDistance=dragAxis==='horizontal'?0:Math.abs(motion.dy);dy=(dragAxis==='down'?1:-1)*pullDistance;dx=releaseDx;paint(action,true);highlightAction(action,true);
+  gestureActive=false;dragging=false;dragAxis=['up','down'].includes(motion.axis)?motion.axis:'horizontal';pullDistance=dragAxis==='horizontal'?0:Math.abs(motion.dy);dy=(dragAxis==='down'?1:-1)*pullDistance;dx=releaseDx;paint();highlightAction(action,true);
   $('read').disabled=$('share').disabled=picker.disabled=$('account').disabled=true;
   const departureDy=dy;
   const startDeparture=()=>swipeAway(card,action,releaseDx,{width:window.innerWidth,height:window.innerHeight,axis:dragAxis,dy,reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
@@ -2877,7 +2877,7 @@ function undoAction(record){
   else if(!demo)sync();
 }
 
-function paint(actionOverride=null,preserveVisibleIcon=false){
+function paint(){
   frame=0;
   const moving=dragging||busy;
   const displaced=moving&&Boolean(dx||dy);
@@ -2888,9 +2888,9 @@ function paint(actionOverride=null,preserveVisibleIcon=false){
   card.style.transform=moving?visual.card:'none';paper.style.transform=visual.paper;
   // Keep the threshold-qualified release action and the glyph already shown
   // during the drag. A final coordinate sample must not replace the icon.
-  const bubble=$('bubble'),action=actionOverride||(dragAxis==='down'?'defer':dragAxis==='up'?'read':dx<0?'share':'read');
+  const bubble=$('bubble'),action=dragAxis==='down'?'defer':dragAxis==='up'?'read':dx<0?'share':'read';
   const progress=Math.min((dragAxis!=='horizontal'?pullDistance:Math.abs(dx))/threshold,1);
-  if(!preserveVisibleIcon||bubble.dataset.action!==action){
+  if(bubble.dataset.action!==action){
     const icon=(action==='defer'?$('deferIcon'):$(action).querySelector('svg'))?.cloneNode(true);
     if(icon){icon.removeAttribute('id');bubble.replaceChildren(icon);}
     bubble.dataset.action=action;
