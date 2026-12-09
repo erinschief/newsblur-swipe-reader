@@ -194,6 +194,8 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
     const remaining=incomplete?incompleteSince+syncGraceMs-Date.now():0;
     const overdue=incomplete&&remaining<=0;
     $('settingsButton').dataset.connection=!connected?'disconnected':issue||overdue?'issue':'connected';
+    const newsBlur=$('newsBlurSettings');
+    if(newsBlur)newsBlur.dataset.connection=!connected?'disconnected':issue?'error':overdue?'issue':incomplete?'syncing':'connected';
     $('settingsButton').setAttribute('aria-label','Settings · '+(!connected?'NewsBlur not connected':issue?'NewsBlur connection issue':overdue?'NewsBlur sync incomplete':incomplete?'NewsBlur syncing':'NewsBlur connected'));
     $('loginStatus').textContent=connected?'Connected to NewsBlur':'Not connected · sample stories';
     $('syncStatus').textContent=issue||(overdue?'NewsBlur sync has been pending for 15 minutes or more.':syncing?'Checking for unread stories…':pending?'Changes are waiting to finish syncing with NewsBlur.':lastSync?'Last synced '+new Date(lastSync).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):connected?'Waiting for first NewsBlur sync…':'');

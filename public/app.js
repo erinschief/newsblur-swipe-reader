@@ -3675,7 +3675,6 @@ function openFeedFromLink(){
   if(connected)updateAddFeedFolders();
   updateAddFeed();
   if(!$('settings').open)$('settingsButton').onclick();
-  if($('newsBlurSettings'))$('newsBlurSettings').open=true;
   $('addFeedSection').open=true;
   $('addFeedSection').scrollIntoView?.({block:'nearest'});
 }

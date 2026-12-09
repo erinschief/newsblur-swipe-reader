@@ -2,10 +2,16 @@ import {createRaindropSync,bookmarkUrl,archiveCollections} from './raindrop.js';
 
 export function bindRaindrop({document,storage,onIdle=()=>{},onChange=()=>{},onOpen=()=>{},canDownload=()=>true,canSync=()=>true,page=globalThis.window,now=Date.now,sync=createRaindropSync({storage})}){
   const $=id=>document.getElementById(id),field=$('raindropToken'),status=$('raindropStatus'),list=$('raindropBookmarks'),picker=$('raindropCollection');
-  let job='',version=0,shown=50,lastRefresh=0;
+  let job='',version=0,shown=50,lastRefresh=0,hasError=false;
+  function updateConnection(state){
+    const section=$('raindropSettings');
+    if(!section?.dataset)return;
+    section.dataset.connection=!state.connected?'disconnected':hasError?'error':job||state.downloading?'syncing':!state.collectionId||!state.snapshot?'issue':'connected';
+  }
   function render(){
     const state=sync.state(),snapshot=state.snapshot;
     if(snapshot?.syncedAt)lastRefresh=snapshot.syncedAt;
+    updateConnection(state);
     $('raindropLoginStatus').textContent=state.connected?'Connected as '+state.user.name:'Not connected';
     $('raindropConnectForm').hidden=state.connected;$('raindropControls').hidden=!state.connected;
     $('raindropConnect').disabled=Boolean(job);$('raindropRefreshCollections').disabled=Boolean(job);
@@ -38,6 +44,7 @@ export function bindRaindrop({document,storage,onIdle=()=>{},onChange=()=>{},onO
     const offlineCount=snapshot?.items.filter(item=>item.article?.content).length||0;
     $('raindropSaved').textContent=snapshot?`${snapshot.items.length} bookmark${snapshot.items.length===1?'':'s'} · ${offlineCount} article${offlineCount===1?'':'s'} saved offline${state.downloading?' · Saving articles…':''} · ${new Date(snapshot.syncedAt).toLocaleString()}`:'No collection synced on this device yet.';
     $('raindropStop').hidden=job!=='sync'&&!state.downloading;
+    updateConnection(state);
   }
   const isOnline=()=>(page?.navigator||globalThis.navigator)?.onLine!==false;
   function download(){
@@ -45,9 +52,9 @@ export function bindRaindrop({document,storage,onIdle=()=>{},onChange=()=>{},onO
     return sync.downloadArticles(state=>{renderSaved(state);onChange(state,{articles:true});}).catch(()=>{}).finally(()=>onIdle());
   }
   async function run(name,work,success){
-    const started=++version;job=name;status.textContent='';
+    const started=++version;job=name;hasError=false;status.textContent='';
     try{const task=work(count=>{if(started===version)status.textContent=`Downloading bookmarks… ${count} received`;});render();if(name==='sync')onChange(sync.state());await task;if(started===version)status.textContent=typeof success==='function'?success():success;return started===version;}
-    catch(error){if(started===version)status.textContent=error.message;return false;}
+    catch(error){if(started===version){hasError=true;status.textContent=error.message;}return false;}
     finally{if(started===version){job='';render();onChange(sync.state());if(name==='sync')download();onIdle();}}
   }
   $('raindropConnectForm').addEventListener('submit',event=>{

@@ -107,7 +107,7 @@ test('rendered bookmark URLs permit only ordinary HTTP links without credentials
 
 function view(sync,options={}){
   const nodes=new Map();
-  const create=()=>({textContent:'',value:'',checked:false,hidden:false,disabled:false,children:[],handlers:{},replaceChildren(){this.children=[];},append(node){this.children.push(node);},addEventListener(name,fn){this.handlers[name]=fn;}});
+  const create=()=>({textContent:'',value:'',checked:false,hidden:false,disabled:false,dataset:{},children:[],handlers:{},replaceChildren(){this.children=[];},append(node){this.children.push(node);},addEventListener(name,fn){this.handlers[name]=fn;}});
   const get=id=>{if(!nodes.has(id))nodes.set(id,create());return nodes.get(id);};
   const document={getElementById:get,createElement:create,addEventListener(name,fn){this[name]=fn;}};
   const binding=bindRaindrop({document,storage:savedStorage(),sync,...options});
@@ -115,14 +115,21 @@ function view(sync,options={}){
 }
 
 test('settings connects, remembers the selected collection, renders safe content and disconnects',async()=>{
-  const f=fixture(),v=view(f.sync);v.get('raindropToken').value='secret';await v.get('raindropConnectForm').handlers.submit({preventDefault(){}});
+  const f=fixture(),v=view(f.sync);
+  assert.equal(v.get('raindropSettings').dataset.connection,'disconnected');
+  v.get('raindropToken').value='secret';await v.get('raindropConnectForm').handlers.submit({preventDefault(){}});
   assert.equal(v.get('raindropToken').value,'');assert.equal(v.get('raindropConnectForm').hidden,true);
+  assert.equal(v.get('raindropSettings').dataset.connection,'issue');
   v.get('raindropCollection').value='12';await v.get('raindropCollection').handlers.change();assert.equal(f.sync.state().collectionId,'12');
   f.setRows([{...bookmark(1),title:'<script>title</script>',excerpt:'<img onerror=alert(1)>',link:'javascript:alert(1)'}]);
   await v.get('raindropSync').handlers.click();const item=v.get('raindropBookmarks').children[0];
+  assert.equal(v.get('raindropSettings').dataset.connection,'syncing');
+  await v.binding.download();
+  assert.equal(v.get('raindropSettings').dataset.connection,'connected');
   assert.equal(item.children[0].textContent,'<script>title</script>');assert.equal(item.children[0].href,undefined);assert.equal(item.children[1].textContent,'<img onerror=alert(1)>');
   assert.match(v.get('raindropSaved').textContent,/1 bookmark/);
   await v.get('raindropDisconnect').handlers.click();assert.equal(v.get('raindropControls').hidden,true);assert.equal(f.sync.state().connected,false);
+  assert.equal(v.get('raindropSettings').dataset.connection,'disconnected');
 });
 
 test('static host serves Raindrop assets, excludes Instapaper, and permits credential-free publisher fetching',async()=>{

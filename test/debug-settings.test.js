@@ -201,15 +201,44 @@ test('connected account settings and Add Feed start collapsed while remaining se
   assert.ok(raindropTag,'Raindrop settings should be a <details> section');
   assert.doesNotMatch(raindropTag,/\bopen\b/,'Raindrop settings should start collapsed');
 
+  const newsBlurSection=settingsDialog.match(/<details id="newsBlurSettings"[\s\S]*?<\/details>/)?.[0]||'';
+  assert.ok(newsBlurSection.includes('id="account"'),'NewsBlur settings should contain account controls');
+  assert.ok(!newsBlurSection.includes('id="addFeedSection"'),'Add Feed should be broken out from NewsBlur settings');
+
   const newsBlurIndex=settingsDialog.indexOf('id="newsBlurSettings"');
-  const accountIndex=settingsDialog.indexOf('id="account"');
+  const newsBlurCloseIndex=settingsDialog.indexOf('</details>',newsBlurIndex);
   const addFeedIndex=settingsDialog.indexOf('id="addFeedSection"');
   const raindropIndex=settingsDialog.indexOf('id="raindropSettings"');
   const appearanceIndex=settingsDialog.indexOf('<h3>Appearance</h3>');
-  assert.ok(newsBlurIndex<accountIndex&&accountIndex<addFeedIndex&&addFeedIndex<raindropIndex&&raindropIndex<appearanceIndex,'Add Feed should sit inside NewsBlur below NewsBlur account controls, followed by Raindrop and the remaining settings');
+  assert.ok(newsBlurIndex<newsBlurCloseIndex&&newsBlurCloseIndex<addFeedIndex&&addFeedIndex<raindropIndex&&raindropIndex<appearanceIndex,'Add Feed should sit directly underneath NewsBlur, followed by Raindrop and the remaining settings');
 
   for(const heading of ['Appearance','Reading layout','Reading order','Offline reading','Debug','Settings backup']){
     assert.match(settingsDialog,new RegExp(`<section class="settings-section"[^>]*>\\s*<h3[^>]*>${heading}<\\/h3>`));
   }
+
+  assert.match(settingsDialog,/id="newsBlurSettings"[^>]*data-connection="disconnected"/);
+  assert.match(settingsDialog,/id="raindropSettings"[^>]*data-connection="disconnected"/);
+  assert.equal((settingsDialog.match(/class="account-status-dot"/g)||[]).length,2);
+
+  const selects=settingsDialog.match(/<select\b[^>]*>/g)||[];
+  const wrappedSelects=settingsDialog.match(/<div class="move-feed-field">\s*<select\b[^>]*>/g)||[];
+  assert.equal(selects.length,wrappedSelects.length,'every dropdown in Settings should use the .move-feed-field style');
+
+  assert.match(settingsDialog,/Made by erin with help from Codex and Gemini\./);
+});
+
+test('NewsBlur account section indicator reflects disconnected, syncing, connected, overdue, and failed states',async()=>{
+  const s=await settings({getItem:()=>null,setItem:()=>{}});
+  const status=()=>s.get('newsBlurSettings').dataset.connection;
+  s.api.connection({connected:false});
+  assert.equal(status(),'disconnected');
+  s.api.connection({connected:true,lastSync:0,syncing:true});
+  assert.equal(status(),'syncing');
+  s.advanceTime(15*60*1000);
+  assert.equal(status(),'issue');
+  s.api.connection({connected:true,lastSync:1,syncing:false,issue:'Sync failed'});
+  assert.equal(status(),'error');
+  s.api.connection({connected:true,lastSync:2,syncing:false});
+  assert.equal(status(),'connected');
 });
 

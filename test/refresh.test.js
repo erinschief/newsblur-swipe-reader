@@ -295,7 +295,7 @@ test('the feed paste button previews the URL and offers native paste if clipboar
   assert.equal(r.requests.length,1);
 });
 
-test('opening a shared feed link expands NewsBlur and Add Feed in Settings',async()=>{
+test('opening a shared feed link expands Add Feed in Settings without expanding NewsBlur',async()=>{
   const r=await reader();
   let scrolled=false;
   r.get('settingsButton').onclick=()=>{r.get('settings').open=true;};
@@ -304,7 +304,7 @@ test('opening a shared feed link expands NewsBlur and Add Feed in Settings',asyn
   r.get('addFeedSection').open=false;
   r.run(`location.href='https://reader.example/?url=https%3A%2F%2Fexample.com%2Ffeed';openFeedFromLink();`);
   assert.equal(r.get('settings').open,true);
-  assert.equal(r.get('newsBlurSettings').open,true);
+  assert.equal(r.get('newsBlurSettings').open,false);
   assert.equal(r.get('addFeedSection').open,true);
   assert.equal(scrolled,true);
   assert.equal(r.get('addFeedUrl').value,'https://example.com/feed');
