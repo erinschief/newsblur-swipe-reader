@@ -221,59 +221,146 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
   60% { translate: 0 0; }
 }
 
-.footnote-reference {
-  padding: .05em .35em;
-  border-radius: .5em;
-  background: var(--field);
-  color: var(--ink);
-  text-decoration: none !important;
+:root {
+  --footnote-pill-bg: color-mix(in srgb, var(--ink) 11%, transparent);
+  --footnote-pill-ink: color-mix(in srgb, var(--ink) 68%, transparent);
+  --footnote-bg: var(--card);
+  --footnote-border: color-mix(in srgb, var(--ink) 16%, var(--card));
+  --footnote-shadow: 0 12px 32px rgba(0, 0, 0, .18), 0 2px 8px rgba(0, 0, 0, .08);
 }
-.footnote-reference[aria-expanded=true] { background: var(--action-fill); color: var(--action-ink); }
+:root[data-theme=dark] {
+  --footnote-pill-bg: color-mix(in srgb, var(--ink) 15%, transparent);
+  --footnote-pill-ink: color-mix(in srgb, var(--ink) 78%, transparent);
+  --footnote-bg: color-mix(in srgb, var(--card) 90%, var(--ink));
+  --footnote-border: color-mix(in srgb, var(--ink) 18%, var(--card));
+  --footnote-shadow: 0 14px 36px rgba(0, 0, 0, .55), 0 2px 10px rgba(0, 0, 0, .35);
+}
+sup:has(> .footnote-reference) {
+  font-size: inherit;
+  line-height: inherit;
+  vertical-align: baseline;
+}
+.footnote-reference {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75em;
+  height: 1.32em;
+  margin: 0 .14em;
+  padding: 0 .45em;
+  border-radius: 999px;
+  background: var(--footnote-pill-bg);
+  color: var(--footnote-pill-ink);
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-size: .72em;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  vertical-align: .12em;
+  text-decoration: none !important;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.footnote-reference::after {
+  content: "";
+  position: absolute;
+  inset: -8px -5px;
+}
+.footnote-reference[aria-expanded=true] {
+  background: var(--action-fill);
+  color: var(--action-ink);
+}
+@keyframes footnote-pop {
+  from { opacity: 0; transform: translateY(-4px) scale(.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes footnote-pop-above {
+  from { opacity: 0; transform: translateY(4px) scale(.97); }
+  to { opacity: 1; transform: none; }
+}
 .footnote-popup {
   display: none;
   position: fixed;
   inset: auto;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--card);
+  border: 1px solid var(--footnote-border);
+  border-radius: 14px;
+  background: var(--footnote-bg);
   color: var(--ink);
-  box-shadow: 0 5px 20px #0003;
+  box-shadow: var(--footnote-shadow);
   overflow: visible;
+  transform-origin: var(--footnote-pointer, 50%) top;
 }
-.footnote-popup:popover-open { display: block; }
+.footnote-popup:popover-open {
+  display: block;
+  animation: footnote-pop 150ms cubic-bezier(.2, .8, .2, 1);
+}
+.footnote-popup.opens-above { transform-origin: var(--footnote-pointer, 50%) bottom; }
+.footnote-popup.opens-above:popover-open { animation-name: footnote-pop-above; }
+@media (prefers-reduced-motion: reduce) {
+  .footnote-popup:popover-open { animation: none; }
+}
 .footnote-popup::before {
   content: "";
   position: absolute;
+  z-index: 0;
   left: var(--footnote-pointer);
-  top: -5px;
-  width: 8px;
-  height: 8px;
-  background: var(--card);
-  border: 1px solid var(--line);
+  top: -6.5px;
+  width: 12px;
+  height: 12px;
+  background: var(--footnote-bg);
+  border: 1px solid var(--footnote-border);
   border-width: 1px 0 0 1px;
+  border-radius: 2px 0 0 0;
   transform: translateX(-50%) rotate(45deg);
 }
-.footnote-popup.opens-above::before { top: auto; bottom: -5px; transform: translateX(-50%) rotate(225deg); }
+.footnote-popup.opens-above::before {
+  top: auto;
+  bottom: -6.5px;
+  transform: translateX(-50%) rotate(225deg);
+}
 .footnote-content {
+  position: relative;
+  z-index: 1;
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
-  padding: .6em max(var(--article-padding), 2.25em) .6em var(--article-padding);
+  padding: 15px 19px;
+  border-radius: 13px;
+  background: var(--footnote-bg);
+  font-size: calc(var(--reading-size) * .92);
+  line-height: 1.55;
 }
+.footnote-content p { margin: 0 0 12px; }
+.footnote-content > :first-child { margin-top: 0; }
 .footnote-content > :last-child { margin-bottom: 0; }
 #footnoteClose {
   position: absolute;
-  right: 4px;
-  top: 2px;
-  width: 36px;
-  height: 36px;
+  z-index: 2;
+  width: 1px;
+  height: 1px;
   min-height: 0;
-  border: 0;
   padding: 0;
-  font-size: 20px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+  background: transparent;
   color: var(--muted);
+}
+#footnoteClose:focus-visible {
+  right: 6px;
+  top: 6px;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  clip: auto;
+  overflow: visible;
+  border-radius: 50%;
+  background: var(--footnote-bg);
+  font-size: 18px;
 }
 
 /* Fill the space under the picker so the cleared message can sit between the two bubbles. */

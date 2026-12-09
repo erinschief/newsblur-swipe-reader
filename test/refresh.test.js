@@ -1477,6 +1477,119 @@ test('a linked superscript opens its sanitized inline note without navigating or
   assert.equal(fragment.children.at(-1).className,undefined);
 });
 
+test('blog footnote formats, stripped-id lists, inline sidenotes, and hidden notes open as clean popup bubbles',async()=>{
+  const base='https://www.dgriffinjones.com/extraordinary/i-was-wrong-about-the-iphone-air.html';
+  const RealDOMParser=class{parseFromString(html){return parseDocument(/<body\b/i.test(html||'')?html:`<html><body>${html||''}</body></html>`,base);}};
+  const r=await reader({demo:true,DOMParser:RealDOMParser});await flush();
+  const popup=r.get('footnotePopup');
+  popup.style.setProperty=(key,value)=>{popup.style[key]=value;};
+  popup.matches=()=>Boolean(popup.open);
+  popup.showPopover=()=>{popup.open=true;};
+  popup.hidePopover=()=>{popup.open=false;};
+  popup.focus=()=>{};
+
+  const collect=(node,out=[])=>{
+    if(!node)return out;
+    if(node.className==='footnote-reference')out.push(node);
+    for(const child of node.children||[])collect(child,out);
+    return out;
+  };
+  const collectTag=(node,tag,out=[])=>{
+    if(!node)return out;
+    if(node.tagName===tag)out.push(node);
+    for(const child of node.children||[])collectTag(child,tag,out);
+    return out;
+  };
+  const wire=fragment=>{
+    r.get('cardContent').replaceChildren(fragment);
+    const refs=collect(fragment);
+    for(const ref of refs){
+      ref.closest=()=>({getBoundingClientRect:()=>({left:24,right:365,top:120,bottom:600})});
+      ref.getBoundingClientRect=()=>({left:180,right:204,top:260,bottom:280,width:24,height:20});
+      ref.focus=()=>{};
+    }
+    return refs;
+  };
+
+  // 1. MultiMarkdown, www-less URL, post-prefixed ID, bracketed markers, Substack, empty anchor, and non-footnote heading link
+  const standardHtml=`
+    <p>First<sup id="fnref:1"><a href="#fn:1" rel="footnote">1</a></sup>,
+       second<sup><a href="http://dgriffinjones.com/extraordinary/i-was-wrong-about-the-iphone-air.html#post-42-fn-2">[2]</a></sup>,
+       third<sup>[<a href="#fn3">3</a>]</sup>,
+       fourth<a class="footnote-anchor" id="footnote-anchor-4" href="#footnote-4">4</a>,
+       fifth<sup><a href="#fn5">5</a></sup>,
+       and <a href="#section-2">jump to section 2</a>.</p>
+    <h2 id="section-2">Section 2</h2>
+    <div class="footnotes"><ol>
+      <li id="fn:1"><p>MultiMarkdown note. <a href="#fnref:1" class="reversefootnote">↩︎</a></p></li>
+      <li id="post-42-fn-2"><p>Post-prefixed note. <sup><a href="https://dgriffinjones.com/extraordinary/i-was-wrong-about-the-iphone-air.html#fnref:2">↩</a></sup></p></li>
+      <li id="fn3"><p>Bracketed note. <a href="#ref3">Back to text</a></p></li>
+    </ol></div>
+    <div class="footnote"><a id="footnote-4" href="#footnote-anchor-4" class="footnote-number">4</a><div class="footnote-content"><p>Substack note.</p></div></div>
+    <a name="fn5"></a><p>Empty-anchor note.</p>`;
+  const cleanFn=r.run('clean'),navigate=r.run('navigateReaderLink');
+  const standardFrag=cleanFn(standardHtml,base);
+  const standardRefs=wire(standardFrag);
+  assert.deepEqual(standardRefs.map(ref=>ref.textContent),['1','2','3','4','5']);
+  const sups=collectTag(standardFrag,'SUP');
+  assert.equal(sups[2].textContent,'3','decorative brackets around a superscript footnote link are trimmed');
+  const allLinks=collectTag(standardFrag,'A');
+  const headingLink=allLinks.find(a=>a.textContent==='jump to section 2');
+  assert.equal(headingLink.className,undefined,'ordinary heading anchor links are not hijacked as footnotes');
+
+  assert.equal(navigate(standardRefs[0]),true);
+  assert.equal(r.get('footnoteContent').textContent.trim(),'MultiMarkdown note.');
+  assert.equal(navigate(standardRefs[1]),true);
+  assert.equal(r.get('footnoteContent').textContent.trim(),'Post-prefixed note.');
+  assert.equal(navigate(standardRefs[2]),true);
+  assert.equal(r.get('footnoteContent').textContent.trim(),'Bracketed note.');
+  assert.equal(navigate(standardRefs[3]),true);
+  assert.equal(r.get('footnoteContent').textContent.trim(),'Substack note.');
+  assert.equal(navigate(standardRefs[4]),true);
+  assert.equal(r.get('footnoteContent').textContent.trim(),'Empty-anchor note.');
+
+  // Light-dismiss toggle guard: tapping the same active pill right after popover auto-dismiss stays closed,
+  // while tapping a different pill opens it immediately.
+  popup.open=false;
+  popup.handlers.toggle({newState:'closed'});
+  assert.equal(navigate(standardRefs[4]),true);
+  assert.equal(popup.open,false,'re-tapping a pill just light-dismissed does not immediately reopen it');
+  assert.equal(navigate(standardRefs[0]),true);
+  assert.equal(popup.open,true,'tapping a different pill still opens its bubble immediately');
+  r.get('footnoteClose').onclick();
+  assert.equal(popup.open,false);
+
+  // 2. Stripped-id RSS fallback against trailing <hr><ol>
+  const strippedHtml=`
+    <p>Apple shipped the iPhone Air<sup><a href="#fn1" rel="footnote">1</a></sup> with a surprise<sup><a href="#fn2" rel="footnote">2</a></sup>.</p>
+    <hr><ol><li>First stripped-id note.</li><li>Second stripped-id note.</li></ol>`;
+  const strippedRefs=wire(cleanFn(strippedHtml,base));
+  assert.deepEqual(strippedRefs.map(ref=>ref.textContent),['1','2']);
+  assert.equal(navigate(strippedRefs[1]),true);
+  assert.equal(r.get('footnoteContent').textContent.trim(),'Second stripped-id note.');
+  r.get('footnoteClose').onclick();
+
+  // 3. Inline Tufte sidenote, WordPress Modern Footnote, and hidden footnote container
+  const inlineHtml=`
+    <p>Prose with a sidenote<label for="sn-1" class="margin-toggle sidenote-number"></label><input type="checkbox" id="sn-1" class="margin-toggle"/><span class="sidenote">Tufte sidenote text.</span>
+       and a plugin note<span class="modern-footnotes-footnote"><a href="#">2</a></span><span class="modern-footnotes-footnote__note">Modern footnote text.</span>
+       and a hidden note<sup><a href="#fn-hidden">3</a></sup>.</p>
+    <div class="footnotes" hidden><ol><li id="fn-hidden"><p>Hidden footnote text.</p></li></ol></div>`;
+  const inlineFrag=cleanFn(inlineHtml,base);
+  const inlineRefs=wire(inlineFrag);
+  assert.deepEqual(inlineRefs.map(ref=>ref.textContent),['1','2','3']);
+  assert.equal(inlineFrag.textContent.includes('Tufte sidenote text.'),false,'sidenote text is moved out of inline prose');
+  assert.equal(inlineFrag.textContent.includes('Modern footnote text.'),false,'plugin note text is moved out of inline prose');
+  assert.equal(inlineFrag.textContent.includes('Hidden footnote text.'),false,'hidden footnote container stays out of article body');
+  assert.equal(navigate(inlineRefs[0]),true);
+  assert.equal(r.get('footnoteContent').textContent.trim(),'Tufte sidenote text.');
+  assert.equal(navigate(inlineRefs[1]),true);
+  assert.equal(r.get('footnoteContent').textContent.trim(),'Modern footnote text.');
+  assert.equal(navigate(inlineRefs[2]),true);
+  assert.equal(r.get('footnoteContent').textContent.trim(),'Hidden footnote text.');
+  r.get('footnoteClose').onclick();
+});
+
 test('a folder reopens at its saved near-top position with the saved front and following cards',async()=>{
   const storage=readingStorage();
   const folder='folder:'+JSON.stringify(['Fixture']);
