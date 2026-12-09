@@ -370,6 +370,66 @@ sup:has(> .footnote-reference) {
 @media (prefers-reduced-motion: reduce) {
   .anchor-highlight { animation: none; }
 }
+.body .article-footnotes {
+  margin: 28px 0 0;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--line);
+}
+.body .article-footnotes > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 0;
+  list-style: none;
+  cursor: pointer;
+  color: var(--muted);
+  font: 600 13px/1.3 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  letter-spacing: .02em;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.body .article-footnotes > summary::-webkit-details-marker { display: none; }
+.body .article-footnotes > summary::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 1.6px 1.6px 0 0;
+  transform: rotate(45deg);
+  transition: transform 150ms ease;
+  flex: none;
+}
+.body .article-footnotes[open] > summary::before { transform: rotate(135deg); }
+.body .article-footnotes-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.65em;
+  height: 1.45em;
+  padding: 0 .45em;
+  border-radius: 999px;
+  background: var(--footnote-pill-bg);
+  color: var(--footnote-pill-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+.body .article-footnotes[open] > summary { margin-bottom: 6px; }
+.body .article-footnotes > :not(summary) {
+  font-size: calc(var(--reading-size) * .88);
+  line-height: 1.6;
+}
+.body .article-footnotes ol,
+.body .article-footnotes ul {
+  margin: 4px 0 0;
+  padding-left: 1.35em;
+}
+.body .article-footnotes li { margin-bottom: 10px; }
+.body .article-footnotes p { margin: 0 0 10px; }
+.body .article-footnotes > :last-child,
+.body .article-footnotes li:last-child,
+.body .article-footnotes li > p:last-child { margin-bottom: 0; }
 
 /* Fill the space under the picker so the cleared message can sit between the two bubbles. */
 body:has(> main > #feedRead:not([hidden])) {

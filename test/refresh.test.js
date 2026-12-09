@@ -1674,6 +1674,16 @@ test('RSS feed-resolved footnotes open as popup bubbles and backlinks or section
   assert.equal(otherPostLink.className,undefined);
   assert.equal(otherPostLink.href,'https://www.dgriffinjones.com/extraordinary/other-post.html#fn1-2026-12-07');
 
+  // The bottom footnotes section is auto-collapsed into <details class="article-footnotes"> without a stray <hr>
+  const collapsed=frag.children.at(-1);
+  assert.equal(collapsed.tagName.toLowerCase(),'details','bottom footnotes section is wrapped in <details>');
+  assert.equal(collapsed.className,'article-footnotes');
+  assert.equal(Boolean(collapsed.open||collapsed.hasAttribute('open')),false,'collapsed by default');
+  assert.equal(collapsed.children[0].tagName.toLowerCase(),'summary');
+  assert.equal(collapsed.children[0].textContent,'Footnotes1');
+  assert.equal(collapsed.children[1].tagName,'OL','redundant leading <hr> inside footnotes is stripped');
+  assert.notEqual(frag.children.at(-2).tagName,'HR','no stray <hr> left right above the collapsed section');
+
   // Dated footnote ID with stripped target IDs resolves ordinal 1 (not day 07!)
   const strippedDatedHtml=`
     <p>Dated note<sup><a href="https://feedpress.me/extraordinary#fn1-2026-12-07">*</a></sup>.</p>
@@ -1682,12 +1692,45 @@ test('RSS feed-resolved footnotes open as popup bubbles and backlinks or section
   r.get('cardContent').replaceChildren(strippedFrag);
   const datedRef=collectTag(strippedFrag,'A').find(a=>a.className==='footnote-reference');
   assert.ok(datedRef,'custom feed URL passed via feedUrls resolves footnote');
+  assert.equal(strippedFrag.children.at(-1).className,'article-footnotes','bare trailing <hr><ol> footnotes also auto-collapse');
   datedRef.closest=()=>({getBoundingClientRect:()=>({left:24,right:365,top:120,bottom:600})});
   datedRef.getBoundingClientRect=()=>({left:180,right:204,top:260,bottom:280,width:24,height:20});
   datedRef.focus=()=>{};
   assert.equal(navigate(datedRef),true);
   assert.equal(r.get('footnoteContent').textContent.trim(),'First dated note.');
   r.get('footnoteClose').onclick();
+
+  // Nested article wrapper + preceding Footnotes heading + Substack footnotes all auto-collapse cleanly
+  const nestedHtml=`
+    <article><div class="post-content">
+      <p>Lead paragraph<sup><a href="#fn1">1</a></sup> and second point<sup><a href="#fn2">2</a></sup>.</p>
+      <hr>
+      <h2>Footnotes</h2>
+      <div class="footnotes"><ol>
+        <li id="fn1"><p>First nested note.</p></li>
+        <li id="fn2"><p>Second nested note.</p></li>
+      </ol></div>
+    </div></article>`;
+  const nestedFrag=cleanFn(nestedHtml,base);
+  const nestedElems=nestedFrag.children.filter(node=>node.tagName);
+  assert.equal(nestedElems.length,2,'prose paragraph plus one collapsed footnotes section');
+  assert.equal(nestedElems[0].tagName,'P');
+  assert.equal(nestedElems[1].className,'article-footnotes');
+  assert.equal(nestedElems[1].children[0].textContent,'Footnotes2');
+
+  const substackHtml=`
+    <p>First<a class="footnote-anchor" id="footnote-anchor-1" href="#footnote-1">1</a> and second<a class="footnote-anchor" id="footnote-anchor-2" href="#footnote-2">2</a>.</p>
+    <div class="footnote"><a id="footnote-1" href="#footnote-anchor-1" class="footnote-number">1</a><div class="footnote-content"><p>First Substack note.</p></div></div>
+    <div class="footnote"><a id="footnote-2" href="#footnote-anchor-2" class="footnote-number">2</a><div class="footnote-content"><p>Second Substack note.</p></div></div>`;
+  const substackFrag=cleanFn(substackHtml,base);
+  const substackElems=substackFrag.children.filter(node=>node.tagName);
+  assert.equal(substackElems.length,2);
+  assert.equal(substackElems[1].className,'article-footnotes');
+  assert.equal(substackElems[1].children[0].textContent,'Footnotes2');
+
+  // Ordinary articles without footnotes get no collapsed section
+  const plainFrag=cleanFn('<p>Just an ordinary article.</p><ol><li>Item one</li><li>Item two</li></ol>',base);
+  assert.equal(plainFrag.children.some(node=>node.className==='article-footnotes'),false);
 });
 
 test('a folder reopens at its saved near-top position with the saved front and following cards',async()=>{
