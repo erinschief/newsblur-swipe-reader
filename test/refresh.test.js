@@ -1605,6 +1605,91 @@ test('blog footnote formats, stripped-id lists, inline sidenotes, and hidden not
   r.get('footnoteClose').onclick();
 });
 
+test('RSS feed-resolved footnotes open as popup bubbles and backlinks or section anchors scroll in-app',async()=>{
+  const base='https://www.dgriffinjones.com/extraordinary/i-was-wrong-about-the-iphone-air.html';
+  const RealDOMParser=class{parseFromString(html){return parseDocument(/<body\b/i.test(html||'')?html:`<html><body>${html||''}</body></html>`,base);}};
+  const r=await reader({demo:true,DOMParser:RealDOMParser});await flush();
+  const popup=r.get('footnotePopup');
+  popup.style.setProperty=(key,value)=>{popup.style[key]=value;};
+  popup.matches=()=>Boolean(popup.open);
+  popup.showPopover=()=>{popup.open=true;};
+  popup.hidePopover=()=>{popup.open=false;};
+  popup.focus=()=>{};
+
+  r.run("window.opened=[];window.scrolled=[];window.scrollY=900;window.scrollTo=options=>window.scrolled.push(options)");
+
+  const collectTag=(node,tag,out=[])=>{
+    if(!node)return out;
+    if(node.tagName===tag)out.push(node);
+    for(const child of node.children||[])collectTag(child,tag,out);
+    return out;
+  };
+
+  const gdjHtml=`
+    <p>I was wrong about the iPhone Air<sup id="fnref1-2026-12-07"><a href="https://www.dgriffinjones.com/extra_ordinary_feed.xml#fn1-2026-12-07" rel="footnote">1</a></sup>
+       and also see <a href="https://www.dgriffinjones.com/extra_ordinary_feed.xml#battery">battery notes</a>
+       and <a href="https://www.dgriffinjones.com/extraordinary/other-post.html#fn1-2026-12-07">another post</a>.</p>
+    <h2 id="battery">Battery Notes</h2>
+    <p>More discussion here.</p>
+    <div class="footnotes"><hr><ol>
+      <li id="fn1-2026-12-07"><p>I really did underestimate it. <a href="https://www.dgriffinjones.com/extra_ordinary_feed.xml#fnref1-2026-12-07" class="reversefootnote">↩</a></p></li>
+    </ol></div>`;
+
+  const cleanFn=r.run('clean'),navigate=r.run('navigateReaderLink');
+  const frag=cleanFn(gdjHtml,base);
+  r.get('cardContent').replaceChildren(frag);
+  const links=collectTag(frag,'A');
+  const fnRef=links.find(a=>a.className==='footnote-reference');
+  assert.ok(fnRef,'feed-resolved footnote link becomes a popup pill');
+  assert.equal(fnRef.textContent,'1');
+  assert.equal(fnRef.href,base+'#fn1-2026-12-07','rewrites raw feed XML href to clean article fragment');
+  fnRef.closest=()=>({getBoundingClientRect:()=>({left:24,right:365,top:120,bottom:600})});
+  fnRef.getBoundingClientRect=()=>({left:180,right:204,top:260,bottom:280,width:24,height:20});
+  fnRef.focus=()=>{};
+
+  // Tapping the footnote pill opens the floating bubble without leaving the PWA
+  assert.equal(navigate(fnRef),true);
+  assert.equal(popup.open,true);
+  assert.equal(r.get('footnoteContent').textContent.trim(),'I really did underestimate it.');
+  assert.equal(r.run('window.opened.length'),0);
+
+  // Tapping the backlink under the bottom footnote scrolls back up in-app instead of opening extra_ordinary_feed.xml
+  const backlink=links.find(a=>a.textContent==='↩');
+  assert.ok(backlink);
+  assert.equal(backlink.href,base+'#fnref1-2026-12-07');
+  assert.equal(navigate(backlink),true);
+  assert.equal(popup.open,false);
+  assert.equal(r.run('window.opened.length'),0,'backlink never leaves the PWA');
+  assert.equal(r.run('window.scrolled.length'),1,'backlink smoothly scrolls back to the footnote reference in-app');
+
+  // Tapping an in-article section anchor scrolls in-app instead of leaving the PWA
+  const sectionLink=links.find(a=>a.textContent==='battery notes');
+  assert.equal(sectionLink.className,undefined);
+  assert.equal(navigate(sectionLink),true);
+  assert.equal(r.run('window.opened.length'),0,'section anchor never leaves the PWA');
+  assert.equal(r.run('window.scrolled.length'),2,'section anchor scrolls to heading in-app');
+
+  // A link to a DIFFERENT article on the same blog is NOT hijacked as an in-app footnote
+  const otherPostLink=links.find(a=>a.textContent==='another post');
+  assert.equal(otherPostLink.className,undefined);
+  assert.equal(otherPostLink.href,'https://www.dgriffinjones.com/extraordinary/other-post.html#fn1-2026-12-07');
+
+  // Dated footnote ID with stripped target IDs resolves ordinal 1 (not day 07!)
+  const strippedDatedHtml=`
+    <p>Dated note<sup><a href="https://feedpress.me/extraordinary#fn1-2026-12-07">*</a></sup>.</p>
+    <hr><ol><li>First dated note.</li><li>Second dated note.</li></ol>`;
+  const strippedFrag=cleanFn(strippedDatedHtml,base,undefined,undefined,undefined,undefined,undefined,undefined,[],[new URL('https://feedpress.me/extraordinary')]);
+  r.get('cardContent').replaceChildren(strippedFrag);
+  const datedRef=collectTag(strippedFrag,'A').find(a=>a.className==='footnote-reference');
+  assert.ok(datedRef,'custom feed URL passed via feedUrls resolves footnote');
+  datedRef.closest=()=>({getBoundingClientRect:()=>({left:24,right:365,top:120,bottom:600})});
+  datedRef.getBoundingClientRect=()=>({left:180,right:204,top:260,bottom:280,width:24,height:20});
+  datedRef.focus=()=>{};
+  assert.equal(navigate(datedRef),true);
+  assert.equal(r.get('footnoteContent').textContent.trim(),'First dated note.');
+  r.get('footnoteClose').onclick();
+});
+
 test('a folder reopens at its saved near-top position with the saved front and following cards',async()=>{
   const storage=readingStorage();
   const folder='folder:'+JSON.stringify(['Fixture']);

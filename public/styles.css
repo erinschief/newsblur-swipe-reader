@@ -362,6 +362,14 @@ sup:has(> .footnote-reference) {
   background: var(--footnote-bg);
   font-size: 18px;
 }
+@keyframes anchor-highlight {
+  0% { box-shadow: 0 0 0 4px var(--action-soft); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.anchor-highlight { animation: anchor-highlight 1.1s ease-out; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) {
+  .anchor-highlight { animation: none; }
+}
 
 /* Fill the space under the picker so the cleared message can sit between the two bubbles. */
 body:has(> main > #feedRead:not([hidden])) {
