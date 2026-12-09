@@ -409,18 +409,157 @@ const footnotes=new WeakMap(),sourceVideoLinks=new WeakMap(),sourcePostLinks=new
 const articleTags=new Set(['P','BR','H2','H3','H4','BLOCKQUOTE','UL','OL','LI','STRONG','B','EM','I','SUP','A','IMG','FIGURE','FIGCAPTION','PRE','CODE','HR']);
 const droppedTags=new Set(['SCRIPT','STYLE','IFRAME','OBJECT','FORM','SVG','MATH']);
 
+const footnoteLists=new WeakMap(),inlineFootnoteCounts=new WeakMap();
+const footnoteContainerSelector='section.footnotes, div.footnotes, aside.footnotes, ol.footnotes, ul.footnotes, [role="doc-endnotes"], [data-footnotes], #footnotes, .footnote-list, .endnotes';
+function footnoteMarkerLabel(text){
+  const trimmed=String(text||'').trim();
+  if(!trimmed)return '';
+  const unwrapped=trimmed.match(/^[\[(]\s*([^\]()]+?)\s*[\])]$/);
+  if(unwrapped&&/^(?:\d{1,3}|[*†‡§¶#]|[a-z])$/i.test(unwrapped[1]))return unwrapped[1];
+  return trimmed;
+}
+function isFootnoteBacklink(node){
+  if(node?.nodeType!==1||node.tagName!=='A')return false;
+  if(node.getAttribute('role')==='doc-backlink')return true;
+  const cls=node.getAttribute('class')||'';
+  if(/(?:^|\s)(?:footnote-?back(?:ref|link)?|reversefootnote|backref|backlink|fn-?back|footnote-number)(?=\s|$)/i.test(cls))return true;
+  const rawHref=(node.getAttribute('href')||'').trim();
+  const hashIndex=rawHref.indexOf('#');
+  const hash=hashIndex>=0?rawHref.slice(hashIndex+1):'';
+  if(hash&&(
+    /^(?:user-content-)?(?:fnref|footnote[-_:]?(?:ref|anchor)|cite[-_:]?ref|noteref|_?ftnref)(?:[-_:]|\d|$)/i.test(hash)||
+    /(?:^|[-_:])(?:fnref|footnote[-_:]?(?:ref|anchor)|backref)[-_:]?\d/i.test(hash)
+  ))return true;
+  const text=node.textContent.trim();
+  return Boolean(hash&&/^(?:[↩↵↑⤴⇧⏎⮐▴▲\uFE0E\uFE0F\s]+|back(?:\s+to\s+(?:text|article|post))?)$/iu.test(text));
+}
+function footnoteListItems(source){
+  if(!source?.body?.querySelectorAll)return [];
+  if(footnoteLists.has(source))return footnoteLists.get(source);
+  let items=[];
+  for(const container of source.body.querySelectorAll(footnoteContainerSelector)){
+    const listItems=Array.from(container.querySelectorAll('li'));
+    if(listItems.length){items=listItems;break;}
+    const blocks=Array.from(container.children||[]).filter(child=>/^(?:P|DIV|DD)$/.test(child.tagName)&&child.textContent.trim());
+    if(blocks.length){items=blocks;break;}
+  }
+  if(!items.length){
+    const last=Array.from(source.body.querySelectorAll('ol')).at(-1);
+    if(last){
+      const prev=last.previousElementSibling;
+      const hasDivider=prev?.tagName==='HR'||(/^H[1-6]$/.test(prev?.tagName||'')&&/^(?:footnotes?|notes?|endnotes?)$/i.test(prev.textContent.trim()));
+      const listItems=Array.from(last.children||[]).filter(child=>child.tagName==='LI');
+      const looksLikeNotes=listItems.length>0&&(
+        listItems.some(li=>/^(?:user-content-)?(?:fn|ftn|_ftn|footnote|endnote|note)/i.test(li.getAttribute('id')||'')||
+          Array.from(li.querySelectorAll('a[href]')).some(isFootnoteBacklink))||
+        (hasDivider&&(!last.nextElementSibling||!last.nextElementSibling.nextElementSibling))
+      );
+      if(looksLikeNotes)items=listItems;
+    }
+  }
+  footnoteLists.set(source,items);
+  return items;
+}
+function findFootnoteTargetById(source,id){
+  const lookup=key=>{
+    const hit=source.getElementById?.(key)||source.getElementsByName?.(key)?.[0]||null;
+    if(hit||!source.body?.querySelector)return hit;
+    try{return source.body.querySelector(`[name="${key.replace(/["\\]/g,'\\$&')}"]`);}catch{return null;}
+  };
+  const direct=lookup(id);
+  if(direct)return direct;
+  const variants=[
+    id.replace(/^user-content-/i,''),
+    'user-content-'+id,
+    id.includes(':')?id.replace(/:/g,'-'):id.replace(/-/g,':')
+  ];
+  for(const candidate of variants){
+    if(candidate&&candidate!==id){
+      const hit=lookup(candidate);
+      if(hit)return hit;
+    }
+  }
+  return null;
+}
 function findFootnote(link,url,base,source){
-  if(!url.hash||!source)return null;
+  if(!url.hash||!source||isFootnoteBacklink(link))return null;
+  const enclosingNotes=link.closest?.(footnoteContainerSelector+', .footnote, [role="doc-footnote"]');
+  if(enclosingNotes&&typeof enclosingNotes==='object')return null;
+  const rawHref=(link.getAttribute('href')||'').trim();
   const article=new URL(base);
-  if(url.origin!==article.origin||url.pathname!==article.pathname||url.search!==article.search)return null;
-  const id=decodeURIComponent(url.hash.slice(1));
-  if(link.getAttribute('role')!=='doc-noteref'&&!link.closest('sup')&&
-     !/^(?:fn|footnote|endnote|cite_note)(?:[-_:]|\d)/i.test(id))return null;
-  const target=source.getElementById(id)||source.getElementsByName(id)[0];
-  if(!target||target===link||target.contains(link))return null;
-  const note=target.closest('li, p, [role="doc-footnote"]')||target;
-  if(note.contains(link)||!note.textContent.trim())return null;
+  if(!rawHref.startsWith('#')&&!samePost(url,article))return null;
+  let id=url.hash.slice(1);
+  try{id=decodeURIComponent(id);}catch{}
+  if(!id)return null;
+  const cls=link.getAttribute('class')||'';
+  const rel=link.getAttribute('rel')||'';
+  const linkId=link.getAttribute('id')||'';
+  const text=link.textContent.trim();
+  const explicit=link.getAttribute('role')==='doc-noteref'||
+    Boolean(link.hasAttribute?.('data-footnote-ref')||link.hasAttribute?.('data-fn'))||
+    /\bfootnote\b/i.test(rel)||
+    /(?:^|\s)(?:footnote(?:[-_](?:ref|link|anchor|num|number))?|fn[-_]?ref|noteref|endnote[-_]?ref|citation)(?=\s|$)/i.test(cls)||
+    Boolean(link.closest?.('sup'))||
+    /^(?:user-content-)?(?:fn|ftn|_ftn|footnote|endnote|note|cite_note|f|n)(?:[-_:]|\d)/i.test(id)||
+    /(?:^|[-_:])(?:fn|ftn|footnote|endnote)[-_:]?\d/i.test(id)||
+    /^(?:user-content-)?(?:fnref|footnote[-_:]?(?:ref|anchor)|cite[-_:]?ref|noteref|_?ftnref)/i.test(linkId);
+  const shortMarker=/^(?:[\[(]\s*)?(?:\d{1,3}|[*†‡§¶#])(?:\s*[\])])?$/.test(text);
+  if(!explicit&&!shortMarker)return null;
+  let target=findFootnoteTargetById(source,id);
+  let fromList=false;
+  if(!target&&explicit){
+    const items=footnoteListItems(source);
+    const ordinal=Number(text.match(/\d+/)?.[0]||id.match(/(\d+)$/)?.[1]||0);
+    if(ordinal>=1&&ordinal<=items.length){target=items[ordinal-1];fromList=true;}
+  }
+  if(!target||target===link||target.contains?.(link))return null;
+  if(!explicit&&!fromList){
+    const inFootnotes=Boolean(target.closest?.(footnoteContainerSelector+', .footnote, [role="doc-footnote"]'))||
+      footnoteListItems(source).includes(target.closest?.('li')||target);
+    if(!inFootnotes)return null;
+  }
+  let note=target.closest?.('li, dd, p, .footnote, .endnote, [role="doc-footnote"], [role="note"]')||target;
+  if(note.contains?.(link))return null;
+  if(!note.textContent.trim()){
+    const next=note.nextElementSibling||target.nextElementSibling;
+    if(next&&/^(?:P|DIV|LI|DD|BLOCKQUOTE)$/.test(next.tagName)&&!next.contains?.(link)&&next.textContent.trim())note=next;
+  }
+  if(note===source.body||note.tagName==='BODY'||((note.tagName==='OL'||note.tagName==='UL')&&note.querySelectorAll?.('li').length>1)||!note.textContent.trim())return null;
   return note;
+}
+function isInlineFootnoteNode(node){
+  if(node?.nodeType!==1)return false;
+  const tag=node.tagName,cls=node.getAttribute('class')||'',role=node.getAttribute('role')||'';
+  const text=node.textContent.trim();
+  if(!text||text.length>2500||node.querySelector?.('h1,h2,h3'))return false;
+  const isSidenote=/(?:^|\s)[^\s]*(?:sidenote|marginnote|inline-footnote|footnote(?:[-_]+(?:content|text|body|note|popup|tooltip)))(?=\s|$)/i.test(cls);
+  const isInlineFootnote=/(?:^|\s)footnote(?=\s|$)/i.test(cls)&&Boolean(node.closest?.('p, li, blockquote, dd'));
+  if((tag==='SPAN'||tag==='ASIDE'||tag==='SMALL')&&(isSidenote||isInlineFootnote||(role==='doc-footnote'&&Boolean(node.closest?.('p, li, blockquote, dd'))))){
+    return !node.closest?.(footnoteContainerSelector+', .footnote');
+  }
+  if(tag==='DETAILS'&&/(?:^|\s)(?:footnote|sidenote|endnote)(?=\s|$)/i.test(cls)){
+    return Boolean(node.querySelector?.('summary'));
+  }
+  return false;
+}
+function inlineDataFootnote(node){
+  const raw=node?.getAttribute?.('data-footnote-content');
+  if(!raw||!raw.trim()||!(node.tagName==='BUTTON'||node.tagName==='A'))return null;
+  const parsed=new DOMParser().parseFromString(raw,'text/html');
+  return parsed.body?.textContent?.trim()?parsed.body:null;
+}
+function nextInlineFootnoteNumber(source){
+  const count=(inlineFootnoteCounts.get(source)||0)+1;
+  inlineFootnoteCounts.set(source,count);
+  return String(count);
+}
+function configureFootnoteReference(el,note,base,label){
+  footnotes.set(el,{note,base});
+  el.className='footnote-reference';
+  el.setAttribute('aria-haspopup','dialog');
+  el.setAttribute('aria-controls','footnotePopup');
+  el.setAttribute('aria-expanded','false');
+  if(label)el.setAttribute('aria-label','Footnote '+label);
 }
 function imageDescription(image){
   const alt=image.getAttribute('alt')?.trim(),title=image.getAttribute('title')?.trim();
@@ -530,19 +669,58 @@ function mergeSectionDividers(fragment){
   for(const node of redundant)node.remove();
 }
 
+function inlineFootnoteSiblingLabel(node){
+  let prev=node.previousElementSibling;
+  if(prev?.tagName==='INPUT')prev=prev.previousElementSibling;
+  if(prev&&((prev.tagName==='LABEL'&&/(?:^|\s)(?:margin-toggle|sidenote-number)(?=\s|$)/i.test(prev.getAttribute('class')||''))||
+     (prev.tagName==='SPAN'&&/(?:^|\s)modern-footnotes-footnote(?=\s|$)/i.test(prev.getAttribute('class')||'')))){
+    const label=footnoteMarkerLabel(prev.textContent);
+    if(label&&!/^[⊕+ⓘ?]$/.test(label))return label;
+  }
+  return '';
+}
+function appendInlineFootnotePill(parent,note,base,source,label){
+  const el=document.createElement('a');
+  const id=nextInlineFootnoteNumber(source);
+  const text=label||id;
+  try{el.href=new URL('#footnote-'+id,base).href;}catch{el.href='#footnote-'+id;}
+  el.target='_self';el.rel='noopener noreferrer';
+  configureFootnoteReference(el,note,base,text);
+  el.append(document.createTextNode(text));
+  parent.append(el);
+}
 function copyArticleNode(node,parent,base,source,descriptions,newsletter){
   if(node.nodeType===3){parent.append(document.createTextNode(node.textContent));return;}
   if(node.nodeType!==1||droppedTags.has(node.tagName))return;
+  if(source&&node.getAttribute?.('data-reader-hidden-note')==='1')return;
   if(node.tagName==='IMG'){
     const emoji=inlineEmojiText({className:node.getAttribute('class'),alt:node.getAttribute('alt'),
       src:node.getAttribute('src')||node.getAttribute('data-src')});
     if(emoji){parent.append(document.createTextNode(emoji));return;}
   }
-  if(!source&&node.tagName==='A'&&(node.getAttribute('role')==='doc-backlink'||
-    /^#(?:fnref|footnote-ref|cite_ref)/i.test(node.getAttribute('href')||'')))return;
+  if(!source&&(isFootnoteBacklink(node)||(node.tagName==='SUP'&&Array.from(node.childNodes).some(isFootnoteBacklink)&&
+    Array.from(node.childNodes).every(child=>child.nodeType===3?!child.textContent.trim():isFootnoteBacklink(child)))))return;
+  if(source&&!newsletter&&$('footnotePopup').showPopover){
+    if(node.tagName==='LABEL'&&/(?:^|\s)(?:margin-toggle|sidenote-number)(?=\s|$)/i.test(node.getAttribute('class')||''))return;
+    if(node.tagName==='SPAN'&&/(?:^|\s)modern-footnotes-footnote(?=\s|$)/i.test(node.getAttribute('class')||'')&&
+       isInlineFootnoteNode(node.nextElementSibling))return;
+    const dataNote=inlineDataFootnote(node);
+    if(dataNote){
+      appendInlineFootnotePill(parent,dataNote,base,source,footnoteMarkerLabel(node.textContent));
+      return;
+    }
+    if(isInlineFootnoteNode(node)){
+      const summary=node.tagName==='DETAILS'?node.querySelector('summary'):null;
+      const label=footnoteMarkerLabel(node.getAttribute('data-footnote-number')||summary?.textContent||inlineFootnoteSiblingLabel(node));
+      const note=summary?{childNodes:Array.from(node.childNodes).filter(child=>child!==summary)}:node;
+      appendInlineFootnotePill(parent,note,base,source,label);
+      return;
+    }
+  }
   const section=source&&newsletter!=='html'&&isBoxedArticleSection(node);
   if(section)appendSectionDivider(parent);
   let el=parent;
+  let customFootnoteLabel=null;
   const video=sourceVideoLinks.get(node),postLink=sourcePostLinks.get(node);
   if(source&&newsletter!=='html'&&isImageCaption(node)){
     el=document.createElement('span');el.className='article-caption';parent.append(el);
@@ -567,11 +745,11 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter){
             el.href=url.href;el.target='_self';el.rel='noopener noreferrer';
             const note=findFootnote(node,url,base,source);
             if(note&&$('footnotePopup').showPopover){
-              footnotes.set(el,{note,base});
-              el.className='footnote-reference';
-              el.setAttribute('aria-haspopup','dialog');
-              el.setAttribute('aria-controls','footnotePopup');
-              el.setAttribute('aria-expanded','false');
+              const label=footnoteMarkerLabel(node.textContent);
+              configureFootnoteReference(el,note,base,label||node.textContent.trim());
+              if(label&&!Array.from(node.childNodes).some(child=>child.nodeType===1&&child.tagName==='IMG')){
+                customFootnoteLabel=label;
+              }
             }
           }else{
             const description=imageDescription(node)||descriptions?.get(articleImageKey(url.href))||'';
@@ -594,9 +772,21 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter){
     }
     if(video)formatVideoLink(el,video);
     if(postLink!==undefined)formatSourceLink(el,node.textContent,postLink);
+    if(customFootnoteLabel!==null)el.append(document.createTextNode(customFootnoteLabel));
     parent.append(el);
   }
-  if(video||postLink!==undefined)return;
+  if(video||postLink!==undefined||customFootnoteLabel!==null)return;
+  if(source&&node.tagName==='SUP'&&$('footnotePopup').showPopover){
+    const kids=Array.from(node.childNodes),elements=kids.filter(child=>child.nodeType===1);
+    if(elements.length===1&&elements[0].tagName==='A'&&kids.length>1&&kids.every(child=>child===elements[0]||(child.nodeType===3&&/^[\s[\]()]*$/.test(child.textContent)))){
+      const raw=elements[0].getAttribute('href'),linkUrl=raw?webUrl(raw,base):null;
+      if(linkUrl&&findFootnote(elements[0],linkUrl,base,source)){
+        copyArticleNode(elements[0],el,base,source,descriptions,newsletter);
+        if(section)appendSectionDivider(parent);
+        return;
+      }
+    }
+  }
   for(const child of node.childNodes)copyArticleNode(child,el,base,source,descriptions,newsletter);
   if(section)appendSectionDivider(parent);
 }
@@ -1402,11 +1592,24 @@ function cleanArticleControls(doc,base,newsletter,authors=[]){
   removeArticleRecommendations(body);
   removeAuthorPortraits(body,authors);
   if(newsletter==='plain')removeNewsletterSocialButtons(body,base);
+  const linkedFragmentIds=new Set();
+  for(const anchor of body.querySelectorAll?.('a[href*="#"]')||[]){
+    const raw=anchor.getAttribute('href')||'';
+    const hash=raw.slice(raw.indexOf('#')+1);
+    if(hash)try{linkedFragmentIds.add(decodeURIComponent(hash));}catch{linkedFragmentIds.add(hash);}
+  }
   for(const node of body.querySelectorAll?.('[hidden],[style],img[width][height],.mcnFollowBlock,.mcnShareBlock,[class*="social-links"],[class*="social-icons"]')||[]){
     const style=node.getAttribute('style')||'';
-    if(node.hasAttribute('hidden')||/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(style)||
-      node.matches('.mcnFollowBlock,.mcnShareBlock,[class*="social-links"],[class*="social-icons"]')||
-      isTrackingPixel(node,style))node.remove();
+    const hidden=node.hasAttribute('hidden')||/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(style);
+    if(hidden||node.matches('.mcnFollowBlock,.mcnShareBlock,[class*="social-links"],[class*="social-icons"]')||isTrackingPixel(node,style)){
+      const keepsHiddenNote=hidden&&linkedFragmentIds.size>0&&(
+        linkedFragmentIds.has(node.getAttribute('id')||'')||
+        node.matches?.(footnoteContainerSelector+',[role="doc-footnote"]')||
+        Array.from(node.querySelectorAll?.('[id],[name]')||[]).some(child=>linkedFragmentIds.has(child.getAttribute('id')||'')||linkedFragmentIds.has(child.getAttribute('name')||''))
+      );
+      if(keepsHiddenNote)node.setAttribute('data-reader-hidden-note','1');
+      else node.remove();
+    }
   }
   const social=/^(?:(?:share|follow)(?: us)? (?:on|via) )?(?:facebook|twitter|x|instagram|linkedin|youtube|tiktok|threads|bluesky|mastodon|pinterest|reddit)\s*$/i;
   const headerNav=/^(?:view online|view (?:this )?(?:email |message )?in (?:your |the )?browser|sign up|shop|open in browser|read online)$/i;
@@ -1485,8 +1688,9 @@ function labelNewsletterImageLinks(doc,base){
   }
 }
 
-let openFootnoteLink=null;
-function closeFootnote(restoreFocus=false){
+let openFootnoteLink=null,dismissedFootnote=null;
+function closeFootnote(restoreFocus=false,fromToggle=false){
+  if(!fromToggle)dismissedFootnote=null;
   const link=openFootnoteLink;
   if(!link)return;
   openFootnoteLink=null;
@@ -1498,6 +1702,11 @@ function closeFootnote(restoreFocus=false){
 }
 function showFootnote(link,{note,base}){
   const popup=$('footnotePopup'),body=link.closest('.body');
+  if(dismissedFootnote?.link===link&&Date.now()-dismissedFootnote.at<350){
+    dismissedFootnote=null;
+    return;
+  }
+  dismissedFootnote=null;
   if(openFootnoteLink===link&&popup.matches(':popover-open')){
     closeFootnote(true);
     return;
@@ -1508,18 +1717,26 @@ function showFootnote(link,{note,base}){
   for(const child of note.childNodes)copyArticleNode(child,fragment,base,null);
   $('footnoteContent').replaceChildren(fragment);
 
-  const rect=link.getBoundingClientRect(),column=body.getBoundingClientRect();
+  const rect=link.getBoundingClientRect(),column=(body||content).getBoundingClientRect();
   const viewport=window.visualViewport;
-  const screenTop=(viewport?.offsetTop||0)+Math.max(8,$('statusBarBackdrop').offsetHeight||0);
-  const screenBottom=(viewport?.offsetTop||0)+(viewport?.height||window.innerHeight)-12;
-  const screenLeft=(viewport?.offsetLeft||0)+8;
-  const screenRight=(viewport?.offsetLeft||0)+(viewport?.width||window.innerWidth)-8;
-  const left=Math.max(screenLeft,column.left),width=Math.max(1,Math.min(screenRight,column.right)-left);
-  const gap=9,above=rect.top-screenTop-gap,below=screenBottom-rect.bottom-gap;
+  const screenTop=(viewport?.offsetTop||0)+Math.max(10,$('statusBarBackdrop').offsetHeight||0);
+  const screenBottom=(viewport?.offsetTop||0)+(viewport?.height||window.innerHeight)-14;
+  const screenLeft=(viewport?.offsetLeft||0)+12;
+  const screenRight=(viewport?.offsetLeft||0)+(viewport?.width||window.innerWidth)-12;
+  const availableWidth=Math.max(1,screenRight-screenLeft);
+  const colLeft=column.left||0,colRight=column.right??(colLeft+(column.width||0)),colWidth=Math.max(0,colRight-colLeft);
+  const width=Math.max(1,Math.min(380,availableWidth,colWidth>0?Math.max(colWidth,Math.min(320,availableWidth)):availableWidth));
+  const anchorX=(rect.left||0)+(rect.width||0)/2;
+  const minLeft=Math.max(screenLeft,Math.min(colWidth>0?colLeft:screenLeft,screenRight-width));
+  const maxLeft=Math.max(minLeft,Math.min(screenRight-width,(colWidth>0?colRight:screenRight)-width));
+  const left=Math.max(minLeft,Math.min(maxLeft,anchorX-width/2));
+  const gap=12,above=rect.top-screenTop-gap,below=screenBottom-rect.bottom-gap;
   popup.style.left=left+'px';
   popup.style.width=width+'px';
-  popup.style.setProperty('--footnote-pointer',Math.max(12,Math.min(width-12,rect.left+rect.width/2-left))+'px');
-  $('footnoteContent').style.maxHeight=Math.max(48,Math.max(above,below)-2)+'px';
+  popup.style.setProperty('--footnote-pointer',Math.max(18,Math.min(width-18,anchorX-left))+'px');
+  const maxContentHeight=Math.max(64,Math.min(Math.max(above,below)-4,Math.max(220,Math.round((screenBottom-screenTop)*.55))));
+  $('footnoteContent').style.maxHeight=maxContentHeight+'px';
+  popup.classList.remove('opens-above');
   popup.showPopover();
   const height=popup.getBoundingClientRect().height;
   const opensAbove=height>below&&above>below;
@@ -1531,7 +1748,10 @@ function showFootnote(link,{note,base}){
 }
 $('footnoteClose').onclick=()=>closeFootnote(true);
 $('footnotePopup').addEventListener('toggle',event=>{
-  if(event.newState==='closed'&&!$('footnotePopup').matches(':popover-open'))closeFootnote();
+  if(event.newState==='closed'&&!$('footnotePopup').matches(':popover-open')){
+    if(openFootnoteLink)dismissedFootnote={link:openFootnoteLink,at:Date.now()};
+    closeFootnote(false,true);
+  }
 });
 window.addEventListener('scroll',()=>closeFootnote(),{passive:true});
 window.addEventListener('resize',()=>closeFootnote());
@@ -3071,6 +3291,7 @@ const cardSwipe=bindSwipe(card,{
 });
 function paintCardDrag(axis){
   if(!dragging){
+    closeFootnote();
     alignNext(gestureCardRect||card.getBoundingClientRect());
     gestureCardRect=gestureEndRect=null;
     dragging=true;
