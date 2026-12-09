@@ -295,6 +295,21 @@ test('the feed paste button previews the URL and offers native paste if clipboar
   assert.equal(r.requests.length,1);
 });
 
+test('opening a shared feed link expands NewsBlur and Add Feed in Settings',async()=>{
+  const r=await reader();
+  let scrolled=false;
+  r.get('settingsButton').onclick=()=>{r.get('settings').open=true;};
+  r.get('addFeedSection').scrollIntoView=()=>{scrolled=true;};
+  r.get('newsBlurSettings').open=false;
+  r.get('addFeedSection').open=false;
+  r.run(`location.href='https://reader.example/?url=https%3A%2F%2Fexample.com%2Ffeed';openFeedFromLink();`);
+  assert.equal(r.get('settings').open,true);
+  assert.equal(r.get('newsBlurSettings').open,true);
+  assert.equal(r.get('addFeedSection').open,true);
+  assert.equal(scrolled,true);
+  assert.equal(r.get('addFeedUrl').value,'https://example.com/feed');
+});
+
 test('adding a feed shows provider errors, prevents duplicate submits and refreshes subscriptions after success',async()=>{
   const r=await reader(),form=r.get('addFeedForm'),input=r.get('addFeedUrl'),status=r.get('addFeedStatus'),folder=r.get('addFeedFolder');
   r.requests[0].resolve({...metadata(1),folders:[{Fixture:[1,{Nested:[]}]},{Empty:[]}]});await flush();

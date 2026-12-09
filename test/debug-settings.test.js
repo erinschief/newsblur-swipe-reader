@@ -183,3 +183,33 @@ test('clipboard denial reveals manual entry and restoring a foreign public ID pr
   assert.equal(s.get('backupCodeEntry').hidden,true);
   assert.match(s.get('backupStatus').textContent,/Disconnect the current NewsBlur account/);
 });
+
+test('connected account settings and Add Feed start collapsed while remaining settings stay expanded',async()=>{
+  const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+  const settingsDialog=html.match(/<dialog id="settings"[\s\S]*?<\/dialog>/)?.[0]||'';
+  assert.ok(settingsDialog,'settings dialog should exist');
+
+  const newsBlurTag=settingsDialog.match(/<details id="newsBlurSettings"[^>]*>/)?.[0]||'';
+  assert.ok(newsBlurTag,'NewsBlur settings should be a <details> section');
+  assert.doesNotMatch(newsBlurTag,/\bopen\b/,'NewsBlur settings should start collapsed');
+
+  const addFeedTag=settingsDialog.match(/<details id="addFeedSection"[^>]*>/)?.[0]||'';
+  assert.ok(addFeedTag,'Add Feed should be a <details> subsection');
+  assert.doesNotMatch(addFeedTag,/\bopen\b/,'Add Feed should start collapsed');
+
+  const raindropTag=settingsDialog.match(/<details id="raindropSettings"[^>]*>/)?.[0]||'';
+  assert.ok(raindropTag,'Raindrop settings should be a <details> section');
+  assert.doesNotMatch(raindropTag,/\bopen\b/,'Raindrop settings should start collapsed');
+
+  const newsBlurIndex=settingsDialog.indexOf('id="newsBlurSettings"');
+  const accountIndex=settingsDialog.indexOf('id="account"');
+  const addFeedIndex=settingsDialog.indexOf('id="addFeedSection"');
+  const raindropIndex=settingsDialog.indexOf('id="raindropSettings"');
+  const appearanceIndex=settingsDialog.indexOf('<h3>Appearance</h3>');
+  assert.ok(newsBlurIndex<accountIndex&&accountIndex<addFeedIndex&&addFeedIndex<raindropIndex&&raindropIndex<appearanceIndex,'Add Feed should sit inside NewsBlur below NewsBlur account controls, followed by Raindrop and the remaining settings');
+
+  for(const heading of ['Appearance','Reading layout','Reading order','Offline reading','Debug','Settings backup']){
+    assert.match(settingsDialog,new RegExp(`<section class="settings-section"[^>]*>\\s*<h3[^>]*>${heading}<\\/h3>`));
+  }
+});
+

@@ -762,11 +762,14 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
 .body img.image-join-before { border-start-start-radius:0; border-start-end-radius:0; }
 .body img.image-join-after { border-end-start-radius:0; border-end-end-radius:0; }
 
-.add-feed-section { margin-block:8px 0; }
-.connected-app h4 { margin:0 0 6px; font-size:16px; }
-.connected-app + .connected-app { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
+.connected-app { margin:0; }
+.connected-app + .connected-app { margin-top:10px; padding-top:10px; border-top:1px solid var(--line); }
+.connected-app > summary { padding:6px 0; font-size:16px; font-weight:600; color:var(--ink); }
+.connected-app[open] > summary { margin-bottom:8px; }
 .connected-app a { color:var(--ink); text-underline-offset:2px; }
-.add-feed-section h5 { margin:12px 0 6px; font-size:14px; }
+.add-feed-section { margin:14px 0 4px; padding-top:12px; border-top:1px solid var(--line); }
+.add-feed-section > summary { padding:6px 0; font-size:14px; font-weight:600; color:var(--ink); }
+.add-feed-section[open] > summary { margin-bottom:6px; }
 #addFeedForm .move-feed-field { margin-block-end:8px; }
 .settings-section .move-feed-field select { background:var(--field); border:1px solid var(--line); }
 #addFeedStatus { margin-block:8px 0; }

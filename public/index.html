@@ -98,15 +98,15 @@
 <p id="versionNote" class="settings-release">Local development build</p>
 <section class="settings-section" aria-labelledby="connectedAppsTitle">
   <h3 id="connectedAppsTitle">Connected Apps</h3>
-  <section class="connected-app" aria-labelledby="newsBlurSettingsTitle">
-    <h4 id="newsBlurSettingsTitle">NewsBlur</h4>
+  <details id="newsBlurSettings" class="connected-app">
+    <summary id="newsBlurSettingsTitle">NewsBlur</summary>
     <p id="loginStatus">Not connected</p>
     <p id="syncStatus" role="status"></p>
     <p id="filterSummary"></p>
     <button id="account">Connect NewsBlur</button>
     <button id="retrySync" hidden>Check for new stories</button>
-    <section id="addFeedSection" class="add-feed-section" aria-labelledby="addFeedHeading">
-      <h5 id="addFeedHeading">Add Feed</h5>
+    <details id="addFeedSection" class="add-feed-section">
+      <summary id="addFeedHeading">Add Feed</summary>
       <p id="addFeedConnect" hidden>Connect NewsBlur to add a feed.</p>
       <form id="addFeedForm">
         <p><a href="https://lighthouseapp.io/tools/feed-finder" target="_blank" rel="noopener noreferrer">Find an RSS URL with Lighthouse</a></p>
@@ -129,10 +129,10 @@
         <button id="renameAddedFeedSubmit" type="submit" disabled>Save title</button>
         <p id="renameAddedFeedStatus" role="status"></p>
       </form>
-    </section>
-  </section>
-  <section class="connected-app" aria-labelledby="raindropSettingsTitle">
-    <h4 id="raindropSettingsTitle">Raindrop.io</h4>
+    </details>
+  </details>
+  <details id="raindropSettings" class="connected-app">
+    <summary id="raindropSettingsTitle">Raindrop.io</summary>
     <p id="raindropLoginStatus">Not connected</p>
     <form id="raindropConnectForm">
       <p>In <a href="https://app.raindrop.io/settings/integrations" target="_blank" rel="noopener noreferrer">Raindrop Integrations</a>, create an application, open its settings, and copy the <strong>Test token</strong>. No callback URL or client secret is needed for this personal connection.</p>
@@ -161,7 +161,7 @@
       </details>
     </div>
     <p id="raindropStatus" role="status" aria-live="polite"></p>
-  </section>
+  </details>
 </section><section class="settings-section"><h3>Appearance</h3><label for="pref-palette">Theme <span id="themeSummary"></span></label><select id="pref-palette"><option value="green">Green</option><option value="lire">lire</option></select><label for="pref-theme">Appearance</label><select id="pref-theme"><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select></section><section class="settings-section"><h3>Reading layout</h3><label for="pref-newsletterView">Newsletter view</label><select id="pref-newsletterView"><option value="html">HTML</option><option value="plain">Plain text</option></select><fieldset class="arrow-direction"><legend>Arrows point towards</legend><div class="direction-options"><input class="sr-only" type="radio" id="arrows-swipe" name="arrow-direction" value="swipe" checked><label for="arrows-swipe">Swipe direction</label><input class="sr-only" type="radio" id="arrows-spatial" name="arrow-direction" value="spatial"><label for="arrows-spatial">Spatial direction</label></div><p>Changes the cleared-stack arrows and footer button placement.</p></fieldset><label for="pref-width">Article width <output id="widthValue" for="pref-width">65%</output></label><input id="pref-width" class="width-slider" type="range" min="0" max="100" step="5" value="65" aria-describedby="widthHelp"><p id="widthHelp" class="width-help"><span>Narrower</span><span>Wider</span></p><label for="pref-font">Typeface</label><select id="pref-font"><option value="serif">Serif</option><option value="sans">Sans serif</option></select><label for="pref-size">Text size</label><select id="pref-size"><option value="16">Small · 16</option><option value="18">Default · 18</option><option value="20">Large · 20</option><option value="22">Larger · 22</option><option value="24">Largest · 24</option></select><label for="pref-spacing">Line spacing</label><select id="pref-spacing"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select><p id="preferenceStatus" role="status"></p></section><section class="settings-section" aria-labelledby="readingOrderHeading">
   <h3 id="readingOrderHeading">Reading order</h3>
   <label for="favoriteFirst"><span>Read favorite folder first</span><input id="favoriteFirst" type="checkbox" role="switch" aria-describedby="favoriteFolderHelp"></label>
