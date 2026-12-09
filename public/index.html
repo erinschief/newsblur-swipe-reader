@@ -98,41 +98,41 @@
 <p id="versionNote" class="settings-release">Local development build</p>
 <section class="settings-section" aria-labelledby="connectedAppsTitle">
   <h3 id="connectedAppsTitle">Connected Apps</h3>
-  <details id="newsBlurSettings" class="connected-app">
-    <summary id="newsBlurSettingsTitle">NewsBlur</summary>
+  <details id="newsBlurSettings" class="connected-app" data-connection="disconnected">
+    <summary id="newsBlurSettingsTitle">NewsBlur<span class="account-status-dot" aria-hidden="true"></span></summary>
     <p id="loginStatus">Not connected</p>
     <p id="syncStatus" role="status"></p>
     <p id="filterSummary"></p>
     <button id="account">Connect NewsBlur</button>
     <button id="retrySync" hidden>Check for new stories</button>
-    <details id="addFeedSection" class="add-feed-section">
-      <summary id="addFeedHeading">Add Feed</summary>
-      <p id="addFeedConnect" hidden>Connect NewsBlur to add a feed.</p>
-      <form id="addFeedForm">
-        <p><a href="https://lighthouseapp.io/tools/feed-finder" target="_blank" rel="noopener noreferrer">Find an RSS URL with Lighthouse</a></p>
-        <button id="pasteFeedUrl" type="button">Paste feed link</button>
-        <div id="addFeedUrlEntry" hidden>
-          <label for="addFeedUrl">Post, website, or RSS URL</label>
-          <input id="addFeedUrl" name="url" type="text" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" required>
-        </div>
-        <label for="addFeedFolder">Folder</label>
-        <div class="move-feed-field">
-          <select id="addFeedFolder"><option value="[]">Top Level</option></select>
-          <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
-        </div>
-        <button id="addFeedSubmit" type="submit">Add Feed</button>
-        <p id="addFeedStatus" role="status"></p>
-      </form>
-      <form id="renameAddedFeedForm" hidden>
-        <label for="addedFeedTitle">Feed title</label>
-        <input id="addedFeedTitle" maxlength="255" required>
-        <button id="renameAddedFeedSubmit" type="submit" disabled>Save title</button>
-        <p id="renameAddedFeedStatus" role="status"></p>
-      </form>
-    </details>
   </details>
-  <details id="raindropSettings" class="connected-app">
-    <summary id="raindropSettingsTitle">Raindrop.io</summary>
+  <details id="addFeedSection" class="add-feed-section">
+    <summary id="addFeedHeading">Add Feed</summary>
+    <p id="addFeedConnect" hidden>Connect NewsBlur to add a feed.</p>
+    <form id="addFeedForm">
+      <p><a href="https://lighthouseapp.io/tools/feed-finder" target="_blank" rel="noopener noreferrer">Find an RSS URL with Lighthouse</a></p>
+      <button id="pasteFeedUrl" type="button">Paste feed link</button>
+      <div id="addFeedUrlEntry" hidden>
+        <label for="addFeedUrl">Post, website, or RSS URL</label>
+        <input id="addFeedUrl" name="url" type="text" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" required>
+      </div>
+      <label for="addFeedFolder">Folder</label>
+      <div class="move-feed-field">
+        <select id="addFeedFolder"><option value="[]">Top Level</option></select>
+        <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+      </div>
+      <button id="addFeedSubmit" type="submit">Add Feed</button>
+      <p id="addFeedStatus" role="status"></p>
+    </form>
+    <form id="renameAddedFeedForm" hidden>
+      <label for="addedFeedTitle">Feed title</label>
+      <input id="addedFeedTitle" maxlength="255" required>
+      <button id="renameAddedFeedSubmit" type="submit" disabled>Save title</button>
+      <p id="renameAddedFeedStatus" role="status"></p>
+    </form>
+  </details>
+  <details id="raindropSettings" class="connected-app" data-connection="disconnected">
+    <summary id="raindropSettingsTitle">Raindrop.io<span class="account-status-dot" aria-hidden="true"></span></summary>
     <p id="raindropLoginStatus">Not connected</p>
     <form id="raindropConnectForm">
       <p>In <a href="https://app.raindrop.io/settings/integrations" target="_blank" rel="noopener noreferrer">Raindrop Integrations</a>, create an application, open its settings, and copy the <strong>Test token</strong>. No callback URL or client secret is needed for this personal connection.</p>
@@ -143,10 +143,16 @@
     </form>
     <div id="raindropControls" hidden>
       <label for="raindropCollection">Collection to sync</label>
-      <select id="raindropCollection"><option value="">Choose a collection…</option></select>
+      <div class="move-feed-field">
+        <select id="raindropCollection"><option value="">Choose a collection…</option></select>
+        <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+      </div>
       <label for="raindropNested"><span>Include subcollections</span><input id="raindropNested" type="checkbox" role="switch"></label>
       <label for="raindropArchive">Move marked-read bookmarks to</label>
-      <select id="raindropArchive"><option value="-99">Trash (Raindrop)</option></select>
+      <div class="move-feed-field">
+        <select id="raindropArchive"><option value="-99">Trash (Raindrop)</option></select>
+        <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+      </div>
       <p>Marking read moves bookmarks to Raindrop Trash by default. Undo restores the original folder. Moving bookmarks needs an internet connection.</p>
       <button id="raindropRead" type="button" disabled>Read collection</button>
       <button id="raindropSync" type="button" disabled>Sync collection</button>
@@ -162,7 +168,44 @@
     </div>
     <p id="raindropStatus" role="status" aria-live="polite"></p>
   </details>
-</section><section class="settings-section"><h3>Appearance</h3><label for="pref-palette">Theme <span id="themeSummary"></span></label><select id="pref-palette"><option value="green">Green</option><option value="lire">lire</option></select><label for="pref-theme">Appearance</label><select id="pref-theme"><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select></section><section class="settings-section"><h3>Reading layout</h3><label for="pref-newsletterView">Newsletter view</label><select id="pref-newsletterView"><option value="html">HTML</option><option value="plain">Plain text</option></select><fieldset class="arrow-direction"><legend>Arrows point towards</legend><div class="direction-options"><input class="sr-only" type="radio" id="arrows-swipe" name="arrow-direction" value="swipe" checked><label for="arrows-swipe">Swipe direction</label><input class="sr-only" type="radio" id="arrows-spatial" name="arrow-direction" value="spatial"><label for="arrows-spatial">Spatial direction</label></div><p>Changes the cleared-stack arrows and footer button placement.</p></fieldset><label for="pref-width">Article width <output id="widthValue" for="pref-width">65%</output></label><input id="pref-width" class="width-slider" type="range" min="0" max="100" step="5" value="65" aria-describedby="widthHelp"><p id="widthHelp" class="width-help"><span>Narrower</span><span>Wider</span></p><label for="pref-font">Typeface</label><select id="pref-font"><option value="serif">Serif</option><option value="sans">Sans serif</option></select><label for="pref-size">Text size</label><select id="pref-size"><option value="16">Small · 16</option><option value="18">Default · 18</option><option value="20">Large · 20</option><option value="22">Larger · 22</option><option value="24">Largest · 24</option></select><label for="pref-spacing">Line spacing</label><select id="pref-spacing"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select><p id="preferenceStatus" role="status"></p></section><section class="settings-section" aria-labelledby="readingOrderHeading">
+</section><section class="settings-section"><h3>Appearance</h3>
+  <label for="pref-palette">Theme <span id="themeSummary"></span></label>
+  <div class="move-feed-field">
+    <select id="pref-palette"><option value="green">Green</option><option value="lire">lire</option></select>
+    <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+  </div>
+  <label for="pref-theme">Appearance</label>
+  <div class="move-feed-field">
+    <select id="pref-theme"><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select>
+    <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+  </div>
+</section><section class="settings-section"><h3>Reading layout</h3>
+  <label for="pref-newsletterView">Newsletter view</label>
+  <div class="move-feed-field">
+    <select id="pref-newsletterView"><option value="html">HTML</option><option value="plain">Plain text</option></select>
+    <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+  </div>
+  <fieldset class="arrow-direction"><legend>Arrows point towards</legend><div class="direction-options"><input class="sr-only" type="radio" id="arrows-swipe" name="arrow-direction" value="swipe" checked><label for="arrows-swipe">Swipe direction</label><input class="sr-only" type="radio" id="arrows-spatial" name="arrow-direction" value="spatial"><label for="arrows-spatial">Spatial direction</label></div><p>Changes the cleared-stack arrows and footer button placement.</p></fieldset>
+  <label for="pref-width">Article width <output id="widthValue" for="pref-width">65%</output></label>
+  <input id="pref-width" class="width-slider" type="range" min="0" max="100" step="5" value="65" aria-describedby="widthHelp">
+  <p id="widthHelp" class="width-help"><span>Narrower</span><span>Wider</span></p>
+  <label for="pref-font">Typeface</label>
+  <div class="move-feed-field">
+    <select id="pref-font"><option value="serif">Serif</option><option value="sans">Sans serif</option></select>
+    <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+  </div>
+  <label for="pref-size">Text size</label>
+  <div class="move-feed-field">
+    <select id="pref-size"><option value="16">Small · 16</option><option value="18">Default · 18</option><option value="20">Large · 20</option><option value="22">Larger · 22</option><option value="24">Largest · 24</option></select>
+    <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+  </div>
+  <label for="pref-spacing">Line spacing</label>
+  <div class="move-feed-field">
+    <select id="pref-spacing"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select>
+    <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+  </div>
+  <p id="preferenceStatus" role="status"></p>
+</section><section class="settings-section" aria-labelledby="readingOrderHeading">
   <h3 id="readingOrderHeading">Reading order</h3>
   <label for="favoriteFirst"><span>Read favorite folder first</span><input id="favoriteFirst" type="checkbox" role="switch" aria-describedby="favoriteFolderHelp"></label>
   <label for="favoriteFolder">Favorite folder</label>
@@ -173,7 +216,10 @@
   <p id="favoriteFolderHelp">All Unread shows unread articles from this folder and its subfolders before the rest of the stack.</p>
 </section><section class="settings-section"><h3>Offline reading</h3>
   <label for="offlineLimit">Download for offline reading</label>
-  <select id="offlineLimit"><option value="0">0 articles</option><option value="50" selected>Oldest 50 unread</option><option value="100">Oldest 100 unread</option><option value="all">All unread</option></select>
+  <div class="move-feed-field">
+    <select id="offlineLimit"><option value="0">0 articles</option><option value="50" selected>Oldest 50 unread</option><option value="100">Oldest 100 unread</option><option value="all">All unread</option></select>
+    <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+  </div>
   <p id="offlinePreferenceStatus" role="status"></p>
   <p id="offlineStatus" role="status">Preparing on-device article storage…</p>
   <p id="offlineStorage">Estimated article storage: 0 B</p>
@@ -195,7 +241,7 @@
 <section class="settings-about" aria-label="About On Deck">
   <strong>On Deck</strong>
   <p>Built <time datetime="2026-12-08">December 8, 2026</time></p>
-  <p>Made by erinschief with help from Codex.</p>
+  <p>Made by erin with help from Codex and Gemini.</p>
 </section>
 </dialog>
 <dialog id="login"><p class="eyebrow">YOUR NEWSBLUR ACCOUNT</p><h2>Connect to NewsBlur</h2><p>Sign in on NewsBlur’s website. Access tokens stay in this device’s website storage and go directly to NewsBlur.</p><form id="loginForm"><label>Public OAuth client ID<input id="clientId" name="clientId" autocomplete="off" required></label><p class="setup-note">One-time setup: try NewsBlur’s self-service Public OAuth client registration. No client secret is used. <a href="./oauth-setup.html" target="_blank" rel="noopener noreferrer">Registration instructions</a></p><button type="submit">Continue to NewsBlur</button></form><details><summary>Returning from Safari?</summary><form id="returnForm"><label>One-time return code<textarea id="pastedCode" autocomplete="off" required></textarea></label><button type="submit">Complete sign-in on this device</button></form></details><p id="loginError" role="alert"></p><button type="button" id="closeLogin">Keep exploring samples</button></dialog>
