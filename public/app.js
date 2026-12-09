@@ -405,12 +405,34 @@ function updateConnection(){
 function noteIssue(error){issue=error.message||'NewsBlur is unavailable. Please retry.';updateConnection();}
 const sample=[['The quiet pleasure of taking the long way home','Maya Chen','The Everyday','Life'],['What a city can learn from its trees','Oliver Reed','Common Ground','Design'],['A small observatory, a very big sky','Nora Ellis','The Everyday','Life']].map(([title,author,publisher,folder],i)=>({story_hash:'sample:'+i,story_feed_id:String(i%2+1),story_title:title,story_authors:author,publisher,folder,story_date:'2026-11-20T09:00:00Z',story_permalink:'https://example.com/?story='+i,story_content:`<p>There is a different kind of attention that comes with slowing down. On an ordinary morning, the familiar can become something worth looking at again.</p><h2>Room to notice</h2>${Array.from({length:7},(_,j)=>`<p>${['A walk without a destination makes space for small discoveries: light moving across a wall, the rhythm of a neighborhood, a garden just beyond the pavement.','The best ideas often begin with a simple question. What would change if we made a little more room for curiosity in the everyday?','These quiet observations add up. Over time, they become a way of understanding the places we share and the people who make them feel like home.'][j%3]}</p>`).join('')}`}));
 // Rebuild remote HTML using a small allowlist; never attach remote nodes or attributes.
-const footnotes=new WeakMap(),sourceVideoLinks=new WeakMap(),sourcePostLinks=new WeakMap(),postVideoLinks=new WeakMap();
+const footnotes=new WeakMap(),inAppAnchors=new WeakMap(),sourceVideoLinks=new WeakMap(),sourcePostLinks=new WeakMap(),postVideoLinks=new WeakMap();
 const articleTags=new Set(['P','BR','H2','H3','H4','BLOCKQUOTE','UL','OL','LI','STRONG','B','EM','I','SUP','A','IMG','FIGURE','FIGCAPTION','PRE','CODE','HR']);
 const droppedTags=new Set(['SCRIPT','STYLE','IFRAME','OBJECT','FORM','SVG','MATH']);
 
-const footnoteLists=new WeakMap(),inlineFootnoteCounts=new WeakMap();
+const footnoteLists=new WeakMap(),inlineFootnoteCounts=new WeakMap(),copyAnchors=new WeakMap(),sourceFeedUrls=new WeakMap();
 const footnoteContainerSelector='section.footnotes, div.footnotes, aside.footnotes, ol.footnotes, ul.footnotes, [role="doc-endnotes"], [data-footnotes], #footnotes, .footnote-list, .endnotes';
+function isFeedLikeUrl(url){
+  if(!url)return false;
+  return /\.(?:xml|rss|atom|rdf|json)$/i.test(url.pathname)||
+    /\/(?:feeds?|rss|atom|syndication)(?:\/|$)/i.test(url.pathname)||
+    /^(?:feeds?|rss)\./i.test(url.hostname);
+}
+function isSameDocumentFragment(rawHref,url,base,source){
+  if(!url?.hash)return false;
+  if(String(rawHref||'').trim().startsWith('#'))return true;
+  let article=null;
+  try{article=new URL(base);}catch{}
+  if(article&&samePost(url,article))return true;
+  const feedUrls=source?sourceFeedUrls.get(source):null;
+  if(feedUrls?.some(feedUrl=>samePost(url,feedUrl)))return true;
+  if(isFeedLikeUrl(url))return true;
+  return Boolean(article&&publisherHost(url)===publisherHost(article)&&url.pathname==='/');
+}
+function decodeFragmentId(hash){
+  const raw=String(hash||'').replace(/^#/,'');
+  if(!raw)return '';
+  try{return decodeURIComponent(raw);}catch{return raw;}
+}
 function footnoteMarkerLabel(text){
   const trimmed=String(text||'').trim();
   if(!trimmed)return '';
@@ -427,8 +449,9 @@ function isFootnoteBacklink(node){
   const hashIndex=rawHref.indexOf('#');
   const hash=hashIndex>=0?rawHref.slice(hashIndex+1):'';
   if(hash&&(
-    /^(?:user-content-)?(?:fnref|footnote[-_:]?(?:ref|anchor)|cite[-_:]?ref|noteref|_?ftnref)(?:[-_:]|\d|$)/i.test(hash)||
-    /(?:^|[-_:])(?:fnref|footnote[-_:]?(?:ref|anchor)|backref)[-_:]?\d/i.test(hash)
+    /^(?:user-content-)?(?:fn[-_:]?ref|fnr|footnote[-_:]?(?:ref|anchor)|cite[-_:]?ref|noteref|_?ftnref)(?:[-_:]|\d|$)/i.test(hash)||
+    /(?:^|[-_:])(?:fn[-_:]?ref|fnr|footnote[-_:]?(?:ref|anchor)|backref)[-_:]?\d/i.test(hash)||
+    /^fn\d+.*[-_:]ref$/i.test(hash)
   ))return true;
   const text=node.textContent.trim();
   return Boolean(hash&&/^(?:[↩↵↑⤴⇧⏎⮐▴▲\uFE0E\uFE0F\s]+|back(?:\s+to\s+(?:text|article|post))?)$/iu.test(text));
@@ -486,10 +509,8 @@ function findFootnote(link,url,base,source){
   const enclosingNotes=link.closest?.(footnoteContainerSelector+', .footnote, [role="doc-footnote"]');
   if(enclosingNotes&&typeof enclosingNotes==='object')return null;
   const rawHref=(link.getAttribute('href')||'').trim();
-  const article=new URL(base);
-  if(!rawHref.startsWith('#')&&!samePost(url,article))return null;
-  let id=url.hash.slice(1);
-  try{id=decodeURIComponent(id);}catch{}
+  if(!isSameDocumentFragment(rawHref,url,base,source))return null;
+  const id=decodeFragmentId(url.hash);
   if(!id)return null;
   const cls=link.getAttribute('class')||'';
   const rel=link.getAttribute('rel')||'';
@@ -502,14 +523,14 @@ function findFootnote(link,url,base,source){
     Boolean(link.closest?.('sup'))||
     /^(?:user-content-)?(?:fn|ftn|_ftn|footnote|endnote|note|cite_note|f|n)(?:[-_:]|\d)/i.test(id)||
     /(?:^|[-_:])(?:fn|ftn|footnote|endnote)[-_:]?\d/i.test(id)||
-    /^(?:user-content-)?(?:fnref|footnote[-_:]?(?:ref|anchor)|cite[-_:]?ref|noteref|_?ftnref)/i.test(linkId);
+    /^(?:user-content-)?(?:fn[-_:]?ref|fnr|footnote[-_:]?(?:ref|anchor)|cite[-_:]?ref|noteref|_?ftnref)/i.test(linkId);
   const shortMarker=/^(?:[\[(]\s*)?(?:\d{1,3}|[*†‡§¶#])(?:\s*[\])])?$/.test(text);
   if(!explicit&&!shortMarker)return null;
   let target=findFootnoteTargetById(source,id);
   let fromList=false;
   if(!target&&explicit){
     const items=footnoteListItems(source);
-    const ordinal=Number(text.match(/\d+/)?.[0]||id.match(/(\d+)$/)?.[1]||0);
+    const ordinal=Number(text.match(/\d+/)?.[0]||id.match(/(?:fn|ftn|footnote|endnote|note)[-_:]?(\d+)/i)?.[1]||id.match(/(\d+)$/)?.[1]||0);
     if(ordinal>=1&&ordinal<=items.length){target=items[ordinal-1];fromList=true;}
   }
   if(!target||target===link||target.contains?.(link))return null;
@@ -526,6 +547,37 @@ function findFootnote(link,url,base,source){
   }
   if(note===source.body||note.tagName==='BODY'||((note.tagName==='OL'||note.tagName==='UL')&&note.querySelectorAll?.('li').length>1)||!note.textContent.trim())return null;
   return note;
+}
+function recordAnchorTarget(anchors,node,el){
+  if(!anchors||!el||!el.tagName)return;
+  for(const attr of ['id','name']){
+    const value=node.getAttribute?.(attr)?.trim();
+    if(value&&!anchors.targets.has(value))anchors.targets.set(value,el);
+  }
+}
+function resolveInAppAnchors(anchors,base){
+  if(!anchors?.pending.length)return;
+  const lookupTarget=id=>{
+    if(anchors.targets.has(id))return anchors.targets.get(id);
+    for(const candidate of [id.replace(/^user-content-/i,''),'user-content-'+id,id.includes(':')?id.replace(/:/g,'-'):id.replace(/-/g,':')]){
+      if(candidate&&anchors.targets.has(candidate))return anchors.targets.get(candidate);
+    }
+    return null;
+  };
+  for(const entry of anchors.pending){
+    let target=lookupTarget(entry.id);
+    if(!target&&entry.isBacklink&&entry.sourceNode){
+      const note=entry.sourceNode.closest?.('li, dd, p, .footnote, .endnote, [role="doc-footnote"], [role="note"]');
+      if(note&&anchors.noteToRef.has(note))target=anchors.noteToRef.get(note);
+    }
+    if(target){
+      inAppAnchors.set(entry.link,target);
+      try{entry.link.href=new URL('#'+encodeURIComponent(entry.id),base).href;}catch{}
+    }else if(entry.isBacklink&&entry.fromFeed){
+      // Never let a broken RSS feed-XML backlink navigate out to raw XML.
+      inAppAnchors.set(entry.link,null);
+    }
+  }
 }
 function isInlineFootnoteNode(node){
   if(node?.nodeType!==1)return false;
@@ -717,6 +769,7 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter){
       return;
     }
   }
+  const anchors=source?copyAnchors.get(source):null;
   const section=source&&newsletter!=='html'&&isBoxedArticleSection(node);
   if(section)appendSectionDivider(parent);
   let el=parent;
@@ -745,11 +798,16 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter){
             el.href=url.href;el.target='_self';el.rel='noopener noreferrer';
             const note=findFootnote(node,url,base,source);
             if(note&&$('footnotePopup').showPopover){
+              try{el.href=new URL(url.hash,base).href;}catch{}
               const label=footnoteMarkerLabel(node.textContent);
               configureFootnoteReference(el,note,base,label||node.textContent.trim());
+              if(anchors&&!anchors.noteToRef.has(note))anchors.noteToRef.set(note,el);
               if(label&&!Array.from(node.childNodes).some(child=>child.nodeType===1&&child.tagName==='IMG')){
                 customFootnoteLabel=label;
               }
+            }else if(anchors&&url.hash&&isSameDocumentFragment(raw,url,base,source)){
+              const id=decodeFragmentId(url.hash);
+              if(id)anchors.pending.push({link:el,id,isBacklink:isFootnoteBacklink(node),sourceNode:node,fromFeed:isFeedLikeUrl(url)});
             }
           }else{
             const description=imageDescription(node)||descriptions?.get(articleImageKey(url.href))||'';
@@ -775,6 +833,7 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter){
     if(customFootnoteLabel!==null)el.append(document.createTextNode(customFootnoteLabel));
     parent.append(el);
   }
+  if(anchors)recordAnchorTarget(anchors,node,el);
   if(video||postLink!==undefined||customFootnoteLabel!==null)return;
   if(source&&node.tagName==='SUP'&&$('footnotePopup').showPopover){
     const kids=Array.from(node.childNodes),elements=kids.filter(child=>child.nodeType===1);
@@ -868,8 +927,15 @@ function removeAuthorPortraits(body,authors=[]){
     authorPortraitRemovalTarget(image,body).remove?.();
   }
 }
-function clean(html,base=stories[0]?.story_permalink||location.href,descriptions,edit,newsletter,secureImages,kind,coverUrl,authors=[]){
+function storyFeedUrls(story){
+  const feed=story?feeds[story.story_feed_id]:null;
+  return [webUrl(feed?.feed_address),webUrl(feed?.feed_link)].filter(Boolean);
+}
+function clean(html,base=stories[0]?.story_permalink||location.href,descriptions,edit,newsletter,secureImages,kind,coverUrl,authors=[],feedUrls=[]){
   const source=new DOMParser().parseFromString(html||'','text/html');
+  if(feedUrls?.length)sourceFeedUrls.set(source,feedUrls);
+  const anchors={targets:new Map(),noteToRef:new Map(),pending:[]};
+  copyAnchors.set(source,anchors);
   const preserveImageOrder=edit?.(source)===true;
   if(kind||/(?:bsky\.app|youtu\.be|youtube(?:-nocookie)?\.com)/i.test(html||''))normalizePostMedia(source,base,kind);
   removeTumblrImageLabels(source,base);
@@ -882,6 +948,7 @@ function clean(html,base=stories[0]?.story_permalink||location.href,descriptions
     const message=document.createElement('div');
     applyEmailPresentation(source.body,message);
     for(const node of source.body.childNodes)copyArticleNode(node,message,base,source,descriptions,newsletter);
+    resolveInAppAnchors(anchors,base);
     layout.append(message);email.append(layout);out.append(email);
     let imageFitPending=false;
     email.addEventListener('load',()=>{
@@ -893,6 +960,7 @@ function clean(html,base=stories[0]?.story_permalink||location.href,descriptions
     return out;
   }
   for(const node of source.body.childNodes)copyArticleNode(node,out,base,source,descriptions,newsletter);
+  resolveInAppAnchors(anchors,base);
   mergeSectionDividers(out);
   if(!newsletter&&!kind)keepFlickrRenditions(out,coverUrl);
   const images=Array.from(out.querySelectorAll?.('img[src]:not(.post-video-thumbnail)')||[]);
@@ -2351,7 +2419,7 @@ function renderLinkedStory(body,story,state){
   if(!preview||previous.post.sourceUrl!==post.sourceUrl||previous.post.targetUrl!==post.targetUrl){
     const primary=clean(story.story_content,post.sourceUrl,imageFeedInfo(story).descriptions,doc=>{
       removeLinkPostNavigation(doc,post);removeLeadingPublicationDate(doc,story);
-    });
+    },undefined,undefined,undefined,undefined,[],storyFeedUrls(story));
     preview=storyTitleLink('',post.targetUrl);preview.dataset.linkedUrl=post.targetUrl;
     formatSourceLink(preview,decodeStoryTitle(story.story_title||'',document)||post.targetHost,post.targetHost);
     body.replaceChildren(preview,primary);
@@ -2518,7 +2586,7 @@ function renderStoryBody(body,story){
     promoteOpeningCitation(doc,base);
     return joined;
   }:undefined;
-  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,edit,state.view,story.secure_image_urls,state.kind,thumbnail?.url,storyAuthorNames(story));
+  const fragment=clean(state.html,base,imageFeedInfo(story).descriptions,edit,state.view,story.secure_image_urls,state.kind,thumbnail?.url,storyAuthorNames(story),storyFeedUrls(story));
   const first=fragment.firstElementChild||fragment.children?.[0];
   if(state.headline&&first?.className!=='post-source-link'){
     const preview=storyTitleLink(state.headline.title,state.headline.url);
@@ -3359,12 +3427,30 @@ function activateArticleTarget(target){
 function isReaderLink(link){
   return link?.target==='_self'&&(content.contains(link)||$('footnotePopup').contains(link)||link===$('edgeOpenHint'));
 }
+function scrollToInAppTarget(target){
+  if(!target||!content.contains(target))return false;
+  closeFootnote();
+  const inset=($('statusBarBackdrop')?.offsetHeight||0)+28;
+  const rect=target.getBoundingClientRect?.();
+  const behavior=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches?'auto':'smooth';
+  if(rect&&typeof window.scrollTo==='function'){
+    window.scrollTo({top:Math.max(0,window.scrollY+rect.top-inset),behavior});
+  }else target.scrollIntoView?.({block:'center',behavior});
+  target.classList?.remove('anchor-highlight');
+  void target.offsetWidth;
+  target.classList?.add('anchor-highlight');
+  return true;
+}
 function navigateReaderLink(link){
   if(!isReaderLink(link))return false;
   const footnote=footnotes.get(link);
   if(footnote&&content.contains(link)){
     showFootnote(link,footnote);
     return true;
+  }
+  if(inAppAnchors.has(link)){
+    const target=inAppAnchors.get(link);
+    return target?scrollToInAppTarget(target):true;
   }
   return followReaderUrl(link.href);
 }
