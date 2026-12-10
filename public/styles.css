@@ -458,7 +458,7 @@ body:has(> main > #feedRead:not([hidden])) main {
   margin-top: 8px;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 6px;
   background: var(--field);
 }
 .direction-options label {
@@ -467,7 +467,7 @@ body:has(> main > #feedRead:not([hidden])) main {
   min-height: 44px;
   margin: 0;
   padding: 6px;
-  border-radius: 6px;
+  border-radius: 3px;
   cursor: pointer;
 }
 .direction-options input:checked + label { background: var(--action-fill); color: var(--action-ink); }
@@ -867,6 +867,7 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
 #addFeedForm .move-feed-field { margin-block-end:8px; }
 .settings-section .move-feed-field:has(#offlineLimit) { margin-bottom:12px; }
 .settings-section .move-feed-field select { background:var(--field); border:1px solid var(--line); border-radius:6px; padding:12px 36px 12px 12px; }
+.settings-section input:not([type=checkbox]):not([type=range]),.settings-section textarea { border-radius:6px; }
 #addFeedStatus { margin-block:8px 0; }
 #addFeedStatus:empty,#renameAddedFeedStatus:empty { display:none; }
 .feed-search-dots { display:inline-block; animation:feed-search-dots 1.2s step-end infinite; }
