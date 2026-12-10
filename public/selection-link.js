@@ -134,15 +134,37 @@ export function positionSelectionPill(rect,pillSize,viewport,options={}){
   if(rect.bottom<viewport.top||rect.top>viewport.bottom)return null;
   const gap=typeof options==='number'?options:(options.gap??10);
   const preferBelow=typeof options==='object'&&Boolean(options.preferBelow);
+  const avoidNativeMenu=typeof options==='object'&&Boolean(options.avoidNativeMenu);
+  const nativeMenuThreshold=typeof options==='object'?(options.nativeMenuThreshold??88):88;
+  const nativeMenuClearance=typeof options==='object'?(options.nativeMenuClearance??72):72;
   const width=Math.max(1,pillSize.width||0);
   const height=Math.max(1,pillSize.height||0);
   const maxLeft=Math.max(viewport.left,viewport.right-width);
   const clampLeft=x=>Math.max(viewport.left,Math.min(maxLeft,x-width/2));
+  const clampTop=y=>Math.max(viewport.top,Math.min(Math.max(viewport.top,viewport.bottom-height),y));
 
   const aboveTop=rect.top-height-gap;
   const belowTop=rect.bottom+gap;
   const fitsAbove=aboveTop>=viewport.top;
   const fitsBelow=belowTop+height<=viewport.bottom;
+
+  if(avoidNativeMenu){
+    const spaceAbove=rect.top-viewport.top;
+    // iOS UIEditMenuInteraction defaults above the selection, flipping below
+    // when there is not enough clearance under the top safe area.
+    const nativeMenuBelow=spaceAbove<nativeMenuThreshold;
+    if(nativeMenuBelow){
+      const tightAboveTop=rect.top-height-Math.min(gap,10);
+      if(tightAboveTop>=viewport.top){
+        return {left:clampLeft(rect.anchorX),top:tightAboveTop,placement:'above'};
+      }
+      return {left:clampLeft(rect.lastLineAnchorX??rect.anchorX),top:clampTop(rect.bottom+nativeMenuClearance),placement:'below'};
+    }
+    if(fitsBelow){
+      return {left:clampLeft(rect.lastLineAnchorX??rect.anchorX),top:belowTop,placement:'below'};
+    }
+    return {left:clampLeft(rect.anchorX),top:clampTop(rect.top-height-nativeMenuClearance),placement:'above'};
+  }
 
   if(preferBelow){
     if(fitsBelow){
@@ -151,7 +173,7 @@ export function positionSelectionPill(rect,pillSize,viewport,options={}){
     if(fitsAbove){
       return {left:clampLeft(rect.anchorX),top:aboveTop,placement:'above'};
     }
-    return {left:clampLeft(rect.lastLineAnchorX??rect.anchorX),top:Math.max(viewport.top,viewport.bottom-height),placement:'below'};
+    return {left:clampLeft(rect.lastLineAnchorX??rect.anchorX),top:clampTop(viewport.bottom-height),placement:'below'};
   }
 
   if(fitsAbove){

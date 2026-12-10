@@ -118,6 +118,36 @@ test('positionSelectionPill places above or below selection, flips near edges, c
   assert.equal(offscreen,null);
 });
 
+test('positionSelectionPill avoids iOS native edit menu on opposite side or clears it at screen edges',()=>{
+  const viewport={top:48,bottom:800,left:12,right:378};
+  const pill={width:190,height:32};
+  const opts={preferBelow:true,avoidNativeMenu:true,gap:14};
+
+  // Middle of screen (spaceAbove=172 >= 88): iOS menu is above, pill sits below.
+  assert.deepEqual(
+    positionSelectionPill({top:220,bottom:244,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
+    {left:65,top:258,placement:'below'}
+  );
+
+  // Near top of screen (spaceAbove=60 < 88): iOS menu flips below, pill fits above.
+  assert.deepEqual(
+    positionSelectionPill({top:108,bottom:132,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
+    {left:105,top:66,placement:'above'}
+  );
+
+  // Pinned to very top edge (spaceAbove=12 < 42): iOS menu is below, pill clears below it (+72).
+  assert.deepEqual(
+    positionSelectionPill({top:60,bottom:84,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
+    {left:65,top:156,placement:'below'}
+  );
+
+  // Pinned to very bottom edge (spaceAbove=692 >= 88, spaceBelow=20): iOS menu is above, pill clears above it (-72).
+  assert.deepEqual(
+    positionSelectionPill({top:740,bottom:780,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
+    {left:105,top:636,placement:'above'}
+  );
+});
+
 test('isSelectionInside accepts article body text and rejects footnote pills, buttons, and outside nodes',()=>{
   const {document}=parseHTML('<div id="cardContent"><p>Hello <a class="footnote-reference">1</a> world</p><button>Retry</button></div><p id="outside">Outside</p>');
   const root=document.getElementById('cardContent');

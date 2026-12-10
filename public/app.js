@@ -1967,7 +1967,8 @@ function updateSelectionLink(){
     selectionLinkPill.hidden=false;
   }
   const size=selectionLinkPill.getBoundingClientRect();
-  const pos=positionSelectionPill(rect,{width:size.width||180,height:size.height||32},bounds,{preferBelow:true,gap:14});
+  const touchDevice=Boolean(matchMedia?.('(pointer: coarse)')?.matches||navigator.maxTouchPoints>0);
+  const pos=positionSelectionPill(rect,{width:size.width||180,height:size.height||32},bounds,{preferBelow:true,avoidNativeMenu:touchDevice,gap:14});
   if(!pos){
     selectionLinkPill.style.visibility='';
     hideSelectionLink();
