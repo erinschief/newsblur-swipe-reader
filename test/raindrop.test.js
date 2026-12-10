@@ -117,19 +117,24 @@ function view(sync,options={}){
 test('settings connects, remembers the selected collection, renders safe content and disconnects',async()=>{
   const f=fixture(),v=view(f.sync);
   assert.equal(v.get('raindropSettings').dataset.connection,'disconnected');
+  assert.equal(v.get('raindropStatusText').textContent,'Not connected');
   v.get('raindropToken').value='secret';await v.get('raindropConnectForm').handlers.submit({preventDefault(){}});
   assert.equal(v.get('raindropToken').value,'');assert.equal(v.get('raindropConnectForm').hidden,true);
   assert.equal(v.get('raindropSettings').dataset.connection,'issue');
+  assert.equal(v.get('raindropStatusText').textContent,'Choose collection');
   v.get('raindropCollection').value='12';await v.get('raindropCollection').handlers.change();assert.equal(f.sync.state().collectionId,'12');
   f.setRows([{...bookmark(1),title:'<script>title</script>',excerpt:'<img onerror=alert(1)>',link:'javascript:alert(1)'}]);
   await v.get('raindropSync').handlers.click();const item=v.get('raindropBookmarks').children[0];
   assert.equal(v.get('raindropSettings').dataset.connection,'syncing');
+  assert.equal(v.get('raindropStatusText').textContent,'Saving offline…');
   await v.binding.download();
   assert.equal(v.get('raindropSettings').dataset.connection,'connected');
+  assert.equal(v.get('raindropStatusText').textContent,'Up to date');
   assert.equal(item.children[0].textContent,'<script>title</script>');assert.equal(item.children[0].href,undefined);assert.equal(item.children[1].textContent,'<img onerror=alert(1)>');
   assert.match(v.get('raindropSaved').textContent,/1 bookmark/);
   await v.get('raindropDisconnect').handlers.click();assert.equal(v.get('raindropControls').hidden,true);assert.equal(f.sync.state().connected,false);
   assert.equal(v.get('raindropSettings').dataset.connection,'disconnected');
+  assert.equal(v.get('raindropStatusText').textContent,'Not connected');
 });
 
 test('static host serves Raindrop assets, excludes Instapaper, and permits credential-free publisher fetching',async()=>{
