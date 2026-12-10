@@ -2250,3 +2250,76 @@ test('reopening a Raindrop folder loads the saved NewsBlur picker and refreshes 
   assert.equal(r.get('cardContent').children[0],card);
   assert.equal(r.requests.length,1);
 });
+
+test('clicking the app logo clears saved folder and Raindrop scopes so the refresh opens All Unread',async()=>{
+  const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+  assert.match(html,/<a\b[^>]*class="brand"[^>]*href="\.\/"[^>]*><svg\b[^>]*class="mark"[\s\S]*?<\/svg>\s*On Deck<\/a>/);
+
+  const storage=readingStorage();
+  const account={
+    feeds:{1:{feed_title:'Fixture feed',active:true,nt:1},2:{feed_title:'Second feed',active:true,nt:1}},
+    folders:[{Fixture:[1]},{Second:[2]}]
+  };
+  const secondStory={...story('B'),story_feed_id:'2',story_timestamp:200};
+  const backend=offlineBackendFor([story('A'),secondStory]);
+  await backend.save({...backend.saved,...account});
+
+  const first=await reader({offlineBackend:backend,deviceStorage:storage,online:false});await flush();
+  first.get('picker').value='folder:["Second"]';first.get('picker').onchange();await flush();
+  assert.equal(first.run('selected'),'folder:["Second"]');
+  first.run('window.scrollY=620;checkpointReadingPosition();');
+  assert.equal(resume.loadReadingPosition(storage).scope,'folder:["Second"]');
+
+  // Modifier click does not disturb the current tab's saved position.
+  const brandLink={tagName:'A'};
+  first.documentHandlers.click({target:{closest:selector=>selector==='a.brand'?brandLink:null},button:0,metaKey:true});
+  assert.equal(resume.loadReadingPosition(storage).scope,'folder:["Second"]');
+
+  // Unmodified click on the app logo (icon or name) keeps native navigation and clears saved scope before unload.
+  let prevented=false;
+  first.navigator.onLine=true;
+  first.documentHandlers.click({
+    target:{closest:selector=>selector==='a.brand'?brandLink:null},
+    button:0,defaultPrevented:false,preventDefault(){prevented=true;}
+  });
+  assert.equal(prevented,false,'let the brand link trigger a full refresh');
+  const deferred=first.run('(()=>{const event=Object.assign(new Event("fieldnotes:before-update"),{detail:{defer:false}});window.dispatchEvent(event);return event.detail.defer;})()');
+  assert.equal(deferred,true,'defer automatic updates while navigating home');
+  first.navigator.onLine=false;
+  first.run("window.dispatchEvent(new Event('pagehide'));document.visibilityState='hidden'");
+  first.documentHandlers.visibilitychange();
+  assert.equal(resume.loadReadingPosition(storage),null,'unload must not re-save the old folder scope');
+
+  // If the page is restored (e.g. bfcache), checkpointing works again.
+  first.run("document.visibilityState='visible';window.dispatchEvent(Object.assign(new Event('pageshow'),{persisted:true}))");
+  first.run('checkpointReadingPosition();');
+  assert.equal(resume.loadReadingPosition(storage).scope,'folder:["Second"]');
+
+  // Click again and simulate the refreshed load.
+  first.documentHandlers.click({target:{closest:selector=>selector==='a.brand'?brandLink:null},button:0});
+  first.run("window.dispatchEvent(new Event('pagehide'))");
+  const reloaded=await reader({offlineBackend:backend,deviceStorage:storage,online:false});await flush();
+  assert.equal(reloaded.run('selected'),'all');
+  assert.equal(reloaded.get('scopeTitle').textContent,'All Unread');
+  assert.equal(reloaded.get('picker').value,'all');
+  assert.equal(reloaded.run('window.scrollY'),0);
+  assert.equal(reloaded.title(),'Story A');
+
+  // From a Raindrop folder, clicking the app logo resets Raindrop persistence so reload opens All Unread.
+  const rd=rdReaderFixture();
+  const rdSession=await reader({raindropService:rd,offlineBackend:backend,deviceStorage:storage,online:false});await flush();
+  rdSession.run("openRaindrop(undefined,'raindrop:13')");
+  assert.equal(storage.getItem('fieldnotes.reader.source'),'raindrop');
+  assert.equal(storage.getItem('fieldnotes.reader.raindrop-scope'),'raindrop:13');
+  rdSession.documentHandlers.click({target:{closest:selector=>selector==='a.brand'?brandLink:null},button:0});
+  rdSession.run("window.dispatchEvent(new Event('pagehide'))");
+  assert.equal(storage.getItem('fieldnotes.reader.source'),'newsblur');
+  assert.equal(storage.getItem('fieldnotes.reader.raindrop-scope'),null);
+
+  const afterRaindrop=await reader({raindropService:rd,offlineBackend:backend,deviceStorage:storage,online:false});
+  afterRaindrop.run('onRaindropChanged(raindropState())');await flush();
+  assert.equal(afterRaindrop.run('selected'),'all');
+  assert.equal(afterRaindrop.get('scopeTitle').textContent,'All Unread');
+  assert.equal(afterRaindrop.title(),'Story A');
+});
+
