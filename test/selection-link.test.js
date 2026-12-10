@@ -118,33 +118,33 @@ test('positionSelectionPill places above or below selection, flips near edges, c
   assert.equal(offscreen,null);
 });
 
-test('positionSelectionPill avoids iOS native edit menu on opposite side or clears it at screen edges',()=>{
+test('positionSelectionPill avoids iOS native edit menu with top/bottom stacking and middle opposite-side placement',()=>{
   const viewport={top:48,bottom:800,left:12,right:378};
   const pill={width:190,height:32};
   const opts={preferBelow:true,avoidNativeMenu:true,gap:14};
 
-  // Middle of screen (spaceAbove=172 >= 88): iOS menu is above, pill sits below.
+  // Top zone (spaceAbove=200 < 263): iOS menu can appear below, pill stacks below it (+82).
   assert.deepEqual(
-    positionSelectionPill({top:220,bottom:244,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
-    {left:65,top:258,placement:'below'}
+    positionSelectionPill({top:248,bottom:272,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
+    {left:65,top:354,placement:'below'}
   );
 
-  // Near top of screen (spaceAbove=60 < 88): iOS menu flips below, pill fits above.
-  assert.deepEqual(
-    positionSelectionPill({top:108,bottom:132,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
-    {left:105,top:66,placement:'above'}
-  );
-
-  // Pinned to very top edge (spaceAbove=12 < 42): iOS menu is below, pill clears below it (+72).
+  // Very top edge (spaceAbove=12 < 263): pill still stacks below the native menu (+82).
   assert.deepEqual(
     positionSelectionPill({top:60,bottom:84,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
-    {left:65,top:156,placement:'below'}
+    {left:65,top:166,placement:'below'}
   );
 
-  // Pinned to very bottom edge (spaceAbove=692 >= 88, spaceBelow=20): iOS menu is above, pill clears above it (-72).
+  // Middle of screen (spaceAbove=352 >= 263): iOS menu is above, pill sits directly below (+14).
+  assert.deepEqual(
+    positionSelectionPill({top:400,bottom:424,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
+    {left:65,top:438,placement:'below'}
+  );
+
+  // Bottom edge (spaceAbove=692 >= 263, spaceBelow=20): iOS menu is above, pill stacks above it (-82).
   assert.deepEqual(
     positionSelectionPill({top:740,bottom:780,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
-    {left:105,top:636,placement:'above'}
+    {left:105,top:626,placement:'above'}
   );
 });
 

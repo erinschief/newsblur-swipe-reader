@@ -135,8 +135,7 @@ export function positionSelectionPill(rect,pillSize,viewport,options={}){
   const gap=typeof options==='number'?options:(options.gap??10);
   const preferBelow=typeof options==='object'&&Boolean(options.preferBelow);
   const avoidNativeMenu=typeof options==='object'&&Boolean(options.avoidNativeMenu);
-  const nativeMenuThreshold=typeof options==='object'?(options.nativeMenuThreshold??88):88;
-  const nativeMenuClearance=typeof options==='object'?(options.nativeMenuClearance??72):72;
+  const nativeMenuClearance=typeof options==='object'?(options.nativeMenuClearance??82):82;
   const width=Math.max(1,pillSize.width||0);
   const height=Math.max(1,pillSize.height||0);
   const maxLeft=Math.max(viewport.left,viewport.right-width);
@@ -149,15 +148,15 @@ export function positionSelectionPill(rect,pillSize,viewport,options={}){
   const fitsBelow=belowTop+height<=viewport.bottom;
 
   if(avoidNativeMenu){
+    const viewportHeight=Math.max(1,viewport.bottom-viewport.top);
+    const topZone=typeof options==='object'&&options.nativeMenuThreshold!=null
+      ?options.nativeMenuThreshold
+      :Math.max(260,Math.round(viewportHeight*0.35));
     const spaceAbove=rect.top-viewport.top;
-    // iOS UIEditMenuInteraction defaults above the selection, flipping below
-    // when there is not enough clearance under the top safe area.
-    const nativeMenuBelow=spaceAbove<nativeMenuThreshold;
-    if(nativeMenuBelow){
-      const tightAboveTop=rect.top-height-Math.min(gap,10);
-      if(tightAboveTop>=viewport.top){
-        return {left:clampLeft(rect.anchorX),top:tightAboveTop,placement:'above'};
-      }
+    // Near the top of the viewport, iOS can place its native edit menu below
+    // the selection; stack our pill cleanly below the native bar just like we
+    // stack above it near the bottom edge.
+    if(spaceAbove<topZone){
       return {left:clampLeft(rect.lastLineAnchorX??rect.anchorX),top:clampTop(rect.bottom+nativeMenuClearance),placement:'below'};
     }
     if(fitsBelow){
