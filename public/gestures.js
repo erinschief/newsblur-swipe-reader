@@ -276,7 +276,7 @@ export function bindSelectionDismissal(document){
   let pending=null;
   function start(id,x,y,target,kind){
     pending=null;
-    if(target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])'))return;
+    if(target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[data-keep-selection]'))return;
     const selection=selectedRanges(document);
     if(!selection.length||insideSelection(selection,x,y))return;
     const safe=document.getElementById?.('gestureSafeArea')?.getBoundingClientRect();

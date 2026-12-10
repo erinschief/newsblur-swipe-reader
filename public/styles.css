@@ -226,6 +226,8 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
   --footnote-bg: var(--card);
   --footnote-border: color-mix(in srgb, var(--ink) 16%, var(--card));
   --footnote-shadow: 0 12px 32px rgba(0, 0, 0, .18), 0 2px 8px rgba(0, 0, 0, .08);
+  --selection-pill-bg: color-mix(in srgb, var(--ink) 11%, var(--card));
+  --selection-pill-shadow: 0 8px 22px rgba(0, 0, 0, .14), 0 2px 6px rgba(0, 0, 0, .08);
 }
 :root[data-theme=dark] {
   --footnote-pill-bg: color-mix(in srgb, var(--ink) 15%, transparent);
@@ -233,6 +235,8 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
   --footnote-bg: color-mix(in srgb, var(--card) 90%, var(--ink));
   --footnote-border: color-mix(in srgb, var(--ink) 18%, var(--card));
   --footnote-shadow: 0 14px 36px rgba(0, 0, 0, .55), 0 2px 10px rgba(0, 0, 0, .35);
+  --selection-pill-bg: color-mix(in srgb, var(--ink) 15%, var(--card));
+  --selection-pill-shadow: 0 10px 26px rgba(0, 0, 0, .48), 0 2px 8px rgba(0, 0, 0, .3);
 }
 sup:has(> .footnote-reference) {
   font-size: inherit;
@@ -299,6 +303,58 @@ sup:has(> .footnote-reference) {
 .footnote-popup.opens-above:popover-open { animation-name: footnote-pop-above; }
 @media (prefers-reduced-motion: reduce) {
   .footnote-popup:popover-open { animation: none; }
+}
+.selection-link-pill {
+  position: fixed;
+  z-index: 55;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  max-width: calc(100vw - 24px);
+  padding: 0 13px;
+  border: 1px solid var(--footnote-border);
+  border-radius: 999px;
+  background: var(--selection-pill-bg);
+  color: var(--footnote-pill-ink);
+  box-shadow: var(--selection-pill-shadow);
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transform-origin: center bottom;
+  animation: footnote-pop-above 150ms cubic-bezier(.2, .8, .2, 1);
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.selection-link-pill[hidden] { display: none; }
+.selection-link-pill::after {
+  content: "";
+  position: absolute;
+  inset: -6px -4px;
+}
+.selection-link-pill.opens-below {
+  transform-origin: center top;
+  animation-name: footnote-pop;
+}
+.selection-link-pill svg { flex: none; }
+.selection-link-pill .selection-copied-icon { display: none; }
+.selection-link-pill.is-copied {
+  background: var(--action-fill);
+  color: var(--action-ink);
+  border-color: transparent;
+}
+.selection-link-pill.is-copied .selection-link-icon { display: none; }
+.selection-link-pill.is-copied .selection-copied-icon { display: block; }
+@media (prefers-reduced-motion: reduce) {
+  .selection-link-pill { animation: none; }
 }
 .footnote-popup::before {
   content: "";
