@@ -135,7 +135,8 @@ export function positionSelectionPill(rect,pillSize,viewport,options={}){
   const gap=typeof options==='number'?options:(options.gap??10);
   const preferBelow=typeof options==='object'&&Boolean(options.preferBelow);
   const avoidNativeMenu=typeof options==='object'&&Boolean(options.avoidNativeMenu);
-  const nativeMenuClearance=typeof options==='object'?(options.nativeMenuClearance??82):82;
+  const nativeMenuAboveClearance=typeof options==='object'?(options.nativeMenuAboveClearance??options.nativeMenuClearance??82):82;
+  const nativeMenuBelowClearance=typeof options==='object'?(options.nativeMenuBelowClearance??options.nativeMenuClearance??65):65;
   const width=Math.max(1,pillSize.width||0);
   const height=Math.max(1,pillSize.height||0);
   const maxLeft=Math.max(viewport.left,viewport.right-width);
@@ -151,18 +152,17 @@ export function positionSelectionPill(rect,pillSize,viewport,options={}){
     const viewportHeight=Math.max(1,viewport.bottom-viewport.top);
     const topZone=typeof options==='object'&&options.nativeMenuThreshold!=null
       ?options.nativeMenuThreshold
-      :Math.max(260,Math.round(viewportHeight*0.35));
+      :Math.round(viewportHeight*0.52);
     const spaceAbove=rect.top-viewport.top;
-    // Near the top of the viewport, iOS can place its native edit menu below
-    // the selection; stack our pill cleanly below the native bar just like we
-    // stack above it near the bottom edge.
+    // In the upper half of the viewport, iOS can place its native edit menu
+    // below the selection; stack our pill cleanly below the native bar.
     if(spaceAbove<topZone){
-      return {left:clampLeft(rect.lastLineAnchorX??rect.anchorX),top:clampTop(rect.bottom+nativeMenuClearance),placement:'below'};
+      return {left:clampLeft(rect.lastLineAnchorX??rect.anchorX),top:clampTop(rect.bottom+nativeMenuBelowClearance),placement:'below'};
     }
     if(fitsBelow){
       return {left:clampLeft(rect.lastLineAnchorX??rect.anchorX),top:belowTop,placement:'below'};
     }
-    return {left:clampLeft(rect.anchorX),top:clampTop(rect.top-height-nativeMenuClearance),placement:'above'};
+    return {left:clampLeft(rect.anchorX),top:clampTop(rect.top-height-nativeMenuAboveClearance),placement:'above'};
   }
 
   if(preferBelow){
