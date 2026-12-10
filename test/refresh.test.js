@@ -2323,3 +2323,8 @@ test('clicking the app logo clears saved folder and Raindrop scopes so the refre
   assert.equal(afterRaindrop.title(),'Story A');
 });
 
+test('feed title inputs enable word auto-capitalization for mobile keyboards',async()=>{
+  const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+  assert.match(html,/<input\b[^>]*id="editFeedTitle"[^>]*autocapitalize="words"[^>]*>/);
+  assert.match(html,/<input\b[^>]*id="addedFeedTitle"[^>]*autocapitalize="words"[^>]*>/);
+});

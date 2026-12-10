@@ -86,7 +86,7 @@
   </div>
   <form id="editFeedForm" class="training-content edit-feed-form">
     <label class="move-feed-label" for="editFeedTitle">Title</label>
-    <input id="editFeedTitle" type="text" maxlength="255" required>
+    <input id="editFeedTitle" type="text" maxlength="255" autocapitalize="words" required>
     <div class="training-footer">
       <div class="training-tokens"><button id="appendFeedEmail" type="button" aria-label="Append email emoji">📧</button></div>
       <button id="saveFeedTitle" type="submit" disabled>Save</button>
@@ -127,7 +127,7 @@
     </form>
     <form id="renameAddedFeedForm" hidden>
       <label for="addedFeedTitle">Feed title</label>
-      <input id="addedFeedTitle" maxlength="255" required>
+      <input id="addedFeedTitle" type="text" maxlength="255" autocapitalize="words" required>
       <button id="renameAddedFeedSubmit" type="submit" disabled>Save title</button>
       <p id="renameAddedFeedStatus" role="status"></p>
     </form>
