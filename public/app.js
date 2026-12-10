@@ -410,7 +410,7 @@ const footnotes=new WeakMap(),inAppAnchors=new WeakMap(),sourceVideoLinks=new We
 const articleTags=new Set(['P','BR','H2','H3','H4','BLOCKQUOTE','UL','OL','LI','STRONG','B','EM','I','SUP','A','IMG','FIGURE','FIGCAPTION','PRE','CODE','HR']);
 const droppedTags=new Set(['SCRIPT','STYLE','IFRAME','OBJECT','FORM','SVG','MATH']);
 
-const footnoteLists=new WeakMap(),inlineFootnoteCounts=new WeakMap(),copyAnchors=new WeakMap(),sourceFeedUrls=new WeakMap();
+const footnoteLists=new WeakMap(),inlineFootnoteCounts=new WeakMap(),copyAnchors=new WeakMap(),sourceFeedUrls=new WeakMap(),asteriskFootnotes=new WeakMap();
 const footnoteContainerSelector='section.footnotes, div.footnotes, aside.footnotes, ol.footnotes, ul.footnotes, [role="doc-endnotes"], [data-footnotes], #footnotes, .footnote-list, .endnotes';
 function isFeedLikeUrl(url){
   if(!url)return false;
@@ -664,13 +664,216 @@ function nextInlineFootnoteNumber(source){
   inlineFootnoteCounts.set(source,count);
   return String(count);
 }
-function configureFootnoteReference(el,note,base,label){
-  footnotes.set(el,{note,base});
+function configureFootnoteReference(el,note,base,label,options){
+  footnotes.set(el,options?{note,base,...options}:{note,base});
   el.className='footnote-reference';
   el.setAttribute('aria-haspopup','dialog');
   el.setAttribute('aria-controls','footnotePopup');
   el.setAttribute('aria-expanded','false');
   if(label)el.setAttribute('aria-label','Footnote '+label);
+}
+function stripLeadingAsterisk(container){
+  const kids=Array.from(container?.childNodes||container?.children||[]);
+  for(let i=0;i<kids.length;i++){
+    const child=kids[i];
+    const tag=(child?.tagName||'').toUpperCase();
+    if(!tag){
+      const text=String(child?.textContent||'');
+      if(!text.trim())continue;
+      if(/^\s*\*(?!\*)/.test(text)){
+        child.textContent=text.replace(/^\s*\*[\s\u00A0]*/,'');
+        return true;
+      }
+      return false;
+    }
+    if(tag==='SUP'&&child.textContent.trim()==='*'){
+      kids.splice(i,1);
+      if(kids[i]&&!kids[i].tagName){
+        kids[i].textContent=String(kids[i].textContent||'').replace(/^[\s\u00A0]+/,'');
+      }
+      container.replaceChildren(...kids);
+      return true;
+    }
+    if(/^(?:EM|I|STRONG|B|SPAN|SMALL|P)$/.test(tag)){
+      const stripped=stripLeadingAsterisk(child);
+      if(stripped){
+        if(!child.textContent.trim()){
+          kids.splice(i,1);
+          if(kids[i]&&!kids[i].tagName){
+            kids[i].textContent=String(kids[i].textContent||'').replace(/^[\s\u00A0]+/,'');
+          }
+          container.replaceChildren(...kids);
+        }
+        return true;
+      }
+      if(child.textContent.trim())return false;
+    }
+    if(child.textContent?.trim())return false;
+  }
+  return false;
+}
+function isAsteriskDefinitionBlock(node){
+  if(node?.nodeType!==1)return false;
+  const tag=(node.tagName||'').toUpperCase();
+  if(!/^(?:P|DIV|SMALL|FOOTER|ASIDE|BLOCKQUOTE)$/.test(tag))return false;
+  if(node.getAttribute?.('data-reader-hidden-note')==='1')return false;
+  if(node.closest?.('ul, ol, table, pre, code, '+footnoteContainerSelector+', .footnote, [role="doc-footnote"]'))return false;
+  if(node.querySelector?.('h1,h2,h3,pre'))return false;
+  if(Array.from(node.querySelectorAll?.('a[href]')||[]).some(isFootnoteBacklink))return false;
+  const text=node.textContent.trim();
+  if(!/^\*(?!\*)/.test(text)||text.length>2500)return false;
+  if(/^\*(?:\s*\*)+$/.test(text)||/^\*\s+\*/.test(text))return false;
+  const body=text.replace(/^\*[\s\u00A0]*/,'');
+  if(body.length<2||!/[\p{L}\p{N}]/u.test(body))return false;
+  let isSupMarker=false,first=node;
+  while(first){
+    const kids=Array.from(first.childNodes||[]);
+    const next=kids.find(child=>child.nodeType===3?child.textContent.trim():child.nodeType===1&&!droppedTags.has((child.tagName||'').toUpperCase())&&child.textContent.trim());
+    if(!next)break;
+    if(next.nodeType===3)break;
+    const nextTag=(next.tagName||'').toUpperCase();
+    if(nextTag==='A'||nextTag==='CODE'||nextTag==='PRE')return false;
+    if(nextTag==='SUP'&&next.textContent.trim()==='*'){isSupMarker=true;break;}
+    if(/^(?:EM|I|STRONG|B|SPAN|SMALL|P)$/.test(nextTag)){first=next;continue;}
+    break;
+  }
+  if(!isSupMarker&&/^\*[^\s*][^*]*\*/.test(text))return false;
+  return true;
+}
+function findTrailingAsteriskNote(source){
+  if(!source?.body)return null;
+  const isIgnorable=node=>{
+    if(!node)return true;
+    if(node.nodeType===3)return !node.textContent.trim();
+    if(node.nodeType!==1)return true;
+    const tag=(node.tagName||'').toUpperCase();
+    if(droppedTags.has(tag)||node.getAttribute?.('data-reader-hidden-note')==='1')return true;
+    return !node.textContent.trim()&&!node.querySelector?.('img');
+  };
+  const lastMeaningfulChild=parent=>{
+    const kids=Array.from(parent?.childNodes||[]);
+    for(let i=kids.length-1;i>=0;i--){
+      if(!isIgnorable(kids[i]))return kids[i];
+    }
+    return null;
+  };
+  const prevMeaningfulSibling=node=>{
+    const parent=node?.parentNode;
+    if(!parent)return null;
+    const kids=Array.from(parent.childNodes||[]);
+    const idx=kids.indexOf(node);
+    for(let i=idx-1;i>=0;i--){
+      if(!isIgnorable(kids[i]))return kids[i];
+    }
+    return null;
+  };
+  const blockChildRe=/^(?:P|DIV|BLOCKQUOTE|UL|OL|H[1-6]|HR|SECTION|ARTICLE|MAIN|FOOTER|ASIDE|FIGURE|TABLE|PRE)$/;
+  let current=lastMeaningfulChild(source.body);
+  let depth=0;
+  while(current&&current.nodeType===1&&depth<6){
+    const tag=(current.tagName||'').toUpperCase();
+    if(current.matches?.(footnoteContainerSelector+', .footnote, [role="doc-footnote"]'))return null;
+    if(/^(?:DIV|ARTICLE|SECTION|MAIN|FOOTER|ASIDE)$/.test(tag)){
+      const hasBlockChild=Array.from(current.childNodes||[]).some(
+        child=>child.nodeType===1&&blockChildRe.test((child.tagName||'').toUpperCase())
+      );
+      if(hasBlockChild){
+        const next=lastMeaningfulChild(current);
+        if(next&&next!==current){current=next;depth++;continue;}
+      }
+    }
+    break;
+  }
+  if(!isAsteriskDefinitionBlock(current))return null;
+  // Reject plain-text bullet lists (consecutive trailing "* item" paragraphs).
+  const prev=prevMeaningfulSibling(current);
+  const prevText=prev?.nodeType===1?prev.textContent.trim():'';
+  if(prevText&&/^\*(?!\*)/.test(prevText)&&!/^\*(?:\s*\*)+$/.test(prevText))return null;
+  return current;
+}
+function findAsteriskCallouts(source,noteBlock){
+  const supRefs=new Set(),textRefs=new Map(),blockCache=new Map();
+  const skipTags=new Set(['CODE','PRE','KBD','SAMP','VAR','A']);
+  const calloutPrevRe=/[\p{L}\p{N}.,;:!?)"'”’\]%‰°]/u;
+  const calloutNextRe=/[\s.,;:!?)"'”’\]—–-]/;
+  const pairedEmphasisRe=/(?:^|[\s(["'“‘])(\*[^\s*](?:[^*\n]*[^\s*])?\*)(?=$|[\s.,;:!?)"'”’\]])/g;
+  const getBlockInfo=block=>{
+    if(blockCache.has(block))return blockCache.get(block);
+    let text='';
+    const offsets=new Map();
+    const collect=node=>{
+      if(!node||node===noteBlock)return;
+      if(node.nodeType===3){
+        offsets.set(node,text.length);
+        text+=node.textContent;
+        return;
+      }
+      if(node.nodeType!==1)return;
+      const tag=(node.tagName||'').toUpperCase();
+      if(droppedTags.has(tag)||node.getAttribute?.('data-reader-hidden-note')==='1')return;
+      if(tag==='BR'){text+='\n';return;}
+      for(const child of node.childNodes||[])collect(child);
+    };
+    collect(block);
+    const excluded=new Set();
+    pairedEmphasisRe.lastIndex=0;
+    let match;
+    while((match=pairedEmphasisRe.exec(text))!==null){
+      const start=match.index+match[0].length-match[1].length;
+      const end=start+match[1].length-1;
+      excluded.add(start);
+      excluded.add(end);
+    }
+    const info={text,offsets,excluded};
+    blockCache.set(block,info);
+    return info;
+  };
+  let reachedNote=false;
+  const walk=node=>{
+    if(!node||reachedNote)return;
+    if(node===noteBlock){reachedNote=true;return;}
+    if(node.nodeType===3){
+      const value=node.textContent;
+      if(!value||!value.includes('*'))return;
+      const block=node.parentElement?.closest?.('p, li, blockquote, dd, td, th, figcaption, div, h1, h2, h3, h4, h5, h6')||source.body;
+      const {text,offsets,excluded}=getBlockInfo(block);
+      const baseOffset=offsets.get(node);
+      if(baseOffset===undefined)return;
+      const hits=[];
+      for(let i=0;i<value.length;i++){
+        if(value[i]!=='*')continue;
+        const globalIdx=baseOffset+i;
+        if(excluded.has(globalIdx))continue;
+        const prevChar=globalIdx>0?text[globalIdx-1]:'';
+        const nextChar=globalIdx+1<text.length?text[globalIdx+1]:'';
+        if(prevChar==='*'||nextChar==='*')continue;
+        if(!prevChar||!calloutPrevRe.test(prevChar))continue;
+        if(nextChar&&!calloutNextRe.test(nextChar))continue;
+        if(nextChar==='.'&&globalIdx+2<text.length&&/[\p{L}\p{N}]/u.test(text[globalIdx+2]))continue;
+        hits.push(i);
+      }
+      if(hits.length)textRefs.set(node,hits);
+      return;
+    }
+    if(node.nodeType!==1)return;
+    const tag=(node.tagName||'').toUpperCase();
+    if(droppedTags.has(tag)||skipTags.has(tag)||node.getAttribute?.('data-reader-hidden-note')==='1')return;
+    if(node.matches?.(footnoteContainerSelector+', .footnote, [role="doc-footnote"]'))return;
+    if(tag==='SUP'&&node.textContent.trim()==='*'&&!node.querySelector?.('a')){
+      supRefs.add(node);
+      return;
+    }
+    for(const child of node.childNodes||[])walk(child);
+  };
+  walk(source.body);
+  return {supRefs,textRefs};
+}
+function detectAsteriskFootnote(source){
+  const note=findTrailingAsteriskNote(source);
+  if(!note)return null;
+  const {supRefs,textRefs}=findAsteriskCallouts(source,note);
+  if(!supRefs.size&&!textRefs.size)return null;
+  return {note,supRefs,textRefs};
 }
 function imageDescription(image){
   const alt=image.getAttribute('alt')?.trim(),title=image.getAttribute('title')?.trim();
@@ -790,18 +993,36 @@ function inlineFootnoteSiblingLabel(node){
   }
   return '';
 }
-function appendInlineFootnotePill(parent,note,base,source,label){
+function appendInlineFootnotePill(parent,note,base,source,label,options){
   const el=document.createElement('a');
   const id=nextInlineFootnoteNumber(source);
   const text=label||id;
   try{el.href=new URL('#footnote-'+id,base).href;}catch{el.href='#footnote-'+id;}
   el.target='_self';el.rel='noopener noreferrer';
-  configureFootnoteReference(el,note,base,text);
+  configureFootnoteReference(el,note,base,text,options);
   el.append(document.createTextNode(text));
   parent.append(el);
+  return el;
 }
 function copyArticleNode(node,parent,base,source,descriptions,newsletter){
-  if(node.nodeType===3){parent.append(document.createTextNode(node.textContent));return;}
+  const anchors=source?copyAnchors.get(source):null;
+  const asterisk=source&&!newsletter?asteriskFootnotes.get(source):null;
+  if(node.nodeType===3){
+    const offsets=asterisk?.textRefs.get(node);
+    if(offsets?.length){
+      const value=node.textContent;
+      let cursor=0;
+      for(const index of offsets){
+        if(index>cursor)parent.append(document.createTextNode(value.slice(cursor,index)));
+        const pill=appendInlineFootnotePill(parent,asterisk.note,base,source,'*',{stripLeadingAsterisk:true});
+        if(anchors&&!anchors.noteToRef.has(asterisk.note))anchors.noteToRef.set(asterisk.note,pill);
+        cursor=index+1;
+      }
+      if(cursor<value.length)parent.append(document.createTextNode(value.slice(cursor)));
+      return;
+    }
+    parent.append(document.createTextNode(node.textContent));return;
+  }
   if(node.nodeType!==1||droppedTags.has(node.tagName))return;
   if(source&&node.getAttribute?.('data-reader-hidden-note')==='1')return;
   if(node.tagName==='IMG'){
@@ -812,6 +1033,11 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter){
   if(!source&&(isFootnoteBacklink(node)||(node.tagName==='SUP'&&Array.from(node.childNodes).some(isFootnoteBacklink)&&
     Array.from(node.childNodes).every(child=>child.nodeType===3?!child.textContent.trim():isFootnoteBacklink(child)))))return;
   if(source&&!newsletter&&$('footnotePopup').showPopover){
+    if(asterisk?.supRefs.has(node)){
+      const pill=appendInlineFootnotePill(parent,asterisk.note,base,source,'*',{stripLeadingAsterisk:true});
+      if(anchors&&!anchors.noteToRef.has(asterisk.note))anchors.noteToRef.set(asterisk.note,pill);
+      return;
+    }
     if(node.tagName==='LABEL'&&/(?:^|\s)(?:margin-toggle|sidenote-number)(?=\s|$)/i.test(node.getAttribute('class')||''))return;
     if(node.tagName==='SPAN'&&/(?:^|\s)modern-footnotes-footnote(?=\s|$)/i.test(node.getAttribute('class')||'')&&
        isInlineFootnoteNode(node.nextElementSibling))return;
@@ -828,7 +1054,6 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter){
       return;
     }
   }
-  const anchors=source?copyAnchors.get(source):null;
   const isRootParent=Boolean(anchors?.root&&parent===anchors.root);
   const rootChildren=isRootParent?(anchors.root.childNodes||anchors.root.children):null;
   const rootStart=rootChildren?rootChildren.length:0;
@@ -1022,6 +1247,10 @@ function clean(html,base=stories[0]?.story_permalink||location.href,descriptions
   removeTumblrImageLabels(source,base);
   cleanArticleControls(source,base,newsletter,authors);
   if(newsletter){normalizeNewsletterImages(source,base,secureImages);labelNewsletterImageLinks(source,base);}
+  else if($('footnotePopup').showPopover){
+    const asteriskNote=detectAsteriskFootnote(source);
+    if(asteriskNote)asteriskFootnotes.set(source,asteriskNote);
+  }
   const out=document.createDocumentFragment();
   if(newsletter==='html'){
     const email=document.createElement('div');email.className='newsletter-email';
@@ -1851,7 +2080,7 @@ function closeFootnote(restoreFocus=false,fromToggle=false){
   $('footnoteContent').replaceChildren();
   if(restoreFocus)link.focus({preventScroll:true});
 }
-function showFootnote(link,{note,base}){
+function showFootnote(link,{note,base,stripLeadingAsterisk:stripAsterisk}){
   const popup=$('footnotePopup'),body=link.closest('.body');
   if(dismissedFootnote?.link===link&&Date.now()-dismissedFootnote.at<350){
     dismissedFootnote=null;
@@ -1867,6 +2096,7 @@ function showFootnote(link,{note,base}){
   const fragment=document.createDocumentFragment();
   // Use the article sanitizer again, and leave the source note untouched.
   for(const child of note.childNodes)copyArticleNode(child,fragment,base,null);
+  if(stripAsterisk)stripLeadingAsterisk(fragment);
   $('footnoteContent').replaceChildren(fragment);
 
   const rect=link.getBoundingClientRect(),column=(body||content).getBoundingClientRect();

@@ -1733,6 +1733,94 @@ test('RSS feed-resolved footnotes open as popup bubbles and backlinks or section
   assert.equal(plainFrag.children.some(node=>node.className==='article-footnotes'),false);
 });
 
+test('unlinked single-asterisk footnotes render as pills, open clean popups, auto-collapse, and ignore styling or newsletters',async()=>{
+  const base='https://example.test/posts/asterisk-notes';
+  const RealDOMParser=class{parseFromString(html){return parseDocument(/<body\b/i.test(html||'')?html:`<html><body>${html||''}</body></html>`,base);}};
+  const r=await reader({demo:true,DOMParser:RealDOMParser});await flush();
+  const popup=r.get('footnotePopup');
+  popup.style.setProperty=(key,value)=>{popup.style[key]=value;};
+  popup.matches=()=>Boolean(popup.open);
+  popup.showPopover=()=>{popup.open=true;};
+  popup.hidePopover=()=>{popup.open=false;};
+  popup.focus=()=>{};
+
+  const collectRefs=(node,out=[])=>{
+    if(!node)return out;
+    if(node.className==='footnote-reference')out.push(node);
+    for(const child of node.children||[])collectRefs(child,out);
+    return out;
+  };
+  const wire=frag=>{
+    r.get('cardContent').replaceChildren(frag);
+    const refs=collectRefs(frag);
+    for(const ref of refs){
+      ref.closest=()=>({getBoundingClientRect:()=>({left:24,right:365,top:120,bottom:600})});
+      ref.getBoundingClientRect=()=>({left:180,right:204,top:260,bottom:280,width:24,height:20});
+      ref.focus=()=>{};
+    }
+    return refs;
+  };
+  const cleanFn=r.run('clean'),navigate=r.run('navigateReaderLink');
+
+  // 1. Multiple inline callouts (plain, <sup>*</sup>, after link) pointing to one italicized trailing note
+  const multiHtml=`
+    <p>This is *really* cool, and <a href="https://example.test/a">Apple</a>* shipped it for $10* (or $20<sup>*</sup> later).</p>
+    <p>Skip <code>foo*.js</code>, 5 * 3, f*ck, word**, foo*.js, and <a href="https://example.test/b">docs*</a>.</p>
+    <hr>
+    <p><em>* Actually, prices exclude <a href="https://example.test/tax">local tax</a>.</em></p>`;
+  const multiFrag=cleanFn(multiHtml,base);
+  const multiRefs=wire(multiFrag);
+  assert.deepEqual(multiRefs.map(ref=>ref.textContent),['*','*','*'],'exactly the 3 valid callouts become pills');
+  const multiParagraphs=multiFrag.children.filter(node=>node.tagName==='P');
+  assert.equal(multiParagraphs[0].textContent.includes('*really*'),true,'paired markdown emphasis stays untouched');
+  assert.equal(multiParagraphs[1].textContent.includes('5 * 3'),true,'math asterisk stays untouched');
+  assert.equal(multiParagraphs[1].textContent.includes('f*ck'),true,'mid-word censoring stays untouched');
+  assert.equal(multiParagraphs[1].textContent.includes('word**'),true,'double asterisk stays untouched');
+  assert.equal(multiParagraphs[1].textContent.includes('foo*.js'),true,'glob filename stays untouched');
+  for(const ref of multiRefs){
+    assert.equal(navigate(ref),true);
+    assert.equal(popup.open,true);
+    assert.equal(r.get('footnoteContent').textContent.trim(),'Actually, prices exclude local tax.','popup strips leading asterisk');
+    r.get('footnoteClose').onclick();
+  }
+  const collapsed=multiFrag.children.at(-1);
+  assert.equal(collapsed.className,'article-footnotes','trailing asterisk note auto-collapses');
+  assert.equal(collapsed.children[0].textContent,'Footnotes1','collapsed badge counts 1 note even with 3 callouts');
+
+  // 2. Trailing <sup>*</sup> note inside nested article wrapper
+  const supNoteHtml=`
+    <article><div>
+      <p>The battery lasted 18 hours.*</p>
+      <p><sup>*</sup> Measured at 50% brightness.</p>
+    </div></article>`;
+  const supFrag=cleanFn(supNoteHtml,base);
+  const supRefs=wire(supFrag);
+  assert.deepEqual(supRefs.map(ref=>ref.textContent),['*']);
+  assert.equal(navigate(supRefs[0]),true);
+  assert.equal(r.get('footnoteContent').textContent.trim(),'Measured at 50% brightness.');
+  r.get('footnoteClose').onclick();
+  assert.equal(supFrag.children.filter(node=>node.tagName).at(-1).className,'article-footnotes');
+
+  // 3. False positives: bullet list, unparsed markdown trailing paragraph, decorative divider, mid-article note
+  const falsePositives=[
+    '<p>Items* to check:</p><p>* First bullet</p><p>* Second bullet</p>',
+    '<p>Something happened* yesterday.</p><p>*Update:* We fixed a typo.</p>',
+    '<p>Something happened* yesterday.</p><p>* * *</p>',
+    '<p>Something happened* yesterday.</p><p>* Mid-article note.</p><p>Final closing paragraph.</p>',
+    '<p>Double tier** only.</p><p>** Double asterisk note.</p>'
+  ];
+  for(const html of falsePositives){
+    const frag=cleanFn(html,base);
+    assert.equal(collectRefs(frag).length,0,`should not convert non-footnote pattern: ${html}`);
+    assert.equal(frag.children.some(node=>node.className==='article-footnotes'),false);
+  }
+
+  // 4. Newsletters are excluded from asterisk footnote parsing
+  const newsletterHtml='<p>Special offer* today.</p><p>* Terms apply.</p>';
+  assert.equal(collectRefs(cleanFn(newsletterHtml,base,undefined,undefined,true)).length,0,'text newsletter skips asterisk parsing');
+  assert.equal(collectRefs(cleanFn(newsletterHtml,base,undefined,undefined,'html')).length,0,'html newsletter skips asterisk parsing');
+});
+
 test('a folder reopens at its saved near-top position with the saved front and following cards',async()=>{
   const storage=readingStorage();
   const folder='folder:'+JSON.stringify(['Fixture']);
