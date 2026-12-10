@@ -8,6 +8,7 @@ import {extractArticle,raindropStory,raindropScopes} from './article-reader.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose,bindStackCount} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindNativePickerOptions,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
+import {buildTextFragmentUrl,extractSelectionContext,isSelectionInside,positionSelectionPill,selectionRect} from './selection-link.js';
 import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,inlineEmojiText,isGeneratedArticleImage,isAuthorPortraitImage,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
 import {appendUnread,libraryOptions,feedFolderPaths,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope,prioritizeFolder} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
@@ -1862,6 +1863,7 @@ function showFootnote(link,{note,base}){
     return;
   }
   closeFootnote();
+  hideSelectionLink();
   const fragment=document.createDocumentFragment();
   // Use the article sanitizer again, and leave the source note untouched.
   for(const child of note.childNodes)copyArticleNode(child,fragment,base,null);
@@ -1905,6 +1907,124 @@ $('footnotePopup').addEventListener('toggle',event=>{
 });
 window.addEventListener('scroll',()=>closeFootnote(),{passive:true});
 window.addEventListener('resize',()=>closeFootnote());
+
+const selectionLinkPill=$('selectionLinkPill'),selectionLinkLabel=$('selectionLinkLabel');
+let selectionLinkUrl='',selectionLinkFrame=0,selectionCopiedTimer=null;
+function hideSelectionLink({keepCopied=false}={}){
+  if(keepCopied&&selectionCopiedTimer!==null)return;
+  if(selectionCopiedTimer!==null){clearTimeout(selectionCopiedTimer);selectionCopiedTimer=null;}
+  if(selectionLinkFrame){cancelAnimationFrame(selectionLinkFrame);selectionLinkFrame=0;}
+  selectionLinkUrl='';
+  if(!selectionLinkPill)return;
+  selectionLinkPill.hidden=true;
+  selectionLinkPill.classList.remove('is-copied','opens-below');
+  if(selectionLinkLabel)selectionLinkLabel.textContent='Copy link with selection';
+}
+function updateSelectionLink(){
+  if(!selectionLinkPill)return;
+  if(busy||gestureActive||dragging||!stories.length||
+     $('settings')?.open||$('training')?.open||$('imageViewer')?.open||
+     $('footnotePopup')?.matches?.(':popover-open')){
+    hideSelectionLink();
+    return;
+  }
+  const selection=document.getSelection?.();
+  if(!selection||selection.isCollapsed||!selection.rangeCount){
+    hideSelectionLink({keepCopied:true});
+    return;
+  }
+  const range=selection.getRangeAt(0);
+  if(!isSelectionInside(range,content)){
+    hideSelectionLink();
+    return;
+  }
+  const baseUrl=webUrl(currentArticleUrl(),location.href)?.href||'';
+  const url=buildTextFragmentUrl(baseUrl,selection.toString(),extractSelectionContext(range,content));
+  if(!url){
+    hideSelectionLink();
+    return;
+  }
+  const rect=selectionRect(range);
+  if(!rect){
+    hideSelectionLink();
+    return;
+  }
+  const viewport=window.visualViewport;
+  const bounds={
+    top:(viewport?.offsetTop||0)+Math.max(10,$('statusBarBackdrop')?.offsetHeight||0),
+    bottom:(viewport?.offsetTop||0)+(viewport?.height||window.innerHeight)-14,
+    left:(viewport?.offsetLeft||0)+12,
+    right:(viewport?.offsetLeft||0)+(viewport?.width||window.innerWidth)-12
+  };
+  if(url!==selectionLinkUrl&&selectionCopiedTimer!==null){
+    clearTimeout(selectionCopiedTimer);selectionCopiedTimer=null;
+    selectionLinkPill.classList.remove('is-copied');
+    if(selectionLinkLabel)selectionLinkLabel.textContent='Copy link with selection';
+  }
+  selectionLinkUrl=url;
+  if(selectionLinkPill.hidden){
+    selectionLinkPill.style.visibility='hidden';
+    selectionLinkPill.hidden=false;
+  }
+  const size=selectionLinkPill.getBoundingClientRect();
+  const pos=positionSelectionPill(rect,{width:size.width||180,height:size.height||32},bounds,{preferBelow:true,gap:14});
+  if(!pos){
+    selectionLinkPill.style.visibility='';
+    hideSelectionLink();
+    return;
+  }
+  selectionLinkPill.classList.toggle('opens-below',pos.placement==='below');
+  selectionLinkPill.style.left=Math.round(pos.left)+'px';
+  selectionLinkPill.style.top=Math.round(pos.top)+'px';
+  selectionLinkPill.style.visibility='';
+}
+function scheduleSelectionLinkUpdate(){
+  if(selectionLinkFrame)return;
+  selectionLinkFrame=requestAnimationFrame(()=>{selectionLinkFrame=0;updateSelectionLink();});
+}
+async function copySelectionText(text){
+  if(navigator.clipboard?.writeText){
+    try{await navigator.clipboard.writeText(text);return true;}catch{}
+  }
+  try{
+    const area=document.createElement('textarea');
+    area.value=text;
+    area.setAttribute('readonly','');
+    area.style.position='fixed';
+    area.style.opacity='0';
+    area.style.pointerEvents='none';
+    document.body.append(area);
+    area.select();
+    const ok=document.execCommand?.('copy')===true;
+    area.remove();
+    return ok;
+  }catch{return false;}
+}
+selectionLinkPill?.addEventListener('mousedown',event=>event.preventDefault());
+selectionLinkPill?.addEventListener('click',async()=>{
+  const url=selectionLinkUrl;
+  if(!url)return;
+  const copied=await copySelectionText(url);
+  if(!copied){
+    readerStatus('Could not copy link to clipboard.');
+    return;
+  }
+  if(selectionCopiedTimer!==null)clearTimeout(selectionCopiedTimer);
+  selectionLinkPill.hidden=false;
+  selectionLinkPill.classList.add('is-copied');
+  if(selectionLinkLabel)selectionLinkLabel.textContent='Copied';
+  readerStatus('Link with selection copied.',true);
+  selectionCopiedTimer=setTimeout(()=>{
+    selectionCopiedTimer=null;
+    try{document.getSelection?.()?.removeAllRanges();}catch{}
+    hideSelectionLink();
+  },1100);
+});
+document.addEventListener('selectionchange',scheduleSelectionLinkUpdate);
+window.addEventListener('scroll',scheduleSelectionLinkUpdate,{passive:true});
+window.addEventListener('resize',scheduleSelectionLinkUpdate);
+window.visualViewport?.addEventListener?.('scroll',scheduleSelectionLinkUpdate,{passive:true});
+window.visualViewport?.addEventListener?.('resize',scheduleSelectionLinkUpdate);
 function isRaindropScope(scope=selected){return scope==='raindrop'||/^raindrop:[1-9]\d*$/.test(scope);}
 function raindropState(){return raindropSettings.service.state();}
 function rdScopeKey(){const state=raindropState();return [state.user?.id,state.collectionId,state.nested].join(':');}
@@ -3004,6 +3124,7 @@ for(const type of ['touchstart','pointerdown','wheel','keydown','click','change'
 function render(restored=null){
   dismissShareRetry();
   closeFootnote();
+  hideSelectionLink();
   returnPositionToast.clear(false);
   topScroll.reset(window.scrollY);
   stories=stories.filter(s=>eligibleStory(s,feeds));
@@ -3442,6 +3563,7 @@ const cardSwipe=bindSwipe(card,{
 function paintCardDrag(axis){
   if(!dragging){
     closeFootnote();
+    hideSelectionLink();
     alignNext(gestureCardRect||card.getBoundingClientRect());
     gestureCardRect=gestureEndRect=null;
     dragging=true;
@@ -3548,6 +3670,7 @@ function saveReaderNavigation(){
 function resetTransientInteractions({leaving=false}={}){
   dismissShareRetry();
   closeFootnote();
+  hideSelectionLink();
   returnPositionToast.clear(false);
   topScroll.reset(window.scrollY);
   cardSwipe.reset({notify:false});edgeSwipe.reset({notify:false});completionSwipe.reset({notify:false});selectionDismissal.reset();

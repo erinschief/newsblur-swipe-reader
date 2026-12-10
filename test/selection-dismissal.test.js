@@ -18,8 +18,9 @@ test('an outside tap explicitly clears a retained highlight only on release, wit
   const s=setup();s.start();assert.equal(s.clears,0);s.move(303);s.end(303);assert.equal(s.clears,1);
   assert.equal(s.handlers.touchend.options.passive,true);assert.equal(s.handlers.touchend.options.capture,true);
 });
-test('inside-selection, handle-buffer, protected home-bar and editable-field taps leave selection alone',()=>{
-  for(const [x,y,target]of [[150,90,{}],[95,90,{}],[300,790,{}],[300,160,{closest:()=>({})}]]){
+test('inside-selection, handle-buffer, protected home-bar, editable-field and keep-selection taps leave selection alone',()=>{
+  const keepSelection={closest:selector=>selector.includes('[data-keep-selection]')?{}:null};
+  for(const [x,y,target]of [[150,90,{}],[95,90,{}],[300,790,{}],[300,160,{closest:()=>({})}],[300,160,keepSelection]]){
     const s=setup();s.start(x,y,target);s.end(x,y);assert.equal(s.clears,0);
   }
 });
