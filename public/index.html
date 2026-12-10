@@ -100,74 +100,82 @@
 <section class="settings-section" aria-labelledby="connectedAppsTitle">
   <h3 id="connectedAppsTitle">Connected Apps</h3>
   <details id="newsBlurSettings" class="connected-app" data-connection="disconnected">
-    <summary id="newsBlurSettingsTitle">NewsBlur<span class="account-status-dot" aria-hidden="true"></span></summary>
-    <p id="loginStatus">Not connected</p>
-    <p id="syncStatus" role="status"></p>
-    <p id="filterSummary"></p>
-    <button id="account">Connect NewsBlur</button>
-    <button id="retrySync" hidden>Check for new stories</button>
+    <summary id="newsBlurSettingsTitle"><svg class="disclosure-chevron" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 2.2 9.5 6l-6 3.8z"/></svg><span class="connected-app-name">NewsBlur</span><span class="account-status"><span id="newsBlurStatusText" class="account-status-text">Not connected</span><span class="account-status-dot" aria-hidden="true"></span></span></summary>
+    <div class="connected-app-body">
+      <p id="loginStatus">Not connected</p>
+      <p id="syncStatus" role="status"></p>
+      <p id="filterSummary"></p>
+      <button id="account">Connect NewsBlur</button>
+      <button id="retrySync" hidden>Check for new stories</button>
+    </div>
   </details>
   <details id="addFeedSection" class="add-feed-section">
-    <summary id="addFeedHeading">Add Feed</summary>
-    <p id="addFeedConnect" hidden>Connect NewsBlur to add a feed.</p>
-    <form id="addFeedForm">
-      <p><a href="https://lighthouseapp.io/tools/feed-finder" target="_blank" rel="noopener noreferrer">Find an RSS URL with Lighthouse</a></p>
-      <button id="pasteFeedUrl" type="button">Paste feed link</button>
-      <div id="addFeedUrlEntry" hidden>
-        <label for="addFeedUrl">Post, website, or RSS URL</label>
-        <input id="addFeedUrl" name="url" type="text" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" required>
-      </div>
-      <label for="addFeedFolder">Folder</label>
-      <div class="move-feed-field">
-        <select id="addFeedFolder"><option value="[]">Top Level</option></select>
-        <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
-      </div>
-      <button id="addFeedSubmit" type="submit">Add Feed</button>
-      <p id="addFeedStatus" role="status"></p>
-    </form>
-    <form id="renameAddedFeedForm" hidden>
-      <label for="addedFeedTitle">Feed title</label>
-      <input id="addedFeedTitle" type="text" maxlength="255" autocapitalize="words" required>
-      <button id="renameAddedFeedSubmit" type="submit" disabled>Save title</button>
-      <p id="renameAddedFeedStatus" role="status"></p>
-    </form>
+    <summary id="addFeedHeading"><svg class="disclosure-chevron" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 2.2 9.5 6l-6 3.8z"/></svg><span class="connected-app-name">Add Feed</span></summary>
+    <div class="connected-app-body">
+      <p id="addFeedConnect" hidden>Connect NewsBlur to add a feed.</p>
+      <form id="addFeedForm">
+        <div class="add-feed-actions">
+          <a id="findFeedLink" class="button-link" href="https://lighthouseapp.io/tools/feed-finder" target="_blank" rel="noopener noreferrer">Find feed link</a>
+          <button id="pasteFeedUrl" type="button">Paste feed link</button>
+        </div>
+        <div id="addFeedUrlEntry" hidden>
+          <label for="addFeedUrl">Post, website, or RSS URL</label>
+          <input id="addFeedUrl" name="url" type="text" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" required>
+        </div>
+        <label for="addFeedFolder">Folder</label>
+        <div class="move-feed-field">
+          <select id="addFeedFolder"><option value="[]">Top Level</option></select>
+          <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+        </div>
+        <button id="addFeedSubmit" type="submit">Add Feed</button>
+        <p id="addFeedStatus" role="status"></p>
+      </form>
+      <form id="renameAddedFeedForm" hidden>
+        <label for="addedFeedTitle">Feed title</label>
+        <input id="addedFeedTitle" type="text" maxlength="255" autocapitalize="words" required>
+        <button id="renameAddedFeedSubmit" type="submit" disabled>Save title</button>
+        <p id="renameAddedFeedStatus" role="status"></p>
+      </form>
+    </div>
   </details>
   <details id="raindropSettings" class="connected-app" data-connection="disconnected">
-    <summary id="raindropSettingsTitle">Raindrop.io<span class="account-status-dot" aria-hidden="true"></span></summary>
-    <p id="raindropLoginStatus">Not connected</p>
-    <form id="raindropConnectForm">
-      <p>In <a href="https://app.raindrop.io/settings/integrations" target="_blank" rel="noopener noreferrer">Raindrop Integrations</a>, create an application, open its settings, and copy the <strong>Test token</strong>. No callback URL or client secret is needed for this personal connection.</p>
-      <label for="raindropToken">Personal Test token</label>
-      <input id="raindropToken" type="password" maxlength="4096" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="raindropTokenHelp">
-      <p id="raindropTokenHelp">Saved in this device’s website storage and sent only to Raindrop. Excluded from settings backups. Disconnect removes the saved token and bookmarks.</p>
-      <button id="raindropConnect" type="submit">Connect Raindrop</button>
-    </form>
-    <div id="raindropControls" hidden>
-      <label for="raindropCollection">Collection to sync</label>
-      <div class="move-feed-field">
-        <select id="raindropCollection"><option value="">Choose a collection…</option></select>
-        <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+    <summary id="raindropSettingsTitle"><svg class="disclosure-chevron" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 2.2 9.5 6l-6 3.8z"/></svg><span class="connected-app-name">Raindrop.io</span><span class="account-status"><span id="raindropStatusText" class="account-status-text">Not connected</span><span class="account-status-dot" aria-hidden="true"></span></span></summary>
+    <div class="connected-app-body">
+      <p id="raindropLoginStatus">Not connected</p>
+      <form id="raindropConnectForm">
+        <p>In <a href="https://app.raindrop.io/settings/integrations" target="_blank" rel="noopener noreferrer">Raindrop Integrations</a>, create an application, open its settings, and copy the <strong>Test token</strong>. No callback URL or client secret is needed for this personal connection.</p>
+        <label for="raindropToken">Personal Test token</label>
+        <input id="raindropToken" type="password" maxlength="4096" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="raindropTokenHelp">
+        <p id="raindropTokenHelp">Saved in this device’s website storage and sent only to Raindrop. Excluded from settings backups. Disconnect removes the saved token and bookmarks.</p>
+        <button id="raindropConnect" type="submit">Connect Raindrop</button>
+      </form>
+      <div id="raindropControls" hidden>
+        <label for="raindropCollection">Collection to sync</label>
+        <div class="move-feed-field">
+          <select id="raindropCollection"><option value="">Choose a collection…</option></select>
+          <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+        </div>
+        <label for="raindropNested"><span>Include subcollections</span><input id="raindropNested" type="checkbox" role="switch"></label>
+        <label for="raindropArchive">Move marked-read bookmarks to</label>
+        <div class="move-feed-field">
+          <select id="raindropArchive"><option value="-99">Trash (Raindrop)</option></select>
+          <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+        </div>
+        <p>Marking read moves bookmarks to Raindrop Trash by default. Undo restores the original folder. Moving bookmarks needs an internet connection.</p>
+        <button id="raindropRead" type="button" disabled>Read collection</button>
+        <button id="raindropSync" type="button" disabled>Sync collection</button>
+        <button id="raindropStop" type="button" hidden>Stop sync</button>
+        <button id="raindropRefreshCollections" type="button">Refresh collections</button>
+        <button id="raindropDisconnect" type="button">Disconnect Raindrop</button>
+        <p id="raindropSaved">No collection synced on this device yet.</p>
+        <p>Syncs the selected collection, oldest saved first, then tries to save article text offline in the background while On Deck is open. Sites that block browser access show “Could not be saved offline” with an Open in browser link. No AI parser or external extraction service is used.</p>
+        <details id="raindropLibrary" hidden><summary id="raindropLibraryTitle">Saved bookmarks</summary>
+          <ul id="raindropBookmarks" class="raindrop-bookmarks" aria-label="Synced Raindrop bookmarks"></ul>
+          <button id="raindropMore" type="button" hidden>Show more bookmarks</button>
+        </details>
       </div>
-      <label for="raindropNested"><span>Include subcollections</span><input id="raindropNested" type="checkbox" role="switch"></label>
-      <label for="raindropArchive">Move marked-read bookmarks to</label>
-      <div class="move-feed-field">
-        <select id="raindropArchive"><option value="-99">Trash (Raindrop)</option></select>
-        <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
-      </div>
-      <p>Marking read moves bookmarks to Raindrop Trash by default. Undo restores the original folder. Moving bookmarks needs an internet connection.</p>
-      <button id="raindropRead" type="button" disabled>Read collection</button>
-      <button id="raindropSync" type="button" disabled>Sync collection</button>
-      <button id="raindropStop" type="button" hidden>Stop sync</button>
-      <button id="raindropRefreshCollections" type="button">Refresh collections</button>
-      <button id="raindropDisconnect" type="button">Disconnect Raindrop</button>
-      <p id="raindropSaved">No collection synced on this device yet.</p>
-      <p>Syncs the selected collection, oldest saved first, then tries to save article text offline in the background while On Deck is open. Sites that block browser access show “Could not be saved offline” with an Open in browser link. No AI parser or external extraction service is used.</p>
-      <details id="raindropLibrary" hidden><summary id="raindropLibraryTitle">Saved bookmarks</summary>
-        <ul id="raindropBookmarks" class="raindrop-bookmarks" aria-label="Synced Raindrop bookmarks"></ul>
-        <button id="raindropMore" type="button" hidden>Show more bookmarks</button>
-      </details>
+      <p id="raindropStatus" role="status" aria-live="polite"></p>
     </div>
-    <p id="raindropStatus" role="status" aria-live="polite"></p>
   </details>
 </section><section class="settings-section"><h3>Appearance</h3>
   <label for="pref-palette">Theme <span id="themeSummary"></span></label>

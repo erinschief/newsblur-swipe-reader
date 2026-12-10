@@ -219,6 +219,7 @@ test('connected account settings and Add Feed start collapsed while remaining se
   assert.match(settingsDialog,/id="newsBlurSettings"[^>]*data-connection="disconnected"/);
   assert.match(settingsDialog,/id="raindropSettings"[^>]*data-connection="disconnected"/);
   assert.equal((settingsDialog.match(/class="account-status-dot"/g)||[]).length,2);
+  assert.match(settingsDialog,/<div class="add-feed-actions">[\s\S]*?id="findFeedLink"[\s\S]*?id="pasteFeedUrl"[\s\S]*?<\/div>/);
 
   const selects=settingsDialog.match(/<select\b[^>]*>/g)||[];
   const wrappedSelects=settingsDialog.match(/<div class="move-feed-field">\s*<select\b[^>]*>/g)||[];
@@ -230,15 +231,16 @@ test('connected account settings and Add Feed start collapsed while remaining se
 test('NewsBlur account section indicator reflects disconnected, syncing, connected, overdue, and failed states',async()=>{
   const s=await settings({getItem:()=>null,setItem:()=>{}});
   const status=()=>s.get('newsBlurSettings').dataset.connection;
+  const label=()=>s.get('newsBlurStatusText').textContent;
   s.api.connection({connected:false});
-  assert.equal(status(),'disconnected');
+  assert.equal(status(),'disconnected');assert.equal(label(),'Not connected');
   s.api.connection({connected:true,lastSync:0,syncing:true});
-  assert.equal(status(),'syncing');
+  assert.equal(status(),'syncing');assert.equal(label(),'Syncing…');
   s.advanceTime(15*60*1000);
-  assert.equal(status(),'issue');
+  assert.equal(status(),'issue');assert.equal(label(),'Sync delayed');
   s.api.connection({connected:true,lastSync:1,syncing:false,issue:'Sync failed'});
-  assert.equal(status(),'error');
+  assert.equal(status(),'error');assert.equal(label(),'Sync failed');
   s.api.connection({connected:true,lastSync:2,syncing:false});
-  assert.equal(status(),'connected');
+  assert.equal(status(),'connected');assert.equal(label(),'Up to date');
 });
 

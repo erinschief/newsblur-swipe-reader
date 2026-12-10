@@ -5,8 +5,10 @@ export function bindRaindrop({document,storage,onIdle=()=>{},onChange=()=>{},onO
   let job='',version=0,shown=50,lastRefresh=0,hasError=false;
   function updateConnection(state){
     const section=$('raindropSettings');
-    if(!section?.dataset)return;
-    section.dataset.connection=!state.connected?'disconnected':hasError?'error':job||state.downloading?'syncing':!state.collectionId||!state.snapshot?'issue':'connected';
+    const connection=!state.connected?'disconnected':hasError?'error':job||state.downloading?'syncing':!state.collectionId||!state.snapshot?'issue':'connected';
+    if(section?.dataset)section.dataset.connection=connection;
+    const label=$('raindropStatusText');
+    if(label)label.textContent=connection==='disconnected'?'Not connected':connection==='error'?'Sync failed':connection==='syncing'?(state.downloading&&!job?'Saving offline…':'Syncing…'):connection==='issue'?(!state.collectionId?'Choose collection':'Not synced'):'Up to date';
   }
   function render(){
     const state=sync.state(),snapshot=state.snapshot;
