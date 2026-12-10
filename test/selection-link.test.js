@@ -123,25 +123,25 @@ test('positionSelectionPill avoids iOS native edit menu with top/bottom stacking
   const pill={width:190,height:32};
   const opts={preferBelow:true,avoidNativeMenu:true,gap:14};
 
-  // Top zone (spaceAbove=200 < 263): iOS menu can appear below, pill stacks below it (+82).
+  // Upper half (spaceAbove=320 < 391): iOS menu can appear below, pill stacks below it (+65).
   assert.deepEqual(
-    positionSelectionPill({top:248,bottom:272,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
-    {left:65,top:354,placement:'below'}
+    positionSelectionPill({top:368,bottom:392,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
+    {left:65,top:457,placement:'below'}
   );
 
-  // Very top edge (spaceAbove=12 < 263): pill still stacks below the native menu (+82).
+  // Very top edge (spaceAbove=12 < 391): pill stacks below the native menu (+65).
   assert.deepEqual(
     positionSelectionPill({top:60,bottom:84,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
-    {left:65,top:166,placement:'below'}
+    {left:65,top:149,placement:'below'}
   );
 
-  // Middle of screen (spaceAbove=352 >= 263): iOS menu is above, pill sits directly below (+14).
+  // Lower middle (spaceAbove=432 >= 391): iOS menu is above, pill sits directly below (+14).
   assert.deepEqual(
-    positionSelectionPill({top:400,bottom:424,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
-    {left:65,top:438,placement:'below'}
+    positionSelectionPill({top:480,bottom:504,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
+    {left:65,top:518,placement:'below'}
   );
 
-  // Bottom edge (spaceAbove=692 >= 263, spaceBelow=20): iOS menu is above, pill stacks above it (-82).
+  // Bottom edge (spaceAbove=692 >= 391, spaceBelow=20): iOS menu is above, pill stacks above it (-82).
   assert.deepEqual(
     positionSelectionPill({top:740,bottom:780,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
     {left:105,top:626,placement:'above'}
