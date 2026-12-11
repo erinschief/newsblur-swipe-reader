@@ -2027,6 +2027,53 @@ test('a hold on a linked article image leaves the native menu available and a ta
   assert.equal(r.run('consumed.size'),0);
 });
 
+test('swiping left and right in the image viewer browses visible article photos without losing scroll position',async()=>{
+  const r=await reader({demo:true});await flush();
+  r.run("window.scrollY=920;window.requestAnimationFrame=fn=>{fn();return 1;};window.cancelAnimationFrame=()=>{};window.setTimeout=()=>1;window.clearTimeout=()=>{};");
+  const makePhoto=(src,alt,{hidden=false,complete=false,naturalWidth=800,rects=[{width:300,height:200}],collapsed=false}={})=>({
+    src,alt,hidden,complete,naturalWidth,
+    getAttribute:name=>name==='src'?src:null,
+    getClientRects:()=>rects,
+    closest:selector=>selector==='details:not([open])'&&collapsed?{}:null
+  });
+  const first=makePhoto('https://publisher.example/one.jpg','One');
+  const skippedHidden=makePhoto('https://publisher.example/hidden.jpg','Hidden',{hidden:true});
+  const skippedBroken=makePhoto('https://publisher.example/broken.jpg','Broken',{complete:true,naturalWidth:0});
+  const skippedNotRendered=makePhoto('https://publisher.example/css-hidden.jpg','CSS hidden',{rects:[]});
+  const skippedCollapsed=makePhoto('https://publisher.example/details.jpg','In details',{collapsed:true});
+  const second=makePhoto('https://publisher.example/two.jpg','Two');
+  const third=makePhoto('https://publisher.example/three.jpg','Three');
+  const all=[first,skippedHidden,skippedBroken,skippedNotRendered,skippedCollapsed,second,third];
+  const content=r.get('cardContent');
+  content.contains=node=>all.includes(node);
+  content.querySelectorAll=selector=>selector==='img[data-viewer-image]'?all:[];
+  const viewerImage=r.get('viewerImage');
+  viewerImage.removeAttribute=name=>{delete viewerImage[name];};
+  const dialog=r.get('imageViewer');
+  dialog.getBoundingClientRect=()=>({width:400,height:800});
+  dialog.showModal=()=>{dialog.open=true;};
+  dialog.close=()=>{dialog.open=false;dialog.handlers.close?.(new Event('close'));};
+  assert.equal(r.run('openArticleImage')(second),true);
+  assert.equal(dialog.open,true);
+  assert.equal(viewerImage.src,'https://publisher.example/two.jpg');
+
+  const swipe=(x1,x2)=>{
+    dialog.handlers.pointerdown({clientX:x1,clientY:400,pointerId:1,button:0});
+    dialog.handlers.pointermove({clientX:x2,clientY:404,pointerId:1,button:0});
+    dialog.handlers.pointerup({clientX:x2,clientY:404,pointerId:1,button:0});
+  };
+  swipe(280,140);
+  assert.equal(viewerImage.src,'https://publisher.example/three.jpg');
+  swipe(120,260);
+  assert.equal(viewerImage.src,'https://publisher.example/two.jpg');
+  swipe(120,260);
+  assert.equal(viewerImage.src,'https://publisher.example/one.jpg');
+
+  dialog.close();
+  assert.equal(dialog.open,false);
+  assert.equal(r.run('window.scrollY'),920);
+});
+
 test('a comic caption already in the feed is deduplicated by its full text',async()=>{
   const r=await reader({demo:true});
   const node=textContent=>({textContent,remove(){this.removed=true;}});
