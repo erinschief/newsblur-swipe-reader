@@ -3966,7 +3966,7 @@ function prepareKeepRefresh(){
   rememberReadingPosition();
   returningHome=true;
 }
-const brand=$('brand'),brandHoldMs=3000,brandSpinMs=1400,brandMoveTolerance=16,resetNoticeMinMs=2000;
+const brand=$('brand'),brandHoldMs=3000,brandSpinMs=1400,brandMoveTolerance=24,resetNoticeMinMs=2000;
 let brandHoldTimer=null,brandSpinTimer=null,brandHoldStart=null,brandHoldTriggered=false,brandHoldPointerId=null;
 function cancelBrandHold(){
   if(brandHoldTimer!==null){clearTimeout(brandHoldTimer);brandHoldTimer=null;}
