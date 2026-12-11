@@ -2341,11 +2341,11 @@ test('reopening a Raindrop folder loads the saved NewsBlur picker and refreshes 
   assert.equal(r.requests.length,1);
 });
 
-test('tapping the brand refreshes while keeping the current article, and holding logo or title 3s spins, shuffles, shows Resetting deck banner for 2s min, and resets the stack',async()=>{
+test('tapping the brand refreshes while keeping the current article, and holding logo or title 3s spins while held, shuffles, shows Resetting deck banner for 2s min, and resets the stack',async()=>{
   const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
   assert.match(html,/<button\b[^>]*id="brand"[^>]*class="brand"[^>]*type="button"[^>]*><svg\b[^>]*class="mark"[\s\S]*?<\/svg><span>On Deck<\/span><\/button>/);
   const css=await readFile(new URL('../public/styles.css',import.meta.url),'utf8');
-  assert.match(css,/\.brand\.spinning \.mark\{animation:brand-mark-spin /);
+  assert.match(css,/\.brand\.spinning \.mark\{transition:none;will-change:transform;animation:brand-mark-spin 1400ms cubic-bezier\(\.22,1,\.36,1\) 1\}/);
   assert.match(css,/@keyframes brand-mark-spin\{from\{transform:rotate\(0deg\)\}to\{transform:rotate\(1080deg\)\}\}/);
 
   const storage=readingStorage();
@@ -2385,14 +2385,14 @@ test('tapping the brand refreshes while keeping the current article, and holding
   assert.equal(brand2.classList.contains('holding'),false);
   assert.equal(reloaded.title(),'Story B');
 
-  // Holding anywhere on the logo or title for 3 seconds spins multiple times, shuffles, shows the alerts banner for 2s min, and resets the stack.
+  // Holding anywhere on the logo or title for 3 seconds starts 3 spins while still held, shuffles, shows the alerts banner for 2s min, and resets the stack.
   reloaded.run('window.opened=[]');
   brand2.handlers.pointerdown({button:0,clientX:95,clientY:20,pointerId:3});
   const holdTimer=reloaded.timers.findLast(fn=>fn.delay===3000);
   assert.ok(holdTimer,'schedules a 3-second hold timer');
   holdTimer();
   assert.equal(brand2.classList.contains('holding'),false);
-  assert.equal(brand2.classList.contains('spinning'),true,'logo icon spins multiple rotations');
+  assert.equal(brand2.classList.contains('spinning'),true,'logo card spins while still held');
   assert.equal(reloaded.get('stage').classList.contains('shuffling'),true,'deck plays card shuffle animation');
   assert.equal(reloaded.get('stage').classList.contains('resume-shuffle'),true);
   assert.equal(reloaded.get('appUpdateBanner').hidden,false,'shows alerts banner');
@@ -2405,6 +2405,11 @@ test('tapping the brand refreshes while keeping the current article, and holding
   assert.equal(resume.loadReadingPosition(storage).scrollY,0);
   assert.equal(resume.loadReadingPosition(storage).deferred,undefined);
 
+  // After 3 spins (1400ms), the card stops spinning even if still held.
+  reloaded.timers.findLast(fn=>fn.delay===1400)();
+  assert.equal(brand2.classList.contains('spinning'),false);
+  assert.equal(reloaded.get('appUpdateBanner').hidden,false);
+
   // Releasing after the 3-second hold must not also trigger a page refresh.
   let clickPrevented=false;
   brand2.handlers.pointerup({pointerId:3});
@@ -2412,10 +2417,7 @@ test('tapping the brand refreshes while keeping the current article, and holding
   assert.equal(clickPrevented,true);
   assert.equal(reloaded.run('window.opened.length'),0);
 
-  // Spin clears after 1400ms; banner and shuffle stay visible for at least 2000ms before clearing.
-  reloaded.timers.findLast(fn=>fn.delay===1400)();
-  assert.equal(brand2.classList.contains('spinning'),false);
-  assert.equal(reloaded.get('appUpdateBanner').hidden,false);
+  // Banner and shuffle stay visible for at least 2000ms before clearing.
   reloaded.timers.findLast(fn=>fn.delay===2000)();
   assert.equal(reloaded.get('appUpdateBanner').hidden,true);
   assert.equal(reloaded.get('stage').classList.contains('shuffling'),false);
