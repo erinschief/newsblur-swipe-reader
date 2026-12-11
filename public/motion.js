@@ -72,8 +72,8 @@ export function bindStackCount({document,number,digits,caption,reducedMotion}){
       paint(from);
       digits.replaceChildren(...columns.map(({column})=>column));
     }
-    const travelTime=Math.min(1500,180+48*distance);
-    const easingTime=distance>1?Math.min(90,travelTime/5):0;
+    const travelTime=Math.min(1000,120+32*distance);
+    const easingTime=distance>1?Math.min(75,travelTime/5):0;
     const duration=travelTime+easingTime;
     let start;
     function tick(timestamp){
