@@ -2341,7 +2341,7 @@ test('reopening a Raindrop folder loads the saved NewsBlur picker and refreshes 
   assert.equal(r.requests.length,1);
 });
 
-test('tapping the brand refreshes while keeping the current article, and holding logo or title 3s spins while held, shuffles, shows Resetting deck banner for 2s min, and resets the stack',async()=>{
+test('tapping the brand refreshes All Unread in place or returns to All Unread from another scope, and holding logo or title 2s spins while held, shuffles, shows Resetting deck banner for 2s min, and resets the stack',async()=>{
   const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
   assert.match(html,/<button\b[^>]*id="brand"[^>]*class="brand"[^>]*type="button"[^>]*><svg\b[^>]*class="mark"[\s\S]*?<\/svg><span>On Deck<\/span><\/button>/);
   const css=await readFile(new URL('../public/styles.css',import.meta.url),'utf8');
@@ -2357,7 +2357,7 @@ test('tapping the brand refreshes while keeping the current article, and holding
   assert.equal(first.title(),'Story B');
   first.run('window.scrollY=620;window.opened=[]');
 
-  // Quick tap anywhere on the logo or title (< 3s) refreshes and keeps the current article, scroll, and deferred order.
+  // Quick tap anywhere on the logo or title (< 2s) in All Unread refreshes and keeps the current article, scroll, and deferred order.
   const brand=first.get('brand');
   first.navigator.onLine=true;
   brand.handlers.pointerdown({button:0,clientX:30,clientY:20,pointerId:1});
@@ -2377,7 +2377,7 @@ test('tapping the brand refreshes while keeping the current article, and holding
   assert.equal(reloaded.run('window.scrollY'),620);
   assert.deepEqual(Array.from(reloaded.run('stories.map(s=>s.story_hash)')),['B','C','A']);
 
-  // Moving finger away cancels the 3-second hold without resetting.
+  // Moving finger away cancels the 2-second hold without resetting.
   const brand2=reloaded.get('brand');
   brand2.handlers.pointerdown({button:0,clientX:30,clientY:20,pointerId:2});
   assert.equal(brand2.classList.contains('holding'),true);
@@ -2385,11 +2385,11 @@ test('tapping the brand refreshes while keeping the current article, and holding
   assert.equal(brand2.classList.contains('holding'),false);
   assert.equal(reloaded.title(),'Story B');
 
-  // Holding anywhere on the logo or title for 3 seconds starts 3 spins while still held, shuffles, shows the alerts banner for 2s min, and resets the stack.
+  // Holding anywhere on the logo or title for 2 seconds starts 3 spins while still held, shuffles, shows the alerts banner for 2s min, and resets the stack.
   reloaded.run('window.opened=[]');
   brand2.handlers.pointerdown({button:0,clientX:95,clientY:20,pointerId:3});
-  const holdTimer=reloaded.timers.findLast(fn=>fn.delay===3000);
-  assert.ok(holdTimer,'schedules a 3-second hold timer');
+  const holdTimer=reloaded.timers.findLast(fn=>fn.delay===2000);
+  assert.ok(holdTimer,'schedules a 2-second hold timer');
   holdTimer();
   assert.equal(brand2.classList.contains('holding'),false);
   assert.equal(brand2.classList.contains('spinning'),true,'logo card spins while still held');
@@ -2410,7 +2410,7 @@ test('tapping the brand refreshes while keeping the current article, and holding
   assert.equal(brand2.classList.contains('spinning'),false);
   assert.equal(reloaded.get('appUpdateBanner').hidden,false);
 
-  // Releasing after the 3-second hold must not also trigger a page refresh.
+  // Releasing after the 2-second hold must not also trigger a page refresh.
   let clickPrevented=false;
   brand2.handlers.pointerup({pointerId:3});
   brand2.handlers.click({button:0,defaultPrevented:false,preventDefault(){clickPrevented=true;}});
@@ -2422,6 +2422,38 @@ test('tapping the brand refreshes while keeping the current article, and holding
   assert.equal(reloaded.get('appUpdateBanner').hidden,true);
   assert.equal(reloaded.get('stage').classList.contains('shuffling'),false);
   assert.equal(reloaded.get('stage').classList.contains('resume-shuffle'),false);
+
+  // Tapping the brand from a folder or Raindrop scope returns to All Unread (the first dropdown item).
+  const folderStorage=readingStorage();
+  const folderAccount={
+    feeds:{1:{feed_title:'Fixture feed',active:true,nt:1},2:{feed_title:'Second feed',active:true,nt:1}},
+    folders:[{Fixture:[1]},{Second:[2]}]
+  };
+  const secondStory={...story('B'),story_feed_id:'2',story_timestamp:200};
+  const folderBackend=offlineBackendFor([story('A'),secondStory]);
+  await folderBackend.save({...folderBackend.saved,...folderAccount});
+
+  const inFolder=await reader({offlineBackend:folderBackend,deviceStorage:folderStorage,online:false});await flush();
+  inFolder.get('picker').value='folder:["Second"]';inFolder.get('picker').onchange();await flush();
+  assert.equal(inFolder.run('selected'),'folder:["Second"]');
+  inFolder.run('window.scrollY=420;checkpointReadingPosition();window.opened=[]');
+  assert.equal(resume.loadReadingPosition(folderStorage).scope,'folder:["Second"]');
+  inFolder.get('brand').handlers.click({button:0,defaultPrevented:false,preventDefault(){}});
+  assert.deepEqual(JSON.parse(JSON.stringify(inFolder.run('window.opened'))),[['./','_self']]);
+  inFolder.run("window.dispatchEvent(new Event('pagehide'))");
+  assert.equal(resume.loadReadingPosition(folderStorage),null,'unload must not re-save the old folder scope');
+  const backHome=await reader({offlineBackend:folderBackend,deviceStorage:folderStorage,online:false});await flush();
+  assert.equal(backHome.run('selected'),'all');
+  assert.equal(backHome.get('picker').value,'all');
+  assert.equal(backHome.get('scopeTitle').textContent,'All Unread');
+
+  const rd=rdReaderFixture();
+  const rdSession=await reader({raindropService:rd,offlineBackend:folderBackend,deviceStorage:folderStorage,online:false});await flush();
+  rdSession.run("openRaindrop(undefined,'raindrop:13');window.opened=[]");
+  rdSession.get('brand').handlers.click({button:0,defaultPrevented:false,preventDefault(){}});
+  rdSession.run("window.dispatchEvent(new Event('pagehide'))");
+  assert.equal(folderStorage.getItem('fieldnotes.reader.source'),'newsblur');
+  assert.equal(folderStorage.getItem('fieldnotes.reader.raindrop-scope'),null);
 });
 
 test('feed title inputs enable word auto-capitalization for mobile keyboards',async()=>{
