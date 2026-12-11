@@ -111,7 +111,7 @@ test('a fifteen-count roll traverses each number and moves higher digits at carr
     assert.equal(counter.number.textContent,String(to));
     const sign=Math.sign(to-from);
     for(let step=0;step<15;step++){
-      counter.advance(step*60+30);
+      counter.advance(step*40+20);
       const before=from+sign*step,after=before+sign;
       assert.equal(counter.face(0),String(Math.min(before,after)));
       assert.equal(counter.face(1),String(Math.max(before,after)));
@@ -120,15 +120,15 @@ test('a fifteen-count roll traverses each number and moves higher digits at carr
       assert.deepEqual(movingPlaces,Array.from(lower,(digit,index)=>digit!==higher[index]));
     }
     const restingFace=()=>counter.digits.children.at(-1).children[sign>0?1:0];
-    counter.advance(900);
+    counter.advance(600);
     const first=restingFace().style.opacity;
-    counter.advance(930);
+    counter.advance(625);
     const next=restingFace().style.opacity;
-    counter.advance(960);
+    counter.advance(650);
     const last=restingFace().style.opacity;
     assert.equal(restingFace().textContent,String(to).at(-1));
     assert.ok(next-first>last-next&&last>next,'the last digit slows as it settles');
-    counter.advance(990);
+    counter.advance(675);
     assert.equal(counter.read(),String(to));
     assert.equal(counter.callbacks.size,0);
   }
