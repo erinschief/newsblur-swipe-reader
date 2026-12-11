@@ -41,7 +41,7 @@ class Element{
 const metadata=count=>({feeds:{1:{feed_title:'Fixture feed',active:true,nt:count}},folders:[{Fixture:[1]}]});
 const story=hash=>({story_hash:hash,story_feed_id:'1',story_title:'Story '+hash,story_timestamp:100,read_status:0,story_content:'<p>'+'Test article. '.repeat(100)+'</p>'});
 const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
-async function reader({demo=false,share,updating=false,offlineBackend,online=true,deviceStorage:providedStorage,animateCount=false,raindropService,DOMParser:CustomDOMParser}={}){
+async function reader({demo=false,share,updating=false,offlineBackend,online=true,deviceStorage:providedStorage,animateCount=false,raindropService,DOMParser:CustomDOMParser,favoriteFolder=''}={}){
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
   const trainingDialog=get('training');
   trainingDialog.showModal=()=>{trainingDialog.open=true;};
@@ -53,7 +53,7 @@ async function reader({demo=false,share,updating=false,offlineBackend,online=tru
   if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
   const storage=providedStorage||{getItem:()=>null,setItem:()=>{},removeItem:()=>{}},sessionValues=new Map();
   const session={getItem:key=>sessionValues.get(key)||null,setItem:(key,value)=>sessionValues.set(key,value),removeItem:key=>sessionValues.delete(key)};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...offlineModule,...raindrop,...articleReader,bindRaindrop:args=>raindropService?{service:raindropService,refresh:()=>{},syncing:false}:raindrop.bindRaindrop(args),bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createElementNS:(namespace,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:CustomDOMParser||class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...offlineModule,...raindrop,...articleReader,bindRaindrop:args=>raindropService?{service:raindropService,refresh:()=>{},syncing:false}:raindrop.bindRaindrop(args),bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,favoriteFolder:()=>favoriteFolder,updateFavoriteFolders:()=>{},connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createElementNS:(namespace,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:CustomDOMParser||class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
   const countFrames=new Map();
   if(animateCount){
     let frame=0;
@@ -766,6 +766,7 @@ test('manual full text extends a summary and remembers the choice only for that 
   assert.match(button.innerHTML,/<path d="M14 18l2\.5 2\.5 5-5"\/>/);
   assert.equal(button.attributes['aria-busy'],'false');
   assert.equal(data.get('fieldnotes.fullTextFeeds'),'{"1":"full"}');
+  data.delete('fieldnotes.readingPosition');
   const reopened=await reader({deviceStorage:storage});
   reopened.requests[0].resolve(account);await flush();
   reopened.requests[1].resolve({stories:[{...story('C'),story_timestamp:99,story_content:summary.story_content},other],has_more:false});await flush();
@@ -783,6 +784,7 @@ test('manual full text extends a summary and remembers the choice only for that 
   assert.equal(automatic.dataset.fullTextState,'displayed');
   assert.equal(reopened.requests.length,3,'switching on again reuses the cached article');
   await automatic.onclick();
+  data.delete('fieldnotes.readingPosition');
   const feedOnly=await reader({deviceStorage:storage});
   feedOnly.requests[0].resolve(account);await flush();
   feedOnly.requests[1].resolve({stories:[{...story('D'),story_content:'<p>Summary. Continue reading</p>'}],has_more:false});await flush();
@@ -1264,14 +1266,14 @@ function mockTitlePosition(reader,bottom=450){
   reader.get('cardContent').children[0].getBoundingClientRect=()=>({bottom:bottom-reader.run('window.scrollY')});
 }
 function readingStorage(){const values=new Map();return {getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};}
-test('leaving and returning restores deep reading locally but resets a near-top article',async()=>{
+test('leaving, returning, and quitting restore both deep and near-top reading positions locally',async()=>{
   const storage=readingStorage(),r=await reader({demo:true,deviceStorage:storage});await flush();
   mockTitlePosition(r);
   r.run("window.scrollY=1450;document.visibilityState='hidden'");r.documentHandlers.visibilitychange();
   assert.equal(JSON.parse(storage.getItem('fieldnotes.readingPosition')).scrollY,1450);
   r.run("window.scrollY=0;document.visibilityState='visible'");r.documentHandlers.visibilitychange();assert.equal(r.run('window.scrollY'),1450);assert.equal(r.run('consumed.size'),0);
-  r.run("window.scrollY=400;document.visibilityState='hidden'");r.documentHandlers.visibilitychange();r.run("document.visibilityState='visible'");r.documentHandlers.visibilitychange();assert.equal(r.run('window.scrollY'),0);
-  const cold=await reader({demo:true,deviceStorage:storage});await flush();assert.equal(cold.run('window.scrollY'),0);assert.equal(cold.title(),r.title());
+  r.run("window.scrollY=400;document.visibilityState='hidden'");r.documentHandlers.visibilitychange();r.run("window.scrollY=0;document.visibilityState='visible'");r.documentHandlers.visibilitychange();assert.equal(r.run('window.scrollY'),400);assert.equal(r.get('resumeBanner').classList.contains('visible'),false);
+  const cold=await reader({demo:true,deviceStorage:storage});await flush();assert.equal(cold.run('window.scrollY'),400);assert.equal(cold.title(),r.title());
 });
 test('a cold offline launch restores the saved current article and scroll instead of the first cached article',async()=>{
   const storage=readingStorage();resume.saveReadingPosition(storage,{hash:'B',scope:'all',scrollY:1600,createdAt:Date.now(),authenticated:true},800);
@@ -2415,4 +2417,103 @@ test('feed title inputs enable word auto-capitalization for mobile keyboards',as
   const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
   assert.match(html,/<input\b[^>]*id="editFeedTitle"[^>]*autocapitalize="words"[^>]*>/);
   assert.match(html,/<input\b[^>]*id="addedFeedTitle"[^>]*autocapitalize="words"[^>]*>/);
+});
+
+test('quitting and reopening preserves the currently open article, exact scroll position, and deferred stack order',async()=>{
+  const storage=readingStorage();
+  const a={...story('A'),story_timestamp:100},b={...story('B'),story_timestamp:200},c={...story('C'),story_timestamp:300};
+  const backend=offlineBackendFor([a,b,c].map(s=>({...s,body:s.story_content,offlineReady:true})));
+  let pinned;
+  backend.saveReadingStory=async value=>{pinned=structuredClone(value);};
+  backend.loadReadingStory=async()=>pinned;
+
+  const first=await reader({offlineBackend:backend,deviceStorage:storage,online:false});await flush();
+  assert.equal(first.title(),'Story A');
+  await first.run("dragging=gestureActive=true;act('defer',0,{axis:'down',dy:150})");
+  assert.equal(first.title(),'Story B');
+  assert.deepEqual(Array.from(first.run('stories.map(s=>s.story_hash)')),['B','C','A']);
+  // Even without scrolling (scrollY=0) and without pagehide, quitting preserves B and deferred A.
+  const coldAtTop=await reader({offlineBackend:backend,deviceStorage:storage,online:false});await flush();
+  assert.equal(coldAtTop.title(),'Story B');
+  assert.equal(coldAtTop.run('window.scrollY'),0);
+  assert.deepEqual(Array.from(coldAtTop.run('stories.map(s=>s.story_hash)')),['B','C','A']);
+
+  // Scrolling partially into B and quitting restores B at that exact scroll position and keeps A deferred.
+  mockTitlePosition(coldAtTop,450);
+  coldAtTop.run("window.scrollY=220;window.dispatchEvent(new Event('pagehide'))");
+  const coldScrolled=await reader({offlineBackend:backend,deviceStorage:storage,online:false});await flush();
+  assert.equal(coldScrolled.title(),'Story B');
+  assert.equal(coldScrolled.run('window.scrollY'),220);
+  assert.deepEqual(Array.from(coldScrolled.run('stories.map(s=>s.story_hash)')),['B','C','A']);
+});
+
+test('preferred folder articles appear under the open article if reading has begun, and on top otherwise',async()=>{
+  const favoriteFolder='folder:["Newsletters"]';
+  const account={
+    feeds:{1:{feed_title:'Blogs',active:true,nt:2},2:{feed_title:'Daily',active:true,nt:1}},
+    folders:[{Blogs:[1]},{Newsletters:[2]}]
+  };
+  const blogA={...story('blog-a'),story_feed_id:'1',story_timestamp:100};
+  const blogB={...story('blog-b'),story_feed_id:'1',story_timestamp:200};
+  const news1={...story('news-1'),story_feed_id:'2',story_timestamp:300};
+
+  // Case 1: User has begun reading blog-b (scrollY > 0), then quits; news-1 arrives -> stays UNDER blog-b.
+  {
+    const storage=readingStorage();
+    const backend=offlineBackendFor([blogA,blogB].map(s=>({...s,body:s.story_content,offlineReady:true})));
+    await backend.save({...backend.saved,feeds:{1:account.feeds[1],2:{...account.feeds[2],nt:0}},folders:account.folders});
+    resume.saveReadingPosition(storage,{hash:'blog-b',scope:'all',scrollY:320,createdAt:Date.now(),authenticated:true,deferred:['blog-a']},0);
+
+    const cold=await reader({offlineBackend:backend,deviceStorage:storage,favoriteFolder});await flush();
+    assert.equal(cold.title(),'Story blog-b');
+    assert.equal(cold.run('window.scrollY'),320);
+
+    cold.requests[0].resolve(account);await flush();
+    assert.equal(cold.requests[1].path,'stories?page=1&order=oldest&feed=2');
+    cold.requests[1].resolve({stories:[news1],has_more:false});await flush();
+    assert.equal(cold.requests[2].path,'stories?page=1&order=oldest&feed=1');
+    cold.requests[2].resolve({stories:[blogA,blogB],has_more:false});await flush();
+
+    assert.equal(cold.title(),'Story blog-b');
+    assert.equal(cold.run('window.scrollY'),320);
+    assert.deepEqual(Array.from(cold.run('stories.map(s=>s.story_hash)')),['blog-b','news-1','blog-a']);
+  }
+
+  // Case 2: User has NOT begun reading blog-b (scrollY === 0), then quits; news-1 arrives -> appears ON TOP of blog-b.
+  {
+    const storage=readingStorage();
+    const backend=offlineBackendFor([blogA,blogB].map(s=>({...s,body:s.story_content,offlineReady:true})));
+    await backend.save({...backend.saved,feeds:{1:account.feeds[1],2:{...account.feeds[2],nt:0}},folders:account.folders});
+    resume.saveReadingPosition(storage,{hash:'blog-b',scope:'all',scrollY:0,createdAt:Date.now(),authenticated:true,deferred:['blog-a']},0);
+
+    const cold=await reader({offlineBackend:backend,deviceStorage:storage,favoriteFolder});await flush();
+    assert.equal(cold.title(),'Story blog-b');
+    assert.equal(cold.run('window.scrollY'),0);
+
+    cold.requests[0].resolve(account);await flush();
+    cold.requests[1].resolve({stories:[news1],has_more:false});await flush();
+    cold.requests[2].resolve({stories:[blogA,blogB],has_more:false});await flush();
+
+    assert.equal(cold.title(),'Story news-1');
+    assert.equal(cold.run('window.scrollY'),0);
+    assert.deepEqual(Array.from(cold.run('stories.map(s=>s.story_hash)')),['news-1','blog-b','blog-a']);
+  }
+
+  // Case 3: Cached preferred folder article at cold offline launch: on top when scrollY === 0, under when scrollY > 0.
+  {
+    const storage=readingStorage();
+    const backend=offlineBackendFor([blogA,blogB,news1].map(s=>({...s,body:s.story_content,offlineReady:true})));
+    await backend.save({...backend.saved,...account});
+
+    resume.saveReadingPosition(storage,{hash:'blog-b',scope:'all',scrollY:0,createdAt:Date.now(),authenticated:true,deferred:['blog-a']},0);
+    const unstarted=await reader({offlineBackend:backend,deviceStorage:storage,online:false,favoriteFolder});await flush();
+    assert.equal(unstarted.title(),'Story news-1');
+    assert.deepEqual(Array.from(unstarted.run('stories.map(s=>s.story_hash)')),['news-1','blog-b','blog-a']);
+
+    resume.saveReadingPosition(storage,{hash:'blog-b',scope:'all',scrollY:180,createdAt:Date.now(),authenticated:true,deferred:['blog-a']},0);
+    const started=await reader({offlineBackend:backend,deviceStorage:storage,online:false,favoriteFolder});await flush();
+    assert.equal(started.title(),'Story blog-b');
+    assert.equal(started.run('window.scrollY'),180);
+    assert.deepEqual(Array.from(started.run('stories.map(s=>s.story_hash)')),['blog-b','news-1','blog-a']);
+  }
 });

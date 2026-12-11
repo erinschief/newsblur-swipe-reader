@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {libraryOptions,appendUnread,normalizeFeeds,unreadCount,prioritizeFolder} from '../public/library.js';
+import {libraryOptions,appendUnread,normalizeFeeds,unreadCount,prioritizeFolder,placeResumedStory} from '../public/library.js';
 import {preferences} from '../public/preferences.js';
 import {pivotAt,swipeTransform} from '../public/motion.js';
 import {requestFor} from '../public/newsblur.js';
@@ -31,6 +31,32 @@ test('favorite folder priority includes other feeds and keeps deferred stories a
   ];
   const ordered=prioritizeFolder(queue,['2'],false,new Set(['favorite-deferred','other-deferred']));
   assert.deepEqual(ordered.map(story=>story.story_hash),['favorite','other','favorite-deferred','other-deferred']);
+});
+test('placeResumedStory places preferred folder articles under a started article and above an unstarted one',()=>{
+  const blogA={story_hash:'blog-a',story_feed_id:'1'};
+  const blogB={story_hash:'blog-b',story_feed_id:'1'};
+  const blogDeferred={story_hash:'blog-def',story_feed_id:'1'};
+  const fav1={story_hash:'fav-1',story_feed_id:'2'};
+  const favDeferred={story_hash:'fav-def',story_feed_id:'2'};
+  const queue=[blogA,blogB,fav1,blogDeferred,favDeferred];
+  const deferred=new Set(['blog-def','fav-def']);
+
+  assert.deepEqual(
+    placeResumedStory(queue,blogA,{favoriteIds:['2'],startedReading:true,deferred}).map(s=>s.story_hash),
+    ['blog-a','fav-1','blog-b','blog-def','fav-def']
+  );
+  assert.deepEqual(
+    placeResumedStory(queue,blogA,{favoriteIds:['2'],startedReading:false,deferred}).map(s=>s.story_hash),
+    ['fav-1','blog-a','blog-b','blog-def','fav-def']
+  );
+  assert.deepEqual(
+    placeResumedStory([blogA,blogB,favDeferred],blogA,{favoriteIds:['2'],startedReading:false,deferred}).map(s=>s.story_hash),
+    ['blog-a','blog-b','fav-def']
+  );
+  assert.deepEqual(
+    placeResumedStory(queue,fav1,{favoriteIds:['2'],startedReading:false,deferred}).map(s=>s.story_hash),
+    ['fav-1','blog-a','blog-b','blog-def','fav-def']
+  );
 });
 test('text stays level and follows the thumb at every article height',()=>{
   for(const height of [700,3000,30000])for(const scroll of [0,height/2,height-500]){

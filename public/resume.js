@@ -3,7 +3,11 @@ const readingOrder=hashes=>Array.isArray(hashes)?hashes.filter(hash=>typeof hash
 export function saveUpdateResume(storage,state){
   try{
     const marker={hash:state.resetDeck?'':state.hash,scope:state.scope,scrollY:state.resetDeck?0:state.scrollY,createdAt:state.createdAt,authenticated:Boolean(state.authenticated),deckTurn:state.deckTurn,consumedDemo:Array.isArray(state.consumedDemo)?state.consumedDemo.filter(x=>typeof x==='string'&&/^sample:\d+$/.test(x)).slice(0,100):[]};
-    if(state.browserReturn&&!state.resetDeck){marker.browserReturn=true;marker.deferred=readingOrder(state.deferred);}
+    if(!state.resetDeck){
+      if(state.browserReturn)marker.browserReturn=true;
+      const savedDeferred=readingOrder(state.deferred);
+      if(savedDeferred.length)marker.deferred=savedDeferred;
+    }
     storage.setItem(key,JSON.stringify(marker));return true;
   }catch{return false;}
 }
@@ -11,7 +15,7 @@ export function takeUpdateResume(storage,now=Date.now(),maxAge=1800000){
   try{
     const value=JSON.parse(storage.getItem(key)||'null');storage.removeItem(key);
     if(!value||!Number.isFinite(value.createdAt)||now-value.createdAt>maxAge||value.createdAt>now||typeof value.hash!=='string'||value.hash.length>512||typeof value.scope!=='string'||value.scope.length>4096||!Number.isFinite(value.scrollY)||value.scrollY<0||value.scrollY>1e7)return null;
-    if(value.browserReturn===true)value.deferred=readingOrder(value.deferred);
+    if(value.browserReturn===true||value.deferred!==undefined)value.deferred=readingOrder(value.deferred);
     return value;
   }catch{return null;}
 }
