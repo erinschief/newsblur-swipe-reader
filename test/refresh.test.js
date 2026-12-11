@@ -2341,12 +2341,12 @@ test('reopening a Raindrop folder loads the saved NewsBlur picker and refreshes 
   assert.equal(r.requests.length,1);
 });
 
-test('tapping the app name or logo refreshes while keeping the current article, and holding the logo 3s spins, shuffles, and resets the stack',async()=>{
+test('tapping the brand refreshes while keeping the current article, and holding logo or title 3s spins, shuffles, shows Resetting deck banner for 2s min, and resets the stack',async()=>{
   const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
-  assert.match(html,/<div\b[^>]*class="brand"[^>]*><button\b[^>]*id="brandMark"[^>]*class="brand-mark"[^>]*type="button"[^>]*><svg\b[^>]*class="mark"[\s\S]*?<\/svg><\/button><a\b[^>]*class="brand-name"[^>]*href="\.\/"[^>]*>On Deck<\/a><\/div>/);
+  assert.match(html,/<button\b[^>]*id="brand"[^>]*class="brand"[^>]*type="button"[^>]*><svg\b[^>]*class="mark"[\s\S]*?<\/svg><span>On Deck<\/span><\/button>/);
   const css=await readFile(new URL('../public/styles.css',import.meta.url),'utf8');
-  assert.match(css,/\.brand-mark\.spinning \.mark\{animation:brand-mark-spin /);
-  assert.match(css,/@keyframes brand-mark-spin\{from\{transform:rotate\(0deg\)\}to\{transform:rotate\(360deg\)\}\}/);
+  assert.match(css,/\.brand\.spinning \.mark\{animation:brand-mark-spin /);
+  assert.match(css,/@keyframes brand-mark-spin\{from\{transform:rotate\(0deg\)\}to\{transform:rotate\(1080deg\)\}\}/);
 
   const storage=readingStorage();
   const a={...story('A'),story_timestamp:100},b={...story('B'),story_timestamp:200},c={...story('C'),story_timestamp:300};
@@ -2357,15 +2357,15 @@ test('tapping the app name or logo refreshes while keeping the current article, 
   assert.equal(first.title(),'Story B');
   first.run('window.scrollY=620;window.opened=[]');
 
-  // Tapping the app name ("On Deck") lets native navigation refresh and keeps the current article, scroll, and deferred order.
-  const brandLink={tagName:'A'};
-  let prevented=false;
+  // Quick tap anywhere on the logo or title (< 3s) refreshes and keeps the current article, scroll, and deferred order.
+  const brand=first.get('brand');
   first.navigator.onLine=true;
-  first.documentHandlers.click({
-    target:{closest:selector=>selector==='a.brand-name'?brandLink:null},
-    button:0,defaultPrevented:false,preventDefault(){prevented=true;}
-  });
-  assert.equal(prevented,false,'let the app name link trigger a refresh');
+  brand.handlers.pointerdown({button:0,clientX:30,clientY:20,pointerId:1});
+  assert.equal(brand.classList.contains('holding'),true);
+  brand.handlers.pointerup({pointerId:1});
+  assert.equal(brand.classList.contains('holding'),false);
+  brand.handlers.click({button:0,defaultPrevented:false,preventDefault(){}});
+  assert.deepEqual(JSON.parse(JSON.stringify(first.run('window.opened'))),[['./','_self']]);
   const deferredUpdate=first.run('(()=>{const event=Object.assign(new Event("fieldnotes:before-update"),{detail:{defer:false}});window.dispatchEvent(event);return event.detail.defer;})()');
   assert.equal(deferredUpdate,true,'defer automatic updates while refreshing');
   assert.equal(resume.loadReadingPosition(storage).hash,'B');
@@ -2377,58 +2377,49 @@ test('tapping the app name or logo refreshes while keeping the current article, 
   assert.equal(reloaded.run('window.scrollY'),620);
   assert.deepEqual(Array.from(reloaded.run('stories.map(s=>s.story_hash)')),['B','C','A']);
 
-  // Quick tap on the logo card (< 3s) also refreshes and keeps the current article & position.
-  reloaded.run('window.opened=[]');
-  const mark=reloaded.get('brandMark');
-  mark.handlers.pointerdown({button:0,clientX:30,clientY:20,pointerId:1});
-  assert.equal(mark.classList.contains('holding'),true);
-  mark.handlers.pointerup({pointerId:1});
-  assert.equal(mark.classList.contains('holding'),false);
-  mark.handlers.click({button:0,defaultPrevented:false,preventDefault(){}});
-  assert.deepEqual(JSON.parse(JSON.stringify(reloaded.run('window.opened'))),[['./','_self']]);
-  assert.equal(resume.loadReadingPosition(storage).hash,'B');
-  assert.equal(resume.loadReadingPosition(storage).scrollY,620);
-
   // Moving finger away cancels the 3-second hold without resetting.
-  const afterTap=await reader({offlineBackend:backend,deviceStorage:storage,online:false});await flush();
-  const mark2=afterTap.get('brandMark');
-  mark2.handlers.pointerdown({button:0,clientX:30,clientY:20,pointerId:2});
-  assert.equal(mark2.classList.contains('holding'),true);
-  mark2.handlers.pointermove({clientX:60,clientY:20,pointerId:2});
-  assert.equal(mark2.classList.contains('holding'),false);
-  assert.equal(afterTap.title(),'Story B');
+  const brand2=reloaded.get('brand');
+  brand2.handlers.pointerdown({button:0,clientX:30,clientY:20,pointerId:2});
+  assert.equal(brand2.classList.contains('holding'),true);
+  brand2.handlers.pointermove({clientX:60,clientY:20,pointerId:2});
+  assert.equal(brand2.classList.contains('holding'),false);
+  assert.equal(reloaded.title(),'Story B');
 
-  // Holding the logo card for 3 seconds spins it 360°, plays the card shuffle animation, and resets the stack chronologically.
-  afterTap.run('window.opened=[]');
-  mark2.handlers.pointerdown({button:0,clientX:30,clientY:20,pointerId:3});
-  const holdTimer=afterTap.timers.findLast(fn=>fn.delay===3000);
+  // Holding anywhere on the logo or title for 3 seconds spins multiple times, shuffles, shows the alerts banner for 2s min, and resets the stack.
+  reloaded.run('window.opened=[]');
+  brand2.handlers.pointerdown({button:0,clientX:95,clientY:20,pointerId:3});
+  const holdTimer=reloaded.timers.findLast(fn=>fn.delay===3000);
   assert.ok(holdTimer,'schedules a 3-second hold timer');
   holdTimer();
-  assert.equal(mark2.classList.contains('holding'),false);
-  assert.equal(mark2.classList.contains('spinning'),true,'logo card spins 360°');
-  assert.equal(afterTap.get('stage').classList.contains('shuffling'),true,'deck plays card shuffle animation');
-  assert.equal(afterTap.get('stage').classList.contains('resume-shuffle'),true);
-  assert.equal(afterTap.title(),'Story A','resets to chronological top of stack');
-  assert.equal(afterTap.run('window.scrollY'),0);
-  assert.deepEqual(Array.from(afterTap.run('stories.map(s=>s.story_hash)')),['A','B','C']);
-  assert.equal(afterTap.run('deferred.size'),0);
+  assert.equal(brand2.classList.contains('holding'),false);
+  assert.equal(brand2.classList.contains('spinning'),true,'logo icon spins multiple rotations');
+  assert.equal(reloaded.get('stage').classList.contains('shuffling'),true,'deck plays card shuffle animation');
+  assert.equal(reloaded.get('stage').classList.contains('resume-shuffle'),true);
+  assert.equal(reloaded.get('appUpdateBanner').hidden,false,'shows alerts banner');
+  assert.equal(reloaded.get('appUpdateText').textContent,'Resetting deck…');
+  assert.equal(reloaded.title(),'Story A','resets to chronological top of stack');
+  assert.equal(reloaded.run('window.scrollY'),0);
+  assert.deepEqual(Array.from(reloaded.run('stories.map(s=>s.story_hash)')),['A','B','C']);
+  assert.equal(reloaded.run('deferred.size'),0);
   assert.equal(resume.loadReadingPosition(storage).hash,'A');
   assert.equal(resume.loadReadingPosition(storage).scrollY,0);
   assert.equal(resume.loadReadingPosition(storage).deferred,undefined);
 
   // Releasing after the 3-second hold must not also trigger a page refresh.
   let clickPrevented=false;
-  mark2.handlers.pointerup({pointerId:3});
-  mark2.handlers.click({button:0,defaultPrevented:false,preventDefault(){clickPrevented=true;}});
+  brand2.handlers.pointerup({pointerId:3});
+  brand2.handlers.click({button:0,defaultPrevented:false,preventDefault(){clickPrevented=true;}});
   assert.equal(clickPrevented,true);
-  assert.equal(afterTap.run('window.opened.length'),0);
+  assert.equal(reloaded.run('window.opened.length'),0);
 
-  // Spin and shuffle classes clear after their animations complete.
-  afterTap.timers.findLast(fn=>fn.delay===600)();
-  assert.equal(mark2.classList.contains('spinning'),false);
-  afterTap.timers.findLast(fn=>fn.delay===1300)();
-  assert.equal(afterTap.get('stage').classList.contains('shuffling'),false);
-  assert.equal(afterTap.get('stage').classList.contains('resume-shuffle'),false);
+  // Spin clears after 1400ms; banner and shuffle stay visible for at least 2000ms before clearing.
+  reloaded.timers.findLast(fn=>fn.delay===1400)();
+  assert.equal(brand2.classList.contains('spinning'),false);
+  assert.equal(reloaded.get('appUpdateBanner').hidden,false);
+  reloaded.timers.findLast(fn=>fn.delay===2000)();
+  assert.equal(reloaded.get('appUpdateBanner').hidden,true);
+  assert.equal(reloaded.get('stage').classList.contains('shuffling'),false);
+  assert.equal(reloaded.get('stage').classList.contains('resume-shuffle'),false);
 });
 
 test('feed title inputs enable word auto-capitalization for mobile keyboards',async()=>{
