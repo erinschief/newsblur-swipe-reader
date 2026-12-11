@@ -183,3 +183,10 @@ export function positionSelectionPill(rect,pillSize,viewport,options={}){
   }
   return {left:clampLeft(rect.anchorX),top:viewport.top,placement:'above'};
 }
+
+export function recenterPillLeft(centerX,width,viewport){
+  if(!Number.isFinite(centerX)||!viewport)return null;
+  const pillWidth=Math.max(1,width||0);
+  const maxLeft=Math.max(viewport.left,viewport.right-pillWidth);
+  return Math.max(viewport.left,Math.min(maxLeft,centerX-pillWidth/2));
+}

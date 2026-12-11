@@ -8,7 +8,7 @@ import {extractArticle,raindropStory,raindropScopes} from './article-reader.js';
 import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,scopeEntryTiming,scopeTitlePose,bindStackCount} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindNativePickerOptions,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
-import {buildTextFragmentUrl,extractSelectionContext,isSelectionInside,positionSelectionPill,selectionRect} from './selection-link.js';
+import {buildTextFragmentUrl,extractSelectionContext,isSelectionInside,positionSelectionPill,recenterPillLeft,selectionRect} from './selection-link.js';
 import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,decodeStoryTitle,articleImageKey,inlineEmojiText,isGeneratedArticleImage,isAuthorPortraitImage,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
 import {appendUnread,libraryOptions,feedFolderPaths,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope,prioritizeFolder,placeResumedStory} from './library.js';
 import {eligibleStory,storyScore,unreadBuckets,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
@@ -2281,6 +2281,8 @@ selectionLinkPill?.addEventListener('mousedown',event=>event.preventDefault());
 selectionLinkPill?.addEventListener('click',async()=>{
   const url=selectionLinkUrl;
   if(!url)return;
+  const before=selectionLinkPill.getBoundingClientRect();
+  const centerX=before.width>0?before.left+before.width/2:null;
   const copied=await copySelectionText(url);
   if(!copied){
     readerStatus('Could not copy link to clipboard.');
@@ -2290,6 +2292,16 @@ selectionLinkPill?.addEventListener('click',async()=>{
   selectionLinkPill.hidden=false;
   selectionLinkPill.classList.add('is-copied');
   if(selectionLinkLabel)selectionLinkLabel.textContent='Copied';
+  if(centerX!==null){
+    const viewport=window.visualViewport;
+    const bounds={
+      left:(viewport?.offsetLeft||0)+12,
+      right:(viewport?.offsetLeft||0)+(viewport?.width||window.innerWidth)-12
+    };
+    const after=selectionLinkPill.getBoundingClientRect();
+    const left=recenterPillLeft(centerX,after.width,bounds);
+    if(left!==null)selectionLinkPill.style.left=Math.round(left)+'px';
+  }
   readerStatus('Link with selection copied.',true);
   selectionCopiedTimer=setTimeout(()=>{
     selectionCopiedTimer=null;
