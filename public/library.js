@@ -45,6 +45,20 @@ export function prioritizeFolder(queue,feedIds,preserveActive=false,deferred=new
   return preserveActive?[queue[0],...favorite,...rest,...postponed]:[...favorite,...rest,...postponed];
 }
 
+export function placeResumedStory(queue,current,{favoriteIds=[],startedReading=false,deferred=new Set()}={}){
+  if(!current)return queue;
+  const others=prioritizeFolder(queue.filter(story=>story.story_hash!==current.story_hash),favoriteIds,false,deferred);
+  if(startedReading||!favoriteIds.length)return [current,...others];
+  const ids=new Set(favoriteIds);
+  if(ids.has(String(current.story_feed_id)))return [current,...others];
+  const favorite=[],after=[];
+  for(const story of others){
+    if(!deferred.has(story.story_hash)&&ids.has(String(story.story_feed_id)))favorite.push(story);
+    else after.push(story);
+  }
+  return favorite.length?[...favorite,current,...after]:[current,...others];
+}
+
 // The active deck tracks its deferred cards in FIFO order.
 export function sendToBottom(queue,deferred,consumed){
   const current=queue[0];if(!current)return queue;
