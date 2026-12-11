@@ -2,19 +2,29 @@ const tapWindow=260;
 const holdDelay=300;
 const doubleTapDistance=40;
 const dragThreshold=9;
+const browseGap=24;
 const maxZoom=5;
 const zoomDoubleDistance=120;
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const midpoint=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
 
-export function bindImageViewer({dialog,image,closeButton,page=window,reducedMotion=()=>false}){
+export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,reducedMotion=()=>false}){
   const pointers=new Map();
-  let gesture=null,pinch=null,tap=null,tapTimer=null,holdTimer=null,departure=null,frame=null;
-  let gallery=[],index=0;
+  let gesture=null,pinch=null,tap=null,tapTimer=null,holdTimer=null,neighborHideTimer=null,departure=null,settle=null,frame=null;
+  let gallery=[],index=0,neighborIndex=-1,neighborOffset=null;
   let pose={x:0,y:0,zoom:1,rotation:0};
   let size={width:0,height:0,fittedWidth:0,fittedHeight:0};
 
+  if(!neighbor&&dialog.ownerDocument?.createElement){
+    neighbor=dialog.ownerDocument.createElement('img');
+    neighbor.alt='';
+    neighbor.draggable=false;
+    neighbor.hidden=true;
+    neighbor.setAttribute?.('aria-hidden','true');
+    dialog.append?.(neighbor);
+  }
+  const stride=()=>(size.width||400)+browseGap;
   const itemInfo=source=>{
     const url=source?.currentSrc||source?.getAttribute?.('src')||'';
     return url?{source,url,alt:source.alt||''}:null;
@@ -33,13 +43,33 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
   function transform({x,y,zoom,rotation}){
     return `translate3d(${x}px,${y}px,0) rotate(${rotation}deg) scale(${zoom})`;
   }
+  function cancelNeighborHide(){
+    if(neighborHideTimer!==null)page.clearTimeout(neighborHideTimer);
+    neighborHideTimer=null;
+  }
+  function hideNeighbor(){
+    cancelNeighborHide();
+    neighborIndex=-1;
+    neighborOffset=null;
+    if(!neighbor)return;
+    neighbor.hidden=true;
+    neighbor.style.transition='none';
+    neighbor.style.transform='';
+    neighbor.removeAttribute?.('src');
+  }
   function paint(){
     frame=null;
     image.style.transform=transform(pose);
+    if(neighbor&&neighborOffset!==null){
+      neighbor.style.transform=transform({x:neighborOffset,y:0,zoom:1,rotation:0});
+    }
   }
-  function setPose(next,animate=false){
+  function setPose(next,animate=false,nextNeighborOffset=null){
     pose=next;
-    image.style.transition=animate&&!reducedMotion()?'transform 180ms ease-out':'none';
+    neighborOffset=nextNeighborOffset;
+    const transition=animate&&!reducedMotion()?'transform 180ms ease-out':'none';
+    image.style.transition=transition;
+    if(neighbor&&neighborOffset!==null)neighbor.style.transition=transition;
     if(animate){
       if(frame!==null)page.cancelAnimationFrame(frame);
       paint();
@@ -53,9 +83,26 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
     if(holdTimer!==null)page.clearTimeout(holdTimer);
     holdTimer=null;
   }
+  function cancelSettle(){
+    if(!settle)return;
+    const active=settle;
+    settle=null;
+    active.imageAnim.cancel();
+    active.neighborAnim.cancel();
+  }
+  function finishSettle(){
+    if(!settle)return;
+    const active=settle;
+    settle=null;
+    active.imageAnim.cancel();
+    active.neighborAnim.cancel();
+    showItem(active.targetIndex);
+  }
   function cleanup(){
     cancelTap();
     cancelHold();
+    cancelSettle();
+    hideNeighbor();
     pointers.clear();gesture=null;pinch=null;
     gallery=[];index=0;
     departure?.cancel();departure=null;
@@ -72,6 +119,7 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
   function showItem(nextIndex){
     const item=gallery[nextIndex];
     if(!item)return false;
+    hideNeighbor();
     index=nextIndex;
     image.alt=item.alt;
     image.src=item.url;
@@ -116,6 +164,7 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
   }
   function startPinch(){
     cancelHold();
+    hideNeighbor();
     const [a,b]=pointers.values();
     if(pose.rotation||(pose.zoom===1&&(pose.x||pose.y)))setPose({x:0,y:0,zoom:1,rotation:0});
     pinch={origin:midpoint(a,b),distance:Math.max(1,distance(a,b)),base:pose};
@@ -132,9 +181,62 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
     cancelTap();
     return showItem(nextIndex);
   }
+  function completeSwipe(direction){
+    const targetIndex=index+direction;
+    if(targetIndex<0||targetIndex>=gallery.length)return false;
+    cancelTap();
+    cancelSettle();
+    if(reducedMotion()||!neighbor||!image.animate||!neighbor.animate){
+      return showItem(targetIndex);
+    }
+    const distanceTotal=stride();
+    if(neighborIndex!==targetIndex){
+      neighborIndex=targetIndex;
+      neighbor.src=gallery[targetIndex].url;
+      neighbor.alt=gallery[targetIndex].alt;
+    }
+    cancelNeighborHide();
+    neighbor.hidden=false;
+    const fromImageX=pose.x;
+    const fromNeighborX=fromImageX+direction*distanceTotal;
+    const remaining=Math.abs(fromNeighborX);
+    const duration=clamp(Math.round((remaining/distanceTotal)*220),110,220);
+    const options={duration,easing:'cubic-bezier(.22,.7,.3,1)',fill:'forwards'};
+    const imageAnim=image.animate(
+      [{transform:transform({x:fromImageX,y:0,zoom:1,rotation:0})},{transform:transform({x:-direction*distanceTotal,y:0,zoom:1,rotation:0})}],
+      options
+    );
+    const neighborAnim=neighbor.animate(
+      [{transform:transform({x:fromNeighborX,y:0,zoom:1,rotation:0})},{transform:transform({x:0,y:0,zoom:1,rotation:0})}],
+      options
+    );
+    const active={targetIndex,imageAnim,neighborAnim};
+    settle=active;
+    Promise.all([imageAnim.finished,neighborAnim.finished]).then(()=>{
+      if(settle!==active||!dialog.open||departure)return;
+      finishSettle();
+    },()=>{});
+    return true;
+  }
+  function snapBackBrowse(direction){
+    if(neighbor&&!neighbor.hidden&&direction){
+      const offscreen=direction*stride();
+      setPose({x:0,y:0,zoom:1,rotation:0},true,offscreen);
+      if(reducedMotion())hideNeighbor();
+      else{
+        cancelNeighborHide();
+        neighborHideTimer=page.setTimeout(hideNeighbor,180);
+      }
+      return;
+    }
+    hideNeighbor();
+    setPose({x:0,y:0,zoom:1,rotation:0},true);
+  }
   function dismissBySwipe(dx,dy){
     cancelTap();
     cancelHold();
+    cancelSettle();
+    hideNeighbor();
     if(reducedMotion()||!image.animate){close();return;}
     const extent=Math.hypot(dx,dy),travel=Math.hypot(size.width,size.height)/extent;
     const final={...pose,x:dx*travel,y:dy*travel,rotation:pose.rotation+Math.sign(dx||dy)*16};
@@ -156,6 +258,8 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
   }
   dialog.addEventListener('pointerdown',event=>{
     if(!dialog.open||departure||event.button!==0)return;
+    if(settle)finishSettle();
+    cancelNeighborHide();
     const at=point(event);
     const doubleTap=tap!==null&&distance(tap,at)<=doubleTapDistance;
     cancelTap();
@@ -187,7 +291,7 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
     }
     if(!gesture)return;
     if(gesture.mode==='scrub'){
-      const targetIndex=clamp(gesture.scrubBaseIndex+Math.round((at.x-gesture.scrubStartX)/scrubStepWidth()),0,gallery.length-1);
+      const targetIndex=clamp(gesture.scrubBaseIndex+Math.round((gesture.scrubStartX-at.x)/scrubStepWidth()),0,gallery.length-1);
       if(targetIndex!==index)showItem(targetIndex);
       return;
     }
@@ -207,8 +311,24 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
       setPose(constrain({...gesture.base,x:gesture.base.x+dx,y:gesture.base.y+dy}));
     }else if(!gesture.afterPinch){
       if(gesture.mode==='browse'){
-        const hasTarget=(dx<0&&index<gallery.length-1)||(dx>0&&index>0);
-        setPose({x:hasTarget?dx:dx*0.25,y:0,zoom:1,rotation:0});
+        const direction=dx<0?1:dx>0?-1:0;
+        const targetIndex=index+direction;
+        const hasTarget=direction!==0&&targetIndex>=0&&targetIndex<gallery.length;
+        if(hasTarget){
+          if(neighbor){
+            cancelNeighborHide();
+            if(neighborIndex!==targetIndex){
+              neighborIndex=targetIndex;
+              neighbor.src=gallery[targetIndex].url;
+              neighbor.alt=gallery[targetIndex].alt;
+            }
+            neighbor.hidden=false;
+          }
+          setPose({x:dx,y:0,zoom:1,rotation:0},false,dx+direction*stride());
+        }else{
+          hideNeighbor();
+          setPose({x:dx*0.25,y:0,zoom:1,rotation:0});
+        }
       }else{
         const twist=dx||dy;
         setPose({x:dx,y:dy,zoom:1,rotation:reducedMotion()?0:clamp(twist/22,-15,15)});
@@ -239,8 +359,8 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
         const direction=dx<0?1:dx>0?-1:0;
         const hasTarget=(direction===1&&index<gallery.length-1)||(direction===-1&&index>0);
         const browseThreshold=Math.min(72,(size.width||400)*0.2);
-        if(!cancelled&&hasTarget&&Math.abs(dx)>=browseThreshold)navigate(direction);
-        else setPose({x:0,y:0,zoom:1,rotation:0},true);
+        if(!cancelled&&hasTarget&&Math.abs(dx)>=browseThreshold)completeSwipe(direction);
+        else snapBackBrowse(hasTarget?direction:0);
         return;
       }
       if(!cancelled&&Math.hypot(dx,dy)>=96)dismissBySwipe(dx,dy);
@@ -254,6 +374,7 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
   dialog.addEventListener('lostpointercapture',event=>endPointer(event,true));
   dialog.addEventListener('keydown',event=>{
     if(!dialog.open||departure||gallery.length<=1)return;
+    if(settle)finishSettle();
     if(event.key==='ArrowRight'){event.preventDefault();navigate(1);}
     else if(event.key==='ArrowLeft'){event.preventDefault();navigate(-1);}
   });
@@ -263,6 +384,8 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
   closeButton.addEventListener('click',close);
   function refit(){
     if(!dialog.open||departure)return;
+    if(settle)finishSettle();
+    hideNeighbor();
     measure();pointers.clear();gesture=null;pinch=null;cancelTap();cancelHold();
     setPose(constrain(pose),true);
   }
