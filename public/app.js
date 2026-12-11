@@ -2603,8 +2603,11 @@ function fetchScopePage(ids,page,signal){
 }
 function updateAppNotice(){
   const update=window.fieldnotesUpdate;
-  const visible=update?.phase==='applied'||(appUpdating&&Boolean(card.dataset.storyHash));
-  const banner=$('appUpdateBanner'),text=$('appUpdateText'),message=visible?(update?.message||'Updating app…'):'';
+  const updateVisible=update?.phase==='applied'||(appUpdating&&Boolean(card.dataset.storyHash));
+  const resetting=Boolean(resetShuffling&&(isRefreshing()||resetShuffleHold));
+  const visible=updateVisible||resetting;
+  const banner=$('appUpdateBanner'),text=$('appUpdateText');
+  const message=updateVisible?(update?.message||'Updating app…'):resetting?'Resetting deck…':'';
   banner.hidden=!visible;
   if(text.textContent!==message)text.textContent=message;
 }
@@ -3963,20 +3966,20 @@ function prepareKeepRefresh(){
   rememberReadingPosition();
   returningHome=true;
 }
-const brandMark=$('brandMark'),brandHoldMs=3000,brandSpinMs=600,brandMoveTolerance=16;
+const brand=$('brand'),brandHoldMs=3000,brandSpinMs=1400,brandMoveTolerance=16,resetNoticeMinMs=2000;
 let brandHoldTimer=null,brandSpinTimer=null,brandHoldStart=null,brandHoldTriggered=false,brandHoldPointerId=null;
 function cancelBrandHold(){
   if(brandHoldTimer!==null){clearTimeout(brandHoldTimer);brandHoldTimer=null;}
   brandHoldStart=null;brandHoldPointerId=null;
-  brandMark?.classList.remove('holding');
+  brand?.classList.remove('holding');
 }
 function spinBrandMark(){
-  if(!brandMark)return;
+  if(!brand)return;
   if(brandSpinTimer!==null){clearTimeout(brandSpinTimer);brandSpinTimer=null;}
-  brandMark.classList.remove('spinning');
-  void brandMark.offsetWidth;
-  brandMark.classList.add('spinning');
-  brandSpinTimer=setTimeout(()=>{brandSpinTimer=null;brandMark.classList.remove('spinning');},brandSpinMs);
+  brand.classList.remove('spinning');
+  void brand.offsetWidth;
+  brand.classList.add('spinning');
+  brandSpinTimer=setTimeout(()=>{brandSpinTimer=null;brand.classList.remove('spinning');},brandSpinMs);
 }
 function startResetShuffle(){
   if(resetShuffleTimer!==null){clearTimeout(resetShuffleTimer);resetShuffleTimer=null;}
@@ -3986,7 +3989,7 @@ function startResetShuffle(){
     resetShuffleTimer=null;resetShuffleHold=false;
     if(!isRefreshing())resetShuffling=false;
     updateRefresh();
-  },1300);
+  },resetNoticeMinMs);
 }
 function resetStackOrder(){
   if(busy||appUpdating)return;
@@ -4019,30 +4022,30 @@ function resetStackOrder(){
   if(navigator.onLine)sync({opening:true,reorder:true});
   readerStatus('Stack order reset.',true);
 }
-if(brandMark){
-  brandMark.addEventListener('pointerdown',event=>{
+if(brand){
+  brand.addEventListener('pointerdown',event=>{
     if((event.button||0)>0||busy||gestureActive||appUpdating)return;
     cancelBrandHold();
     brandHoldTriggered=false;
     brandHoldStart={x:event.clientX||0,y:event.clientY||0};
     brandHoldPointerId=event.pointerId??null;
-    brandMark.classList.add('holding');
+    brand.classList.add('holding');
     brandHoldTimer=setTimeout(()=>{
       brandHoldTimer=null;brandHoldStart=null;brandHoldPointerId=null;
       brandHoldTriggered=true;
-      brandMark.classList.remove('holding');
+      brand.classList.remove('holding');
       spinBrandMark();
       resetStackOrder();
     },brandHoldMs);
   });
-  brandMark.addEventListener('pointermove',event=>{
+  brand.addEventListener('pointermove',event=>{
     if(!brandHoldStart)return;
     if(brandHoldPointerId!==null&&event.pointerId!==undefined&&event.pointerId!==brandHoldPointerId)return;
     if(Math.hypot((event.clientX||0)-brandHoldStart.x,(event.clientY||0)-brandHoldStart.y)>brandMoveTolerance)cancelBrandHold();
   });
-  for(const type of ['pointerup','pointercancel','lostpointercapture'])brandMark.addEventListener(type,cancelBrandHold);
-  brandMark.addEventListener('contextmenu',event=>event.preventDefault());
-  brandMark.addEventListener('click',event=>{
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])brand.addEventListener(type,cancelBrandHold);
+  brand.addEventListener('contextmenu',event=>event.preventDefault());
+  brand.addEventListener('click',event=>{
     if(brandHoldTriggered){brandHoldTriggered=false;event.preventDefault();return;}
     if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
     prepareKeepRefresh();
@@ -4066,7 +4069,6 @@ window.addEventListener('pageshow',event=>{returningHome=false;resetTransientInt
 document.addEventListener('visibilitychange',()=>{const leaving=document.visibilityState==='hidden';if(leaving){dismissResumeBanner();rememberReadingPosition();}else returningHome=false;resetTransientInteractions({leaving});if(!leaving){finishNavigationReturn();restoreLiveReadingPosition();playColdTidy();}});
 document.addEventListener('click',event=>{
   if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
-  if(event.target?.closest?.('a.brand-name')){prepareKeepRefresh();return;}
   const trainingButton=event.target?.closest?.('button[data-train-story]');
   const story=stories[0];
   const editButton=event.target?.closest?.('button[data-edit-feed]');
