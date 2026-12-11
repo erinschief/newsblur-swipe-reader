@@ -7,6 +7,7 @@ import {
   extractSelectionContext,
   isSelectionInside,
   positionSelectionPill,
+  recenterPillLeft,
   selectionRect
 } from '../public/selection-link.js';
 
@@ -146,6 +147,15 @@ test('positionSelectionPill avoids iOS native edit menu with top/bottom stacking
     positionSelectionPill({top:740,bottom:780,left:100,right:260,anchorX:200,lastLineAnchorX:160},pill,viewport,opts),
     {left:105,top:626,placement:'above'}
   );
+});
+
+test('recenterPillLeft centers the shorter confirmation pill on the original popup center and clamps to viewport',()=>{
+  const viewport={left:12,right:378};
+  // Original pill left=85, width=190 -> centerX=180; narrower Copied pill width=86 -> left=137.
+  assert.equal(recenterPillLeft(180,86,viewport),137);
+  // Clamps cleanly near left and right edges.
+  assert.equal(recenterPillLeft(30,86,viewport),12);
+  assert.equal(recenterPillLeft(360,86,viewport),292);
 });
 
 test('isSelectionInside accepts article body text and rejects footnote pills, buttons, and outside nodes',()=>{
