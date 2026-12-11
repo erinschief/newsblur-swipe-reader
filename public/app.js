@@ -3962,11 +3962,22 @@ function rememberReadingPosition(){
   readingCheckpointTimer=null;
   liveReadingPosition=checkpointReadingPosition();
 }
-function prepareKeepRefresh(){
-  rememberReadingPosition();
+function prepareBrandRefresh(){
+  if(selected==='all'&&!isRaindropScope()){
+    rememberReadingPosition();
+  }else{
+    if(readingCheckpointTimer!==null){clearTimeout(readingCheckpointTimer);readingCheckpointTimer=null;}
+    liveReadingPosition=null;
+    clearReadingPosition(deviceStorage);
+    takeUpdateResume(updateStorage);
+    try{
+      deviceStorage.setItem('fieldnotes.reader.source','newsblur');
+      deviceStorage.removeItem('fieldnotes.reader.raindrop-scope');
+    }catch{/* Navigation still returns to All Unread when storage is blocked. */}
+  }
   returningHome=true;
 }
-const brand=$('brand'),brandHoldMs=3000,brandSpinMs=1400,brandMoveTolerance=24,resetNoticeMinMs=2000;
+const brand=$('brand'),brandHoldMs=2000,brandSpinMs=1400,brandMoveTolerance=24,resetNoticeMinMs=2000;
 let brandHoldTimer=null,brandSpinTimer=null,brandHoldStart=null,brandHoldTriggered=false,brandHoldPointerId=null;
 function cancelBrandHold(){
   if(brandHoldTimer!==null){clearTimeout(brandHoldTimer);brandHoldTimer=null;}
@@ -4048,7 +4059,7 @@ if(brand){
   brand.addEventListener('click',event=>{
     if(brandHoldTriggered){brandHoldTriggered=false;event.preventDefault();return;}
     if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
-    prepareKeepRefresh();
+    prepareBrandRefresh();
     location.assign('./');
   });
 }
