@@ -30,14 +30,19 @@ function fixture({reducedMotion=false}={}){
   });
   const closeButton=new EventTarget();
   const viewer=bindImageViewer({dialog,image,closeButton,page,reducedMotion:()=>reducedMotion});
-  const open=()=>viewer.open({currentSrc:'https://publisher.example/photo.jpg',alt:'Photo'});
+  const open=(source={currentSrc:'https://publisher.example/photo.jpg',alt:'Photo'},options)=>viewer.open(source,options);
   const fire=(type,x,y,pointerId=1)=>{
     dialog.dispatchEvent(Object.assign(new Event(type),{clientX:x,clientY:y,pointerId,button:0}));
+  };
+  const key=(name)=>{
+    let prevented=false;
+    dialog.dispatchEvent(Object.assign(new Event('keydown'),{key:name,preventDefault(){prevented=true;}}));
+    return prevented;
   };
   const tap=(x=200,y=400)=>{fire('pointerdown',x,y);fire('pointerup',x,y);};
   const paint=()=>{for(const [key,run] of frames){frames.delete(key);run();}};
   const expire=()=>{for(const [key,timer] of timers){timers.delete(key);timer.fn();}};
-  return {viewer,image,open,fire,tap,paint,expire,timers,animations};
+  return {viewer,image,open,fire,key,tap,paint,expire,timers,animations};
 }
 
 test('single tap closes the viewer and double tap toggles zoom instead of closing',()=>{
@@ -123,4 +128,123 @@ test('reduced motion skips the swipe departure animation',()=>{
   r.fire('pointerup',250,320);
   assert.equal(r.viewer.active,false);
   assert.equal(r.animations.length,0);
+});
+
+test('swiping left and right switches article photos immediately without animation and resists past the ends',async()=>{
+  const r=fixture();
+  const photos=[
+    {currentSrc:'https://publisher.example/one.jpg',alt:'First'},
+    {currentSrc:'https://publisher.example/two.jpg',alt:'Second'},
+    {currentSrc:'https://publisher.example/three.jpg',alt:'Third'}
+  ];
+  assert.equal(r.open(photos[1],{items:photos}),true);
+  assert.equal(r.image.src,photos[1].currentSrc);
+  assert.equal(r.image.alt,'Second');
+
+  // Short horizontal drag tracks cleanly without rotation and snaps back.
+  r.fire('pointerdown',200,400);
+  r.fire('pointermove',160,405);r.paint();
+  assert.equal(r.image.style.transform,'translate3d(-40px,0px,0) rotate(0deg) scale(1)');
+  r.fire('pointerup',160,405);
+  assert.equal(r.image.style.transform,'translate3d(0px,0px,0) rotate(0deg) scale(1)');
+  assert.equal(r.image.src,photos[1].currentSrc);
+
+  // Swipe left switches directly to the next photo with no transition animation.
+  r.fire('pointerdown',260,400);
+  r.fire('pointermove',160,410);r.paint();
+  assert.equal(r.image.style.transform,'translate3d(-100px,0px,0) rotate(0deg) scale(1)');
+  r.fire('pointerup',160,410);
+  assert.equal(r.animations.length,0);
+  assert.equal(r.viewer.active,true);
+  assert.equal(r.image.src,photos[2].currentSrc);
+  assert.equal(r.image.alt,'Third');
+  assert.equal(r.image.style.transform,'translate3d(0px,0px,0) rotate(0deg) scale(1)');
+
+  // Swiping left on the last photo resists and snaps back without closing.
+  r.fire('pointerdown',260,400);
+  r.fire('pointermove',160,400);r.paint();
+  assert.equal(r.image.style.transform,'translate3d(-25px,0px,0) rotate(0deg) scale(1)');
+  r.fire('pointerup',160,400);
+  assert.equal(r.viewer.active,true);
+  assert.equal(r.image.src,photos[2].currentSrc);
+  assert.equal(r.image.style.transform,'translate3d(0px,0px,0) rotate(0deg) scale(1)');
+
+  // Swipe right switches directly back to the previous photo.
+  r.fire('pointerdown',120,400);
+  r.fire('pointermove',220,405);r.paint();
+  r.fire('pointerup',220,405);
+  assert.equal(r.animations.length,0);
+  assert.equal(r.image.src,photos[1].currentSrc);
+  assert.equal(r.image.alt,'Second');
+
+  // Vertical swipe still dismisses the viewer in a multi-photo article.
+  r.fire('pointerdown',200,300);
+  r.fire('pointermove',210,450);r.paint();
+  assert.match(r.image.style.transform,/rotate\(/);
+  r.fire('pointerup',210,450);
+  assert.equal(r.animations.length,1);
+  r.animations[0].finish();await Promise.resolve();
+  assert.equal(r.viewer.active,false);
+});
+
+test('tap-and-hold drag scrubs directly between photos without moving or animating the image',()=>{
+  const r=fixture();
+  const photos=[
+    {currentSrc:'https://publisher.example/one.jpg',alt:'First'},
+    {currentSrc:'https://publisher.example/two.jpg',alt:'Second'},
+    {currentSrc:'https://publisher.example/three.jpg',alt:'Third'}
+  ];
+  r.open(photos[1],{items:photos});
+
+  // Hold to enter scrub mode, then drag right and left to compare adjacent photos directly.
+  r.fire('pointerdown',200,400);
+  r.expire();
+  r.fire('pointermove',244,400);
+  assert.equal(r.image.src,photos[2].currentSrc);
+  assert.equal(r.image.style.transform,'translate3d(0px,0px,0) rotate(0deg) scale(1)');
+  assert.equal(r.animations.length,0);
+
+  // Drag back to center and then left to the first photo.
+  r.fire('pointermove',200,400);
+  assert.equal(r.image.src,photos[1].currentSrc);
+  r.fire('pointermove',156,400);
+  assert.equal(r.image.src,photos[0].currentSrc);
+  // Dragging further left clamps at the first photo.
+  r.fire('pointermove',20,400);
+  assert.equal(r.image.src,photos[0].currentSrc);
+
+  // Releasing after a scrub stays open on the selected photo and does not schedule a tap-to-close.
+  r.fire('pointerup',20,400);
+  assert.equal(r.viewer.active,true);
+  assert.equal(r.timers.size,0);
+  assert.equal(r.image.src,photos[0].currentSrc);
+});
+
+test('zoomed horizontal drags pan instead of switching photos and arrow keys step immediately',()=>{
+  const r=fixture({reducedMotion:true});
+  const photos=[
+    {currentSrc:'https://publisher.example/one.jpg',alt:'First'},
+    {currentSrc:'https://publisher.example/two.jpg',alt:'Second'}
+  ];
+  r.open(photos[0],{items:photos});
+  // Double-tap to zoom in, then drag horizontally: should pan, not switch photos.
+  r.tap(200,400);r.tap(200,400);
+  r.fire('pointerdown',260,400);
+  r.fire('pointermove',120,400);r.paint();
+  r.fire('pointerup',120,400);
+  assert.equal(r.image.src,photos[0].currentSrc);
+
+  // Double-tap back to 1x, then swipe left: switches immediately with no animations.
+  r.tap(200,400);r.tap(200,400);
+  r.fire('pointerdown',260,400);
+  r.fire('pointermove',140,400);
+  r.fire('pointerup',140,400);
+  assert.equal(r.image.src,photos[1].currentSrc);
+  assert.equal(r.animations.length,0);
+
+  // ArrowLeft and ArrowRight step immediately between photos.
+  assert.equal(r.key('ArrowLeft'),true);
+  assert.equal(r.image.src,photos[0].currentSrc);
+  assert.equal(r.key('ArrowRight'),true);
+  assert.equal(r.image.src,photos[1].currentSrc);
 });

@@ -1,4 +1,5 @@
 const tapWindow=260;
+const holdDelay=300;
 const doubleTapDistance=40;
 const dragThreshold=9;
 const maxZoom=5;
@@ -9,10 +10,15 @@ const midpoint=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
 
 export function bindImageViewer({dialog,image,closeButton,page=window,reducedMotion=()=>false}){
   const pointers=new Map();
-  let gesture=null,pinch=null,tap=null,tapTimer=null,departure=null,frame=null;
+  let gesture=null,pinch=null,tap=null,tapTimer=null,holdTimer=null,departure=null,frame=null;
+  let gallery=[],index=0;
   let pose={x:0,y:0,zoom:1,rotation:0};
   let size={width:0,height:0,fittedWidth:0,fittedHeight:0};
 
+  const itemInfo=source=>{
+    const url=source?.currentSrc||source?.getAttribute?.('src')||'';
+    return url?{source,url,alt:source.alt||''}:null;
+  };
   function measure(){
     const {width,height}=dialog.getBoundingClientRect();
     const fit=image.naturalWidth&&image.naturalHeight?
@@ -43,9 +49,15 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
     if(tapTimer!==null)page.clearTimeout(tapTimer);
     tapTimer=null;tap=null;
   }
+  function cancelHold(){
+    if(holdTimer!==null)page.clearTimeout(holdTimer);
+    holdTimer=null;
+  }
   function cleanup(){
     cancelTap();
+    cancelHold();
     pointers.clear();gesture=null;pinch=null;
+    gallery=[];index=0;
     departure?.cancel();departure=null;
     if(frame!==null)page.cancelAnimationFrame(frame);
     frame=null;pose={x:0,y:0,zoom:1,rotation:0};
@@ -57,13 +69,34 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
     if(dialog.open)dialog.close();
     cleanup();
   }
-  function open(source,{keyboard=false}={}){
+  function showItem(nextIndex){
+    const item=gallery[nextIndex];
+    if(!item)return false;
+    index=nextIndex;
+    image.alt=item.alt;
+    image.src=item.url;
+    pose={x:0,y:0,zoom:1,rotation:0};
+    image.style.transition='none';
+    if(frame!==null)page.cancelAnimationFrame(frame);
+    paint();
+    measure();
+    return true;
+  }
+  function open(source,{keyboard=false,items=[]}={}){
     if(dialog.open||!dialog.showModal)return false;
-    const url=source.currentSrc||source.getAttribute('src');
-    if(!url)return false;
+    const current=itemInfo(source);
+    if(!current)return false;
     cleanup();
-    image.alt=source.alt||'';
-    image.src=url;
+    const list=[];
+    for(const entry of items||[]){
+      const info=itemInfo(entry);
+      if(info)list.push(info);
+    }
+    const found=list.findIndex(item=>item.source===source);
+    gallery=found>=0?list:[current];
+    index=found>=0?found:0;
+    image.alt=current.alt;
+    image.src=current.url;
     // A touch-opened dialog should not restore focus to the image or its link.
     const active=dialog.ownerDocument?.activeElement;
     if(!keyboard&&(active===source||active&&active===source.closest?.('a')))active.blur();
@@ -82,14 +115,26 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
     });
   }
   function startPinch(){
+    cancelHold();
     const [a,b]=pointers.values();
-    if(pose.rotation)setPose({x:0,y:0,zoom:1,rotation:0});
+    if(pose.rotation||(pose.zoom===1&&(pose.x||pose.y)))setPose({x:0,y:0,zoom:1,rotation:0});
     pinch={origin:midpoint(a,b),distance:Math.max(1,distance(a,b)),base:pose};
     gesture=null;
     cancelTap();
   }
+  function scrubStepWidth(){
+    const span=Math.max(160,(size.width||400)*0.75);
+    return clamp(span/Math.max(1,gallery.length-1),16,44);
+  }
+  function navigate(direction){
+    const nextIndex=index+direction;
+    if(nextIndex<0||nextIndex>=gallery.length)return false;
+    cancelTap();
+    return showItem(nextIndex);
+  }
   function dismissBySwipe(dx,dy){
     cancelTap();
+    cancelHold();
     if(reducedMotion()||!image.animate){close();return;}
     const extent=Math.hypot(dx,dy),travel=Math.hypot(size.width,size.height)/extent;
     const final={...pose,x:dx*travel,y:dy*travel,rotation:pose.rotation+Math.sign(dx||dy)*16};
@@ -114,10 +159,22 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
     const at=point(event);
     const doubleTap=tap!==null&&distance(tap,at)<=doubleTapDistance;
     cancelTap();
+    cancelHold();
     pointers.set(event.pointerId,at);
     try{dialog.setPointerCapture(event.pointerId);}catch{/* Safari may already have implicit capture. */}
     if(pointers.size>=2){startPinch();return;}
-    gesture={start:at,base:pose,time:Date.now(),moved:false,afterPinch:false,doubleTap};
+    const activeGesture={pointerId:event.pointerId,start:at,base:pose,time:Date.now(),moved:false,afterPinch:false,doubleTap,mode:null,scrubStartX:at.x,scrubBaseIndex:index};
+    gesture=activeGesture;
+    if(!doubleTap&&pose.zoom<=1&&gallery.length>1){
+      holdTimer=page.setTimeout(()=>{
+        holdTimer=null;
+        if(gesture!==activeGesture||gesture.moved||pinch||!dialog.open||departure)return;
+        const current=pointers.get(activeGesture.pointerId)||activeGesture.start;
+        gesture.mode='scrub';
+        gesture.scrubStartX=current.x;
+        gesture.scrubBaseIndex=index;
+      },holdDelay);
+    }
   });
   dialog.addEventListener('pointermove',event=>{
     if(!pointers.has(event.pointerId))return;
@@ -129,8 +186,19 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
       return;
     }
     if(!gesture)return;
+    if(gesture.mode==='scrub'){
+      const targetIndex=clamp(gesture.scrubBaseIndex+Math.round((at.x-gesture.scrubStartX)/scrubStepWidth()),0,gallery.length-1);
+      if(targetIndex!==index)showItem(targetIndex);
+      return;
+    }
     const dx=at.x-gesture.start.x,dy=at.y-gesture.start.y;
-    if(Math.hypot(dx,dy)>dragThreshold)gesture.moved=true;
+    if(Math.hypot(dx,dy)>dragThreshold&&!gesture.moved){
+      gesture.moved=true;
+      cancelHold();
+      if(!gesture.doubleTap&&gesture.base.zoom<=1&&!gesture.afterPinch){
+        gesture.mode=gallery.length>1&&Math.abs(dx)>Math.abs(dy)?'browse':'dismiss';
+      }
+    }
     if(!gesture.moved)return;
     if(gesture.doubleTap){
       const zoom=clamp(gesture.base.zoom*2**(dy/zoomDoubleDistance),1,maxZoom);
@@ -138,27 +206,43 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
     }else if(gesture.base.zoom>1){
       setPose(constrain({...gesture.base,x:gesture.base.x+dx,y:gesture.base.y+dy}));
     }else if(!gesture.afterPinch){
-      const twist=dx||dy;
-      setPose({x:dx,y:dy,zoom:1,rotation:reducedMotion()?0:clamp(twist/22,-15,15)});
+      if(gesture.mode==='browse'){
+        const hasTarget=(dx<0&&index<gallery.length-1)||(dx>0&&index>0);
+        setPose({x:hasTarget?dx:dx*0.25,y:0,zoom:1,rotation:0});
+      }else{
+        const twist=dx||dy;
+        setPose({x:dx,y:dy,zoom:1,rotation:reducedMotion()?0:clamp(twist/22,-15,15)});
+      }
     }
   });
   function endPointer(event,cancelled=false){
     if(!pointers.delete(event.pointerId))return;
+    cancelHold();
     if(pinch){
       pinch=null;
       if(pointers.size>=2)startPinch();
       else if(pointers.size){
-        gesture={start:pointers.values().next().value,base:pose,moved:false,afterPinch:true};
+        gesture={start:pointers.values().next().value,base:pose,moved:false,afterPinch:true,mode:null};
       }
       return;
     }
     const previous=gesture;gesture=null;
     if(!previous)return;
-    if(previous.afterPinch)return;
+    if(previous.afterPinch||previous.mode==='scrub')return;
     const at=point(event),dx=at.x-previous.start.x,dy=at.y-previous.start.y;
-    if(previous.moved){
+    const moved=previous.moved||Math.hypot(dx,dy)>dragThreshold;
+    if(moved){
       // Releasing a zoom drag keeps its scale, even when it ends at fit-to-screen.
       if(previous.doubleTap||previous.base.zoom>1)return;
+      const mode=previous.mode||(gallery.length>1&&Math.abs(dx)>Math.abs(dy)?'browse':'dismiss');
+      if(mode==='browse'){
+        const direction=dx<0?1:dx>0?-1:0;
+        const hasTarget=(direction===1&&index<gallery.length-1)||(direction===-1&&index>0);
+        const browseThreshold=Math.min(72,(size.width||400)*0.2);
+        if(!cancelled&&hasTarget&&Math.abs(dx)>=browseThreshold)navigate(direction);
+        else setPose({x:0,y:0,zoom:1,rotation:0},true);
+        return;
+      }
       if(!cancelled&&Math.hypot(dx,dy)>=96)dismissBySwipe(dx,dy);
       else setPose({x:0,y:0,zoom:1,rotation:0},true);
     }else if(!cancelled&&Math.hypot(dx,dy)<=dragThreshold&&Date.now()-previous.time<=500){
@@ -168,13 +252,18 @@ export function bindImageViewer({dialog,image,closeButton,page=window,reducedMot
   dialog.addEventListener('pointerup',event=>endPointer(event));
   dialog.addEventListener('pointercancel',event=>endPointer(event,true));
   dialog.addEventListener('lostpointercapture',event=>endPointer(event,true));
+  dialog.addEventListener('keydown',event=>{
+    if(!dialog.open||departure||gallery.length<=1)return;
+    if(event.key==='ArrowRight'){event.preventDefault();navigate(1);}
+    else if(event.key==='ArrowLeft'){event.preventDefault();navigate(-1);}
+  });
   dialog.addEventListener('contextmenu',event=>event.preventDefault());
   dialog.addEventListener('wheel',event=>event.preventDefault(),{passive:false});
   dialog.addEventListener('close',()=>{if(!dialog.open)cleanup();});
   closeButton.addEventListener('click',close);
   function refit(){
     if(!dialog.open||departure)return;
-    measure();pointers.clear();gesture=null;pinch=null;cancelTap();
+    measure();pointers.clear();gesture=null;pinch=null;cancelTap();cancelHold();
     setPose(constrain(pose),true);
   }
   image.addEventListener('load',()=>{
