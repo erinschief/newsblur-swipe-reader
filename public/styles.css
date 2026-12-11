@@ -877,6 +877,7 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   background:#171717cf;
 }
 .post-video-play svg { width:10px; height:10px; }
+.post-video-link[data-provider="vimeo"] .post-video-play svg { width:11px; height:11px; }
 .post-video-title,.post-source-title { display:block; overflow-wrap:anywhere; }
 .post-video-channel,.post-source-publisher { display:block; margin-block-start:3px; color:var(--muted); font-size:12px; font-weight:400; overflow-wrap:anywhere; }
 .body .image-join-before { margin-block-start:0; }

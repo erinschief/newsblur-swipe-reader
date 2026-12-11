@@ -1,0 +1,215 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFile} from 'node:fs/promises';
+import * as logic from '../public/logic.js';
+import * as library from '../public/library.js';
+import * as visibility from '../public/visibility.js';
+import * as deck from '../public/deck.js';
+import * as motion from '../public/motion.js';
+import * as gestures from '../public/gestures.js';
+import * as imageViewer from '../public/image-viewer.js';
+import * as training from '../public/training.js';
+import * as resume from '../public/resume.js';
+import * as undo from '../public/undo.js';
+import * as offlineModule from '../public/offline.js';
+import * as raindrop from '../public/raindrop-settings.js';
+import * as articleReader from '../public/article-reader.js';
+import {parseDocument} from '../public/vendor/defuddle.js';
+
+const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
+
+async function createAppContext({fetchImpl}={}){
+  const liveDoc=parseDocument('<!doctype html><html><body></body></html>','https://reader.example/');
+  const nodes=new Map();
+  const get=id=>{
+    if(!nodes.has(id)){
+      const el=liveDoc.createElement('div');
+      el.id=id;
+      el.showModal=()=>{el.open=true;};
+      el.close=()=>{el.open=false;};
+      if(id==='picker'){el.selectedOptions=[];el.add=child=>el.append(child);}
+      nodes.set(id,el);
+    }
+    return nodes.get(id);
+  };
+  get('undoToast').hidden=true;
+  const page=new EventTarget();
+  Object.assign(page,{innerHeight:800,innerWidth:390,scrollY:0,scrollTo:(x,y)=>{page.scrollY=y;}});
+  const storage={getItem:()=>null,setItem:()=>{},removeItem:()=>{}};
+  const docProxy=new Proxy(liveDoc,{
+    get(target,prop){
+      if(prop==='getElementById')return get;
+      if(prop==='querySelector')return selector=>get(selector);
+      if(prop==='visibilityState')return 'visible';
+      const val=Reflect.get(target,prop,target);
+      return typeof val==='function'?val.bind(target):val;
+    }
+  });
+  const context=vm.createContext({
+    ...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...offlineModule,...raindrop,...articleReader,
+    api:()=>new Promise(()=>{}),
+    configureAuth:()=>{},
+    createAuth:()=>({hasSession:()=>false}),
+    initSettings:()=>({arrowDirection:()=>'swipe',favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}}),
+    window:page,
+    document:docProxy,
+    navigator:{onLine:true},
+    location:{href:'https://reader.example/',assign:()=>{}},
+    localStorage:storage,
+    sessionStorage:storage,
+    Option:function(text,value){const opt=liveDoc.createElement('option');opt.textContent=text;opt.value=value;return opt;},
+    Image:class{},
+    DOMParser:class{parseFromString(html){return parseDocument('<!doctype html><html><body>'+(html||'')+'</body></html>','https://reader.example/');}},
+    fetch:fetchImpl||(()=>Promise.reject(new Error('Unexpected fetch'))),
+    AbortSignal:{timeout:()=>new AbortController().signal},
+    URL,URLSearchParams,Event,Date,AbortController,DOMException,
+    matchMedia:()=>({matches:true}),
+    requestAnimationFrame:fn=>{fn();return 1;},
+    cancelAnimationFrame:()=>{},
+    setTimeout:()=>1,
+    clearTimeout:()=>{},
+    setInterval:()=>{},
+    queueMicrotask
+  });
+  const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
+  vm.runInContext('"use strict";\n'+source,context);
+  return {
+    run:code=>vm.runInContext(code,context),
+    cleanHtml:(html,base='https://publisher.example/post')=>{
+      const container=liveDoc.createElement('div');
+      context.__testHtml=html;
+      context.__testBase=base;
+      const frag=vm.runInContext('clean(__testHtml,__testBase)',context);
+      container.append(frag);
+      return container;
+    },
+    hydrate:container=>{
+      context.__testBody=container;
+      vm.runInContext('hydrateVideoLinks(__testBody)',context);
+    }
+  };
+}
+
+test('mediaDestination parses Vimeo watch, player, unlisted hash, channel, and group URLs while rejecting non-video paths',async()=>{
+  const app=await createAppContext();
+  const cases=[
+    ['https://vimeo.com/76979871',{url:'https://vimeo.com/76979871',label:'Watch on Vimeo',videoId:'76979871',provider:'vimeo'}],
+    ['https://www.vimeo.com/76979871/',{url:'https://vimeo.com/76979871',label:'Watch on Vimeo',videoId:'76979871',provider:'vimeo'}],
+    ['https://vimeo.com/76979871/8272103f6e',{url:'https://vimeo.com/76979871/8272103f6e',label:'Watch on Vimeo',videoId:'76979871',provider:'vimeo',hash:'8272103f6e'}],
+    ['https://player.vimeo.com/video/76979871?h=8272103f6e&badge=0',{url:'https://vimeo.com/76979871/8272103f6e',label:'Watch on Vimeo',videoId:'76979871',provider:'vimeo',hash:'8272103f6e'}],
+    ['https://player.vimeo.com/video/76979871/8272103f6e',{url:'https://vimeo.com/76979871/8272103f6e',label:'Watch on Vimeo',videoId:'76979871',provider:'vimeo',hash:'8272103f6e'}],
+    ['https://vimeo.com/channels/staffpicks/76979871',{url:'https://vimeo.com/76979871',label:'Watch on Vimeo',videoId:'76979871',provider:'vimeo'}],
+    ['https://vimeo.com/groups/shortfilms/videos/76979871',{url:'https://vimeo.com/76979871',label:'Watch on Vimeo',videoId:'76979871',provider:'vimeo'}],
+    ['https://vimeo.com/showcase/12345/video/76979871',{url:'https://vimeo.com/76979871',label:'Watch on Vimeo',videoId:'76979871',provider:'vimeo'}],
+    ['https://vimeo.com/ondemand/film/76979871',{url:'https://vimeo.com/76979871',label:'Watch on Vimeo',videoId:'76979871',provider:'vimeo'}],
+    ['https://vimeo.com/manage/videos/76979871/8272103f6e',{url:'https://vimeo.com/76979871/8272103f6e',label:'Watch on Vimeo',videoId:'76979871',provider:'vimeo',hash:'8272103f6e'}],
+    ['https://vimeo.com/about',null],
+    ['https://vimeo.com/channels/staffpicks',null],
+    ['https://vimeo.com/76979871/comments',null],
+    ['https://vimeo.com.evil.example/76979871',null]
+  ];
+  for(const [input,expected] of cases){
+    assert.deepEqual(JSON.parse(JSON.stringify(app.run(`mediaDestination(${JSON.stringify(input)})`))),expected,input);
+  }
+});
+
+test('Vimeo embeds render a YouTube-style callout card with the Vimeo logo badge in the thumbnail circle',async()=>{
+  const app=await createAppContext();
+  const body=app.cleanHtml(`
+    <p>Intro paragraph.</p>
+    <iframe src="https://player.vimeo.com/video/76979871?h=8272103f6e&amp;app_id=58479" title="The New Vimeo Player"></iframe>
+    <iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="Example YouTube Video"></iframe>
+  `);
+  const cards=[...body.querySelectorAll('.post-video-link')];
+  assert.equal(cards.length,2);
+
+  const [vimeo,youtube]=cards;
+  assert.equal(vimeo.dataset.provider,'vimeo');
+  assert.equal(vimeo.getAttribute('href'),'https://vimeo.com/76979871/8272103f6e');
+  assert.equal(vimeo.querySelector('.post-video-title').textContent,'The New Vimeo Player');
+  assert.equal(vimeo.querySelector('.post-video-channel').textContent,'Vimeo');
+  const vimeoThumb=vimeo.querySelector('.post-video-thumbnail');
+  assert.equal(vimeoThumb.hidden,true);
+  const vimeoSvg=vimeo.querySelector('.post-video-play svg');
+  assert.equal(vimeoSvg.getAttribute('viewBox'),'0 0 24 24');
+  assert.match(vimeoSvg.querySelector('path').getAttribute('d'),/^M23\.977/);
+
+  assert.equal(youtube.dataset.provider,'youtube');
+  assert.equal(youtube.querySelector('.post-video-play svg').getAttribute('viewBox'),'0 0 10 10');
+  assert.equal(youtube.querySelector('.post-video-thumbnail').getAttribute('src'),'https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg');
+});
+
+test('Vimeo detection handles figures, declarative data-vimeo-* embeds, thumbnail links, and bare URLs on their own line',async()=>{
+  const app=await createAppContext();
+  const body=app.cleanHtml(`
+    <figure data-provider="vimeo" data-url="https://vimeo.com/111111111"></figure>
+    <div data-vimeo-id="222222222"></div>
+    <p><a href="https://player.vimeo.com/video/333333333"><img src="https://i.vimeocdn.com/video/poster.jpg" alt="Custom Poster Title"></a></p>
+    <p>https://vimeo.com/444444444</p>
+    <p>Inline mention https://vimeo.com/555555555 stays plain text.</p>
+  `);
+  const cards=[...body.querySelectorAll('.post-video-link')];
+  assert.equal(cards.length,4);
+  assert.deepEqual(cards.map(c=>c.getAttribute('href')),[
+    'https://vimeo.com/111111111',
+    'https://vimeo.com/222222222',
+    'https://vimeo.com/333333333',
+    'https://vimeo.com/444444444'
+  ]);
+  // Thumbnail-link preserves its existing poster image and alt text immediately
+  assert.equal(cards[2].querySelector('.post-video-title').textContent,'Custom Poster Title');
+  assert.equal(cards[2].querySelector('.post-video-thumbnail').getAttribute('src'),'https://i.vimeocdn.com/video/poster.jpg');
+  assert.equal(cards[2].querySelector('.post-video-thumbnail').hidden,false);
+  // Generic default title falls back to Watch on Vimeo
+  assert.equal(cards[0].querySelector('.post-video-title').textContent,'Watch on Vimeo');
+});
+
+test('hydrateVideoLinks fetches Vimeo oEmbed metadata to populate title, author, and poster, and degrades gracefully on restricted videos',async()=>{
+  const requests=[];
+  const app=await createAppContext({
+    fetchImpl:async(url)=>{
+      requests.push(url);
+      if(url.includes('76979871')){
+        return {
+          ok:true,
+          json:async()=>({
+            provider_name:'Vimeo',
+            title:'Hydrated Vimeo Film',
+            author_name:'Vimeo Staff',
+            thumbnail_url:'https://i.vimeocdn.com/video/452001751-thumb_640.jpg'
+          })
+        };
+      }
+      return {ok:false,status:403};
+    }
+  });
+  const body=app.cleanHtml(`
+    <iframe src="https://player.vimeo.com/video/76979871?h=8272103f6e" title="Vimeo video player"></iframe>
+    <iframe src="https://player.vimeo.com/video/999999999" title="Paywalled Clip"></iframe>
+  `);
+  app.hydrate(body);
+  await flush();
+
+  assert.equal(requests.length,2);
+  assert.equal(requests[0],'https://vimeo.com/api/oembed.json?url=https%3A%2F%2Fvimeo.com%2F76979871%2F8272103f6e');
+  assert.equal(requests[1],'https://vimeo.com/api/oembed.json?url=https%3A%2F%2Fvimeo.com%2F999999999');
+
+  const [publicCard,restrictedCard]=body.querySelectorAll('.post-video-link');
+  assert.equal(publicCard.querySelector('.post-video-title').textContent,'Hydrated Vimeo Film');
+  assert.equal(publicCard.querySelector('.post-video-channel').textContent,'Vimeo Staff');
+  assert.equal(publicCard.querySelector('.post-video-thumbnail').getAttribute('src'),'https://i.vimeocdn.com/video/452001751-thumb_640.jpg');
+  assert.equal(publicCard.querySelector('.post-video-thumbnail').hidden,false);
+
+  // Restricted video keeps its iframe title and default Vimeo label without broken image
+  assert.equal(restrictedCard.querySelector('.post-video-title').textContent,'Paywalled Clip');
+  assert.equal(restrictedCard.querySelector('.post-video-channel').textContent,'Vimeo');
+  assert.equal(restrictedCard.querySelector('.post-video-thumbnail').hidden,true);
+});
+
+test('hasFeedVideo recognizes Vimeo iframes, figures, and data-vimeo-id embeds',async()=>{
+  const app=await createAppContext();
+  assert.equal(app.run(`hasFeedVideo({story_content:'<iframe src="https://player.vimeo.com/video/76979871"></iframe>',story_permalink:'https://example.test/1'})`),true);
+  assert.equal(app.run(`hasFeedVideo({story_content:'<div data-vimeo-id="76979871"></div>',story_permalink:'https://example.test/2'})`),true);
+  assert.equal(app.run(`hasFeedVideo({story_content:'<p>Just text</p>',story_permalink:'https://example.test/3'})`),false);
+});
