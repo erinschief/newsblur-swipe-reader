@@ -19,7 +19,7 @@ import {parseDocument} from '../public/vendor/defuddle.js';
 
 const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
 
-async function createAppContext({fetchImpl,expandSocialEmbed=()=>true}={}){
+async function createAppContext({fetchImpl,expandSocialEmbed=()=>true,microlinkKey=''}={}){
   const expandFn=typeof expandSocialEmbed==='function'?expandSocialEmbed:provider=>expandSocialEmbed[provider]??true;
   const liveDoc=parseDocument('<!doctype html><html><body></body></html>','https://reader.example/');
   const nodes=new Map();
@@ -52,7 +52,7 @@ async function createAppContext({fetchImpl,expandSocialEmbed=()=>true}={}){
     api:()=>new Promise(()=>{}),
     configureAuth:()=>{},
     createAuth:()=>({hasSession:()=>false}),
-    initSettings:()=>({arrowDirection:()=>'swipe',expandSocialEmbed:expandFn,favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}}),
+    initSettings:()=>({arrowDirection:()=>'swipe',expandSocialEmbed:expandFn,microlinkKey:()=>microlinkKey,favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}}),
     window:page,
     document:docProxy,
     navigator:{onLine:true},
@@ -346,8 +346,9 @@ test('Bluesky embeds hydrate live post text, author, and swipeable photo albums 
   expanded.hydrate(body);
   await flush();
 
-  assert.equal(requests.length,1);
+  assert.equal(requests.length,2);
   assert.match(requests[0],/^https:\/\/public\.api\.bsky\.app\/xrpc\/app\.bsky\.feed\.getPostThread\?/);
+  assert.match(requests[1],/^https:\/\/api\.microlink\.io\?/);
 
   // Bluesky rendered expanded with hydrated 2-image swipeable carousel
   const bsky=body.querySelector('.post-social-card[data-provider="bluesky"]');
@@ -561,4 +562,74 @@ test('Bluesky embeds work after class stripping, with [image or embed], URL-enco
   // Normal editorial blockquote mentioning a Bluesky link inline is preserved as a blockquote
   assert.equal(body.querySelectorAll('blockquote').length,1);
 });
+
+test('hydrateSocialEmbeds populates Instagram preview image and clean caption via Microlink, and uses pro endpoint with API key',async()=>{
+  const calls=[];
+  const mockFetch=async(url,options)=>{
+    calls.push({url,headers:options?.headers});
+    if(url.includes('TreePost123')){
+      return {
+        ok:true,
+        json:async()=>({
+          status:'success',
+          data:{
+            author:'Instagram',
+            description:'1,234 likes, 56 comments - bigntoasty on December 10, 2026: "The Red, White...and Blue Wave"',
+            image:{url:'https://scontent.cdninstagram.com/v/t51/tree.jpg'}
+          }
+        })
+      };
+    }
+    return {
+      ok:true,
+      json:async()=>({
+        status:'success',
+        data:{
+          author:'Instagram',
+          description:'Create an account or log in to Instagram - Share what you are into.',
+          image:{url:'https://static.cdninstagram.com/rsrc.php/v3/yI/r/VsNE-OHk_8a.png'}
+        }
+      })
+    };
+  };
+
+  // Free public tier (no key)
+  const freeApp=await createAppContext({fetchImpl:mockFetch});
+  const body=freeApp.cleanHtml(`
+    <blockquote class="instagram-media" data-instgrm-permalink="https://www.instagram.com/bigntoasty/p/TreePost123/"></blockquote>
+    <blockquote class="instagram-media" data-instgrm-permalink="https://www.instagram.com/p/LoginWall999/"></blockquote>
+  `);
+  freeApp.hydrate(body);
+  await flush();
+
+  assert.equal(calls[0].url,'https://api.microlink.io?url=https%3A%2F%2Fwww.instagram.com%2Fp%2FTreePost123%2F');
+  assert.equal(calls[0].headers,undefined);
+
+  const [hydrated,loginWall]=body.querySelectorAll('.post-social-card[data-provider="instagram"]');
+  assert.equal(hydrated.querySelector('.post-social-image').getAttribute('src'),'https://scontent.cdninstagram.com/v/t51/tree.jpg');
+  assert.equal(hydrated.querySelector('.post-social-author').textContent,'@bigntoasty');
+  assert.equal(hydrated.querySelector('.post-social-description').textContent,'The Red, White...and Blue Wave');
+  assert.doesNotMatch(hydrated.textContent,/likes|comments/i);
+
+  // Login-wall / generic logo response is ignored cleanly
+  assert.equal(loginWall.querySelector('.post-social-media'),null);
+  assert.equal(loginWall.querySelector('.post-social-description').textContent,'View post on Instagram');
+
+  // With optional API key -> routes to pro.microlink.io with x-api-key header
+  const proCalls=[];
+  const proApp=await createAppContext({
+    microlinkKey:'ml_secret_123',
+    fetchImpl:async(url,options)=>{
+      proCalls.push({url,headers:options?.headers});
+      return {ok:true,json:async()=>({status:'success',data:{image:{url:'https://scontent.cdninstagram.com/v/t51/pro.jpg'}}})};
+    }
+  });
+  const proBody=proApp.cleanHtml('<blockquote class="instagram-media" data-instgrm-permalink="https://www.instagram.com/p/ProPost1/"></blockquote>');
+  proApp.hydrate(proBody);
+  await flush();
+  assert.equal(proCalls[0].url,'https://pro.microlink.io?url=https%3A%2F%2Fwww.instagram.com%2Fp%2FProPost1%2F');
+  assert.equal(proCalls[0].headers['x-api-key'],'ml_secret_123');
+  assert.equal(proBody.querySelector('.post-social-image').getAttribute('src'),'https://scontent.cdninstagram.com/v/t51/pro.jpg');
+});
+
 

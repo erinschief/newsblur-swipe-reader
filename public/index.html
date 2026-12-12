@@ -225,6 +225,12 @@
     <label for="expandSocial-threads"><span>Threads</span><input id="expandSocial-threads" type="checkbox" role="switch" checked></label>
   </div>
   <p id="socialEmbedsHelp">Expanded embeds show full-width media and post text. Turn off any network to show compact cards like links and videos.</p>
+  <details class="social-preview-key">
+    <summary>Preview API key (optional)</summary>
+    <label for="microlinkKey">Microlink API key</label>
+    <input id="microlinkKey" type="password" maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Uses free public tier when empty">
+    <p>Used only to fetch preview images and captions for Instagram, X, and Threads embeds. Saved on this device and excluded from settings backups.</p>
+  </details>
 </section><section class="settings-section" aria-labelledby="readingOrderHeading">
   <h3 id="readingOrderHeading">Reading order</h3>
   <label for="favoriteFirst"><span>Read favorite folder first</span><input id="favoriteFirst" type="checkbox" role="switch" aria-describedby="favoriteFolderHelp"></label>

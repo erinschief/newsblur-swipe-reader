@@ -121,6 +121,20 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
       applySocialEmbeds();savePreferences();onSocialDisplayChange();
     };
   }
+  let microlinkKey='';
+  try{microlinkKey=(storage.getItem('fieldnotes.microlinkKey')||'').trim();}catch{microlinkKey='';}
+  const microlinkInput=$('microlinkKey');
+  if(microlinkInput){
+    microlinkInput.value=microlinkKey;
+    microlinkInput.onchange=event=>{
+      microlinkKey=(event.target.value||'').trim();
+      try{
+        if(microlinkKey)storage.setItem('fieldnotes.microlinkKey',microlinkKey);
+        else storage.removeItem?.('fieldnotes.microlinkKey');
+      }catch{/* Keep for this session. */}
+      onSocialDisplayChange();
+    };
+  }
   const favoriteSwitch=$('favoriteFirst'),favoritePicker=$('favoriteFolder');
   let folderOptions=[];
   const favoriteFolder=()=>prefs.favoriteFirst?prefs.favoriteFolder:'';
@@ -254,5 +268,5 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
     if(incomplete&&!issue&&!overdue)syncIndicatorTimer=setTimeout(()=>connection(status),remaining);
   }
   const expandSocialEmbed=provider=>typeof prefs.socialEmbeds[provider]==='boolean'?prefs.socialEmbeds[provider]:prefs.expandSocial;
-  return {arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,expandSocial:()=>prefs.expandSocial,expandSocialEmbed,favoriteFolder,updateFavoriteFolders,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
+  return {arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,expandSocial:()=>prefs.expandSocial,expandSocialEmbed,microlinkKey:()=>microlinkKey,favoriteFolder,updateFavoriteFolders,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
 }
