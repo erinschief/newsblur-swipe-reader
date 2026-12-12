@@ -1915,7 +1915,7 @@ function socialMediaLabel(images){
   if(kind==='gif')return 'GIF';
   return images?.length>1?images.length+' photos':'';
 }
-function buildSocialMedia(images,providerName){
+function buildSocialMedia(images,providerName,url=''){
   const media=document.createElement('div');
   media.className='post-social-media';
   const isAlbum=images.length>1;
@@ -1931,8 +1931,12 @@ function buildSocialMedia(images,providerName){
   const slides=[];
   let failed=0;
   for(const item of images){
-    const slide=document.createElement('div');
+    const slide=document.createElement(url?'a':'div');
     slide.className='post-social-slide';
+    if(url){
+      slide.href=url;slide.target='_self';slide.rel='noopener noreferrer';
+      slide.setAttribute('aria-label',item.alt||`Open on ${providerName}`);
+    }
     const img=document.createElement('img');
     img.className='post-social-image';
     img.src=item.src;
@@ -2019,7 +2023,7 @@ function formatSocialCard(card,data){
   const nodes=[];
   let mediaNode=null;
   if(images.length){
-    mediaNode=buildSocialMedia(images,info.name);
+    mediaNode=buildSocialMedia(images,info.name,url);
     nodes.push(mediaNode);
   }
   const footer=document.createElement('a');
@@ -2226,7 +2230,7 @@ function hydrateSocialEmbeds(body){
           if(!parts.footer.contains(parts.descLine))parts.footer.append(parts.descLine);
         }
         if(data.images.length&&!parts.mediaNode){
-          parts.mediaNode=buildSocialMedia(data.images,parts.info.name);
+          parts.mediaNode=buildSocialMedia(data.images,parts.info.name,parts.url);
           parts.card.prepend(parts.mediaNode);
           if(!data.description&&parts.descLine.classList.contains('post-social-fallback'))parts.descLine.remove();
         }
