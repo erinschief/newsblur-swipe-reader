@@ -5,9 +5,24 @@ function savedFolder(value){
     return Array.isArray(path)&&path.length&&path.every(name=>typeof name==='string'&&name.length)?'folder:'+JSON.stringify(path):'';
   }catch{return '';}
 }
+export const SOCIAL_NETWORKS=['bluesky','instagram','mastodon','twitter','threads'];
+function socialEmbedPreferences(value={}){
+  const legacyMinimized=value.minimizeInstagram===true;
+  const expandAll=value.expandSocial!==undefined?value.expandSocial===true:true;
+  const raw=value.socialEmbeds&&typeof value.socialEmbeds==='object'?value.socialEmbeds:{};
+  const networks={};
+  for(const name of SOCIAL_NETWORKS){
+    if(typeof raw[name]==='boolean')networks[name]=raw[name];
+    else if(name==='instagram'&&legacyMinimized)networks[name]=false;
+    else networks[name]=expandAll;
+  }
+  const expandSocial=value.expandSocial!==undefined?expandAll:Object.values(networks).every(Boolean);
+  return {expandSocial,socialEmbeds:networks};
+}
 export function preferences(value={}){
   const width=Number(value.width);
-  return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable',arrowDirection:value.arrowDirection==='spatial'?'spatial':'swipe',newsletterView:value.newsletterView==='plain'?'plain':'html',minimizeInstagram:value.minimizeInstagram===true,favoriteFirst:value.favoriteFirst===true,favoriteFolder:savedFolder(value.favoriteFolder)};
+  const {expandSocial,socialEmbeds}=socialEmbedPreferences(value);
+  return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable',arrowDirection:value.arrowDirection==='spatial'?'spatial':'swipe',newsletterView:value.newsletterView==='plain'?'plain':'html',expandSocial,socialEmbeds,favoriteFirst:value.favoriteFirst===true,favoriteFolder:savedFolder(value.favoriteFolder)};
 }
 export function debugPreferences(value={}){return {tidyEveryReturn:value?.tidyEveryReturn===true};}
 const backupPrefix='ONDECK1:';
@@ -23,12 +38,15 @@ function readBackup(text){
   if(!data?.preferences||typeof data.debug?.tidyEveryReturn!=='boolean'||!offlineChoices.includes(data.offlineLimit)||
     typeof data.clientId!=='string'||data.clientId.length>512||/[\s<>]/.test(data.clientId))throw new Error(error);
   const prefs=preferences(data.preferences);
-  const addedPreferences=['newsletterView','minimizeInstagram','favoriteFirst','favoriteFolder'];
-  if(Object.keys(prefs).some(key=>prefs[key]!==data.preferences[key]&&!(addedPreferences.includes(key)&&data.preferences[key]===undefined)))throw new Error(error);
+  const addedPreferences=['newsletterView','expandSocial','socialEmbeds','favoriteFirst','favoriteFolder'];
+  const sameValue=(key,a,b)=>key==='socialEmbeds'
+    ?(b&&typeof b==='object'&&SOCIAL_NETWORKS.every(name=>a[name]===b[name]||(b[name]===undefined&&a[name]===prefs.expandSocial)))
+    :a===b;
+  if(Object.keys(prefs).some(key=>!sameValue(key,prefs[key],data.preferences[key])&&!(addedPreferences.includes(key)&&data.preferences[key]===undefined)))throw new Error(error);
   return {prefs,debug:debugPreferences(data.debug),offlineLimit:data.offlineLimit,clientId:data.clientId};
 }
 
-export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNewsletterViewChange=()=>{},onInstagramDisplayChange=()=>{},onFavoriteFolderChange=()=>{},backup}){
+export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNewsletterViewChange=()=>{},onSocialDisplayChange=()=>{},onFavoriteFolderChange=()=>{},backup}){
   const $=id=>document.getElementById(id);let saved;
   try{saved=JSON.parse(storage.getItem('fieldnotes.preferences')||'{}');}catch{saved={};}
   let prefs=preferences(saved);
@@ -44,6 +62,19 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
     debug=debugPreferences({tidyEveryReturn:event.target.checked});saveDebug();
   };
   const dark=matchMedia('(prefers-color-scheme: dark)');
+  function applySocialEmbeds(){
+    const allSwitch=$('expandSocial');
+    const values=SOCIAL_NETWORKS.map(name=>prefs.socialEmbeds[name]);
+    const allOn=values.every(Boolean),anyOn=values.some(Boolean);
+    if(allSwitch){
+      allSwitch.checked=allOn;
+      allSwitch.indeterminate=anyOn&&!allOn;
+    }
+    for(const name of SOCIAL_NETWORKS){
+      const toggle=$('expandSocial-'+name);
+      if(toggle)toggle.checked=prefs.socialEmbeds[name];
+    }
+  }
   function apply(){
     const theme=prefs.theme==='system'?(dark.matches?'dark':'light'):prefs.theme;
     document.documentElement.dataset.theme=theme;
@@ -59,7 +90,7 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
     $('widthValue').textContent=prefs.width+'%';
     $('themeSummary').textContent=(prefs.palette==='lire'?'lire':'Green')+' · '+(prefs.theme==='system'?'System · ':'')+(theme==='dark'?'Dark':'Light');
     for(const key of readingKeys)$('pref-'+key).value=String(prefs[key]);
-    if($('minimizeInstagram'))$('minimizeInstagram').checked=prefs.minimizeInstagram;
+    applySocialEmbeds();
   }
   function savePreferences(){
     try{
@@ -75,10 +106,21 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
     prefs=preferences({...prefs,[key]:event.target.value});apply();savePreferences();
     if(key==='newsletterView')onNewsletterViewChange();
   };
-  if($('minimizeInstagram'))$('minimizeInstagram').onchange=event=>{
-    prefs=preferences({...prefs,minimizeInstagram:event.target.checked});apply();savePreferences();
-    onInstagramDisplayChange();
+  if($('expandSocial'))$('expandSocial').onchange=event=>{
+    const on=event.target.checked;
+    const socialEmbeds=Object.fromEntries(SOCIAL_NETWORKS.map(name=>[name,on]));
+    prefs=preferences({...prefs,expandSocial:on,socialEmbeds});
+    applySocialEmbeds();savePreferences();onSocialDisplayChange();
   };
+  for(const name of SOCIAL_NETWORKS){
+    const toggle=$('expandSocial-'+name);
+    if(toggle)toggle.onchange=event=>{
+      const socialEmbeds={...prefs.socialEmbeds,[name]:event.target.checked};
+      const expandSocial=Object.values(socialEmbeds).every(Boolean);
+      prefs=preferences({...prefs,expandSocial,socialEmbeds});
+      applySocialEmbeds();savePreferences();onSocialDisplayChange();
+    };
+  }
   const favoriteSwitch=$('favoriteFirst'),favoritePicker=$('favoriteFolder');
   let folderOptions=[];
   const favoriteFolder=()=>prefs.favoriteFirst?prefs.favoriteFolder:'';
@@ -161,7 +203,7 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
         }
       }catch(error){status.textContent=error.message;return;}
       const previousFavorite=favoriteFolder();
-      prefs=imported.prefs;apply();applyArrowDirection();applyFavoriteFolder();onArrowDirectionChange();onNewsletterViewChange();onInstagramDisplayChange();
+      prefs=imported.prefs;apply();applyArrowDirection();applyFavoriteFolder();onArrowDirectionChange();onNewsletterViewChange();onSocialDisplayChange();
       if(previousFavorite!==favoriteFolder())onFavoriteFolderChange();
       debug=imported.debug;$('debugTidyReturns').checked=debug.tidyEveryReturn;
       const preferencesSaved=savePreferences(),debugSaved=saveDebug(),offlineSaved=setOfflineLimit(imported.offlineLimit);
@@ -211,5 +253,6 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
     $('retrySync').hidden=!connected;$('retrySync').disabled=syncing;
     if(incomplete&&!issue&&!overdue)syncIndicatorTimer=setTimeout(()=>connection(status),remaining);
   }
-  return {arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,minimizeInstagram:()=>prefs.minimizeInstagram,favoriteFolder,updateFavoriteFolders,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
+  const expandSocialEmbed=provider=>typeof prefs.socialEmbeds[provider]==='boolean'?prefs.socialEmbeds[provider]:prefs.expandSocial;
+  return {arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,expandSocial:()=>prefs.expandSocial,expandSocialEmbed,favoriteFolder,updateFavoriteFolders,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
 }
