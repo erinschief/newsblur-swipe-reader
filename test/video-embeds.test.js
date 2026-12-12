@@ -583,8 +583,8 @@ test('hydrateSocialEmbeds populates Instagram preview image and clean caption vi
         json:async()=>({
           url:'https://www.instagram.com/p/TreePost123/',
           title:'Instagram',
-          description:'1,234 likes, 56 comments - bigntoasty on December 10, 2026: "The Red, White...and Blue Wave"',
-          image:'https://scontent.cdninstagram.com/v/t51/tree.jpg',
+          description:'1,234 likes, 56 comments - bigntoasty on December 10, 2026: &quot;The Red, White...and Blue Wave &#x2764;&#xfe0f; &#064;dito&quot;.',
+          image:'https://scontent.cdninstagram.com/v/t51/tree.jpg?oh=abc&amp;oe=123',
           site_name:'Instagram'
         })
       };
@@ -623,10 +623,10 @@ test('hydrateSocialEmbeds populates Instagram preview image and clean caption vi
   assert.equal(calls[0],'https://linkpeek-api.linkpeek.workers.dev/v1/preview?url=https%3A%2F%2Fwww.instagram.com%2Fp%2FTreePost123%2F&key=lp_secret_123');
 
   const [hydrated,fromTitle,loginWall]=body.querySelectorAll('.post-social-card[data-provider="instagram"]');
-  assert.equal(hydrated.querySelector('.post-social-image').getAttribute('src'),'https://scontent.cdninstagram.com/v/t51/tree.jpg');
+  assert.equal(hydrated.querySelector('.post-social-image').getAttribute('src'),'https://scontent.cdninstagram.com/v/t51/tree.jpg?oh=abc&oe=123');
   assert.equal(hydrated.querySelector('.post-social-author').textContent,'@bigntoasty');
-  assert.equal(hydrated.querySelector('.post-social-description').textContent,'The Red, White...and Blue Wave');
-  assert.doesNotMatch(hydrated.textContent,/likes|comments/i);
+  assert.equal(hydrated.querySelector('.post-social-description').textContent,'The Red, White...and Blue Wave ❤️ @dito');
+  assert.doesNotMatch(hydrated.textContent,/likes|comments|&quot;|&#/i);
 
   assert.equal(fromTitle.querySelector('.post-social-image').getAttribute('src'),'https://scontent.cdninstagram.com/v/t51/wharf.jpg');
   assert.equal(fromTitle.querySelector('.post-social-author').textContent,'DC Trees');
