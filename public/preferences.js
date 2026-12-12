@@ -22,7 +22,8 @@ function socialEmbedPreferences(value={}){
 export function preferences(value={}){
   const width=Number(value.width);
   const {expandSocial,socialEmbeds}=socialEmbedPreferences(value);
-  return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable',arrowDirection:value.arrowDirection==='spatial'?'spatial':'swipe',newsletterView:value.newsletterView==='plain'?'plain':'html',expandSocial,socialEmbeds,favoriteFirst:value.favoriteFirst===true,favoriteFolder:savedFolder(value.favoriteFolder)};
+  const linkPeekKey=typeof value.linkPeekKey==='string'?value.linkPeekKey.trim().slice(0,512):'';
+  return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable',arrowDirection:value.arrowDirection==='spatial'?'spatial':'swipe',newsletterView:value.newsletterView==='plain'?'plain':'html',expandSocial,socialEmbeds,linkPeekKey,favoriteFirst:value.favoriteFirst===true,favoriteFolder:savedFolder(value.favoriteFolder)};
 }
 export function debugPreferences(value={}){return {tidyEveryReturn:value?.tidyEveryReturn===true};}
 const backupPrefix='ONDECK1:';
@@ -38,7 +39,7 @@ function readBackup(text){
   if(!data?.preferences||typeof data.debug?.tidyEveryReturn!=='boolean'||!offlineChoices.includes(data.offlineLimit)||
     typeof data.clientId!=='string'||data.clientId.length>512||/[\s<>]/.test(data.clientId))throw new Error(error);
   const prefs=preferences(data.preferences);
-  const addedPreferences=['newsletterView','expandSocial','socialEmbeds','favoriteFirst','favoriteFolder'];
+  const addedPreferences=['newsletterView','expandSocial','socialEmbeds','linkPeekKey','favoriteFirst','favoriteFolder'];
   const sameValue=(key,a,b)=>key==='socialEmbeds'
     ?(b&&typeof b==='object'&&SOCIAL_NETWORKS.every(name=>a[name]===b[name]||(b[name]===undefined&&a[name]===prefs.expandSocial)))
     :a===b;
@@ -74,6 +75,8 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
       const toggle=$('expandSocial-'+name);
       if(toggle)toggle.checked=prefs.socialEmbeds[name];
     }
+    const keyInput=$('linkPeekKey');
+    if(keyInput)keyInput.value=prefs.linkPeekKey;
   }
   function apply(){
     const theme=prefs.theme==='system'?(dark.matches?'dark':'light'):prefs.theme;
@@ -121,17 +124,13 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
       applySocialEmbeds();savePreferences();onSocialDisplayChange();
     };
   }
-  let microlinkKey='';
-  try{microlinkKey=(storage.getItem('fieldnotes.microlinkKey')||'').trim();}catch{microlinkKey='';}
-  const microlinkInput=$('microlinkKey');
-  if(microlinkInput){
-    microlinkInput.value=microlinkKey;
-    microlinkInput.onchange=event=>{
-      microlinkKey=(event.target.value||'').trim();
-      try{
-        if(microlinkKey)storage.setItem('fieldnotes.microlinkKey',microlinkKey);
-        else storage.removeItem?.('fieldnotes.microlinkKey');
-      }catch{/* Keep for this session. */}
+  const linkPeekInput=$('linkPeekKey');
+  if(linkPeekInput){
+    linkPeekInput.value=prefs.linkPeekKey;
+    linkPeekInput.onchange=event=>{
+      prefs=preferences({...prefs,linkPeekKey:event.target.value});
+      linkPeekInput.value=prefs.linkPeekKey;
+      savePreferences();
       onSocialDisplayChange();
     };
   }
@@ -268,5 +267,5 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
     if(incomplete&&!issue&&!overdue)syncIndicatorTimer=setTimeout(()=>connection(status),remaining);
   }
   const expandSocialEmbed=provider=>typeof prefs.socialEmbeds[provider]==='boolean'?prefs.socialEmbeds[provider]:prefs.expandSocial;
-  return {arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,expandSocial:()=>prefs.expandSocial,expandSocialEmbed,microlinkKey:()=>microlinkKey,favoriteFolder,updateFavoriteFolders,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
+  return {arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,expandSocial:()=>prefs.expandSocial,expandSocialEmbed,linkPeekKey:()=>prefs.linkPeekKey,favoriteFolder,updateFavoriteFolders,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
 }

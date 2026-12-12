@@ -275,15 +275,26 @@ test('social embed toggles support universal and per-network expansion and migra
   assert.equal(migrated.api.expandSocialEmbed('instagram'),false);
   assert.equal(migrated.api.expandSocialEmbed('bluesky'),true);
 
-  // Optional Microlink API key persists separately on device and stays out of fieldnotes.preferences
+  // LinkPeek API key persists in preferences and is exported/restored with Settings backups
   const keyStore=new Map(),keyStorage={getItem:k=>keyStore.get(k)||null,setItem:(k,v)=>keyStore.set(k,v),removeItem:k=>keyStore.delete(k)};
-  const withKey=await settings(keyStorage);
-  assert.equal(withKey.api.microlinkKey(),'');
-  withKey.get('microlinkKey').onchange({target:{value:'  ml_test_key  '}});
-  assert.equal(withKey.api.microlinkKey(),'ml_test_key');
-  assert.equal(keyStore.get('fieldnotes.microlinkKey'),'ml_test_key');
-  assert.equal(keyStore.has('fieldnotes.preferences'),false);
-  assert.equal((await settings(keyStorage)).api.microlinkKey(),'ml_test_key');
+  let copiedBackup='';
+  const backupDeps={auth:{getClientId:()=>'',hasSession:()=>false,setClientId:()=>{}},getOfflineLimit:()=>'50',setOfflineLimit:()=>true};
+  const withKey=await settings(keyStorage,{clipboard:{writeText:async text=>{copiedBackup=text;}},backup:backupDeps});
+  assert.equal(withKey.api.linkPeekKey(),'');
+  withKey.get('linkPeekKey').onchange({target:{value:'  lp_test_key_123  '}});
+  assert.equal(withKey.api.linkPeekKey(),'lp_test_key_123');
+  assert.equal(JSON.parse(keyStore.get('fieldnotes.preferences')).linkPeekKey,'lp_test_key_123');
+  assert.equal((await settings(keyStorage)).api.linkPeekKey(),'lp_test_key_123');
+
+  await withKey.get('copyBackup').onclick();
+  assert.match(copiedBackup,/^ONDECK1:/);
+  assert.equal(JSON.parse(copiedBackup.slice('ONDECK1:'.length)).preferences.linkPeekKey,'lp_test_key_123');
+
+  const restoredStore=new Map(),restoredStorage={getItem:k=>restoredStore.get(k)||null,setItem:(k,v)=>restoredStore.set(k,v)};
+  const restoredWithKey=await settings(restoredStorage,{clipboard:{readText:async()=>copiedBackup},backup:backupDeps});
+  await restoredWithKey.get('restoreBackup').onclick();
+  assert.equal(restoredWithKey.api.linkPeekKey(),'lp_test_key_123');
+  assert.equal(restoredWithKey.get('linkPeekKey').value,'lp_test_key_123');
 });
 
 
