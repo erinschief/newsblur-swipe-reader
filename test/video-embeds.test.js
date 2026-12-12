@@ -688,3 +688,59 @@ test('Instagram reel URLs and multi-photo albums are labelled in cards',async()=
   const card=body.querySelector('.post-social-card[data-provider="instagram"]');
   assert.equal(card.querySelector('.post-social-slide').dataset.media,'video');
 });
+
+test('play button vs no play button works across Instagram, X/Twitter, Threads, Bluesky GIFs, and inline video posters',async()=>{
+  const app=await createAppContext({
+    linkPeekKey:'lp_key_1',
+    fetchImpl:async url=>{
+      if(url.includes('IgVideo1')){
+        return {ok:true,json:async()=>({url:'https://www.instagram.com/p/IgVideo1/',type:'video.other',description:'Clip',image:'https://scontent.cdninstagram.com/v/vid.jpg'})};
+      }
+      if(url.includes('IgPhoto2')){
+        return {ok:true,json:async()=>({url:'https://www.instagram.com/p/IgPhoto2/',type:'article',description:'Still',image:'https://scontent.cdninstagram.com/v/still.jpg'})};
+      }
+      if(url.includes('111111')){
+        return {ok:true,json:async()=>({url:'https://x.com/user/status/111111',description:'X vid',image:'https://pbs.twimg.com/ext_tw_video_thumb/111111/pu/img/frame.jpg'})};
+      }
+      if(url.includes('222222')){
+        return {ok:true,json:async()=>({url:'https://x.com/user/status/222222',description:'X gif',image:'https://pbs.twimg.com/tweet_video_thumb/abc.jpg'})};
+      }
+      if(url.includes('333333')){
+        return {ok:true,json:async()=>({url:'https://x.com/user/status/333333',description:'X photo',image:'https://pbs.twimg.com/media/photo.jpg'})};
+      }
+      if(url.includes('ThreadsVid')){
+        return {ok:true,json:async()=>({url:'https://www.threads.net/@u/post/ThreadsVid',type:'video',description:'Threads clip',image:'https://scontent.cdninstagram.com/t/clip.jpg'})};
+      }
+      if(url.includes('3lgif')){
+        return {ok:true,json:async()=>({thread:{post:{author:{handle:'g.bsky.social'},record:{text:'Gif'},embed:{external:{uri:'https://media.tenor.com/abc/fun.gif',thumb:'https://cdn.bsky.app/img/feed_thumbnail/plain/gif.jpeg',title:'fun'}}}}})};
+      }
+      return {ok:true,json:async()=>({thread:{post:{author:{handle:'l.bsky.social'},record:{text:'Link'},embed:{external:{uri:'https://example.com/article',thumb:'https://cdn.bsky.app/img/feed_thumbnail/plain/link.jpeg',title:'Article'}}}}})};
+    }
+  });
+  const body=app.cleanHtml(`
+    <blockquote class="instagram-media" data-instgrm-permalink="https://www.instagram.com/p/IgVideo1/"></blockquote>
+    <blockquote class="instagram-media" data-instgrm-permalink="https://www.instagram.com/p/IgPhoto2/"></blockquote>
+    <blockquote class="twitter-tweet"><a href="https://x.com/user/status/111111">https://x.com/user/status/111111</a></blockquote>
+    <blockquote class="twitter-tweet"><a href="https://x.com/user/status/222222">https://x.com/user/status/222222</a></blockquote>
+    <blockquote class="twitter-tweet"><a href="https://x.com/user/status/333333">https://x.com/user/status/333333</a></blockquote>
+    <blockquote class="text-post-media" data-url="https://www.threads.net/@u/post/ThreadsVid"></blockquote>
+    <blockquote class="bluesky-embed" data-bluesky-uri="at://did:plc:g/app.bsky.feed.post/3lgif"></blockquote>
+    <blockquote class="bluesky-embed" data-bluesky-uri="at://did:plc:l/app.bsky.feed.post/3llink"></blockquote>
+    <blockquote class="twitter-tweet"><video poster="https://pbs.twimg.com/ext_tw_video_thumb/9/frame.jpg"></video><p>Inline vid</p><a href="https://x.com/user/status/999999">Dec 12, 2026</a></blockquote>
+  `);
+  app.hydrate(body);
+  await flush();
+
+  const cards=[...body.querySelectorAll('.post-social-card')];
+  assert.equal(cards.length,9);
+  assert.equal(cards[0].querySelector('.post-social-slide').dataset.media,'video');
+  assert.equal(cards[1].querySelector('.post-social-slide').dataset.media,undefined);
+  assert.equal(cards[1].querySelector('.post-social-kind'),null);
+  assert.equal(cards[2].querySelector('.post-social-slide').dataset.media,'video');
+  assert.equal(cards[3].querySelector('.post-social-slide').dataset.media,'gif');
+  assert.equal(cards[4].querySelector('.post-social-slide').dataset.media,undefined);
+  assert.equal(cards[5].querySelector('.post-social-slide').dataset.media,'video');
+  assert.equal(cards[6].querySelector('.post-social-slide').dataset.media,'gif');
+  assert.equal(cards[7].querySelector('.post-social-slide').dataset.media,undefined);
+  assert.equal(cards[8].querySelector('.post-social-slide').dataset.media,'video');
+});
