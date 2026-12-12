@@ -79,3 +79,70 @@ test('different stories sync independently; later reads wait for unread and only
 test('clearing account state before a queued unread starts prevents sending it with another session',async()=>{
   let sends=0;const writes=createUnreadWrites({send:async()=>{sends++;}});const pending=writes.add('Old account story');writes.clear();await pending;assert.equal(sends,0);assert.equal(writes.active,false);
 });
+
+test('toast entrance uses fill none and dismissal cancels finished or rejected exit animations',async()=>{
+  let entranceOptions;
+  animateUndoToast({offsetHeight:150,animate:(_f,o)=>{entranceOptions=o;return {finished:Promise.resolve()};}});
+  assert.equal(entranceOptions.fill,'none');
+
+  let clock=0,next=0;const timers=new Map(),region=new EventTarget(),activeAnimations=new Set();
+  let rejectNextExit=false;
+  const button={
+    hidden:true,disabled:false,offsetHeight:150,attributes:{},
+    setAttribute(name,value){this.attributes[name]=value;},
+    getAnimations(){return [...activeAnimations];},
+    animate(){
+      const anim={
+        cancelled:false,
+        finished:rejectNextExit?Promise.reject(new Error('Aborted')):Promise.resolve(),
+        cancel(){this.cancelled=true;activeAnimations.delete(this);}
+      };
+      activeAnimations.add(anim);
+      return anim;
+    }
+  };
+  const toast=createUndoToast({
+    button,title:{},subtitle:{},region,onUndo:async()=>{},now:()=>clock,
+    schedule:(fn,ms)=>{const id=++next;timers.set(id,{fn,at:clock+ms});return id;},
+    unschedule:id=>timers.delete(id)
+  });
+
+  // Normal expiration hides the button and cancels the fill-forwards exit animation.
+  toast.show(record());
+  clock+=5000;
+  for(const [id,item]of [...timers]){timers.delete(item.id??id);item.fn();}
+  await Promise.resolve();
+  assert.equal(button.hidden,true);
+  assert.equal(activeAnimations.size,0);
+
+  // Rejected exit animation still hides the button and leaves no lingering animations.
+  rejectNextExit=true;
+  toast.show(record('Sent to bottom of deck'));
+  clock+=5000;
+  for(const [id,item]of [...timers]){timers.delete(id);item.fn();}
+  await Promise.resolve();
+  assert.equal(button.hidden,true);
+  assert.equal(activeAnimations.size,0);
+
+  // Expiring while the document is hidden skips the exit animation and hides immediately.
+  rejectNextExit=false;
+  let animateCalls=0;
+  const hiddenButton={
+    hidden:true,disabled:false,offsetHeight:150,attributes:{},
+    setAttribute(name,value){this.attributes[name]=value;},
+    animate(){animateCalls++;return {finished:Promise.resolve(),cancel(){}};}
+  };
+  const hiddenRegion=Object.assign(new EventTarget(),{visibilityState:'visible'});
+  let hiddenClock=0;
+  const hiddenToast=createUndoToast({
+    button:hiddenButton,title:{},subtitle:{},region:hiddenRegion,onUndo:async()=>{},now:()=>hiddenClock,
+    schedule:()=>1,unschedule:()=>{}
+  });
+  hiddenToast.show(record());
+  assert.equal(animateCalls,1);
+  hiddenRegion.visibilityState='hidden';
+  hiddenClock=6000;
+  hiddenRegion.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(hiddenButton.hidden,true);
+  assert.equal(animateCalls,1,'hidden document must not start an exit animation');
+});
