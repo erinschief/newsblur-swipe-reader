@@ -638,3 +638,20 @@ test('hydrateSocialEmbeds populates Instagram preview image and clean caption vi
 });
 
 
+
+test('Verge-style iframely Bluesky embeds (empty link inside wrapper figure) become a single social card',async()=>{
+  const app=await createAppContext({fetchImpl:async()=>({ok:false})});
+  const body=app.cleanHtml(`
+    <p>Cranksy is a new Bluesky client.</p>
+    <figure class="wp-block-embed is-provider-bluesky-social"><div class="wp-block-embed__wrapper">
+      <div class="iframely-embed"><div class="iframely-responsive" style="padding-bottom: 56.25%;"><a href="https://bsky.app/profile/ricobeck.bsky.social/post/3n46t7bk7es2q" data-iframely-url="https://iframely.net/api/iframe?url=x"></a></div></div>
+      <script async src="//iframely.net/embed.js"></script>
+    </div></figure>
+    <p>After.</p>
+  `);
+  const cards=body.querySelectorAll('.post-social-card[data-provider="bluesky"],.post-video-link[data-social-embed="true"]');
+  assert.equal(cards.length,1);
+  assert.equal(body.querySelectorAll('figure').length,1);
+  assert.equal(Boolean(body.querySelector('.iframely-embed')),false);
+  assert.equal(cards[0].querySelector('.post-social-footer').getAttribute('href'),'https://bsky.app/profile/ricobeck.bsky.social/post/3n46t7bk7es2q');
+});
