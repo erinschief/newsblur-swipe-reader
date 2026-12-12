@@ -274,6 +274,16 @@ test('social embed toggles support universal and per-network expansion and migra
   const migrated=await settings({getItem:key=>key==='fieldnotes.preferences'?JSON.stringify({minimizeInstagram:true}):null,setItem:()=>{}});
   assert.equal(migrated.api.expandSocialEmbed('instagram'),false);
   assert.equal(migrated.api.expandSocialEmbed('bluesky'),true);
+
+  // Optional Microlink API key persists separately on device and stays out of fieldnotes.preferences
+  const keyStore=new Map(),keyStorage={getItem:k=>keyStore.get(k)||null,setItem:(k,v)=>keyStore.set(k,v),removeItem:k=>keyStore.delete(k)};
+  const withKey=await settings(keyStorage);
+  assert.equal(withKey.api.microlinkKey(),'');
+  withKey.get('microlinkKey').onchange({target:{value:'  ml_test_key  '}});
+  assert.equal(withKey.api.microlinkKey(),'ml_test_key');
+  assert.equal(keyStore.get('fieldnotes.microlinkKey'),'ml_test_key');
+  assert.equal(keyStore.has('fieldnotes.preferences'),false);
+  assert.equal((await settings(keyStorage)).api.microlinkKey(),'ml_test_key');
 });
 
 

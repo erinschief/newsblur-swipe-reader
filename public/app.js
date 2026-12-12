@@ -2068,12 +2068,37 @@ function extractMastodonPostData(payload){
   }
   return {author,description,images};
 }
+const microlinkGenericImage=/(?:\/rsrc\.php|\/static\/images\/ico\/|instagram[-_.]?logo|twitter[-_.]?logo|x[-_.]?logo|favicon)/i;
+const microlinkLoginBoilerplate=/^(?:create an account or log in to instagram|log in to (?:instagram|x|twitter|threads)|sign up for (?:instagram|x|twitter|threads))/i;
+const instagramOgDescription=/^(?:[\d,.km]+\s+likes?,?\s*(?:[\d,.km]+\s+comments?)?\s*[-–—]\s*)?([a-z0-9._]+)\s+on\s+[a-z]{3,9}\s+\d{1,2},\s+\d{4}\s*:\s*["“]?([\s\S]*?)["”]?\s*$/i;
+function extractMicrolinkData(payload,provider){
+  if(payload?.status!=='success'||!payload.data)return null;
+  const raw=payload.data;
+  let author=typeof raw.author==='string'?raw.author.trim():'';
+  if(/^(?:instagram|x|twitter|threads)$/i.test(author))author='';
+  let description=typeof raw.description==='string'?raw.description.replace(/\s+/g,' ').trim():'';
+  if(microlinkLoginBoilerplate.test(description))description='';
+  if(provider==='instagram'&&description){
+    const og=description.match(instagramOgDescription);
+    if(og){
+      if(!author)author='@'+og[1];
+      description=og[2].trim();
+    }
+  }
+  const images=[];
+  const imgUrl=webUrl(raw.image?.url);
+  if(imgUrl?.protocol==='https:'&&!microlinkGenericImage.test(imgUrl.href)){
+    images.push({src:imgUrl.href,alt:''});
+  }
+  if(!author&&!description&&!images.length)return null;
+  return {author,description,images};
+}
 function hydrateSocialEmbeds(body){
   if(appUpdating||!navigator.onLine||document.visibilityState==='hidden')return;
   for(const el of body.querySelectorAll?.('[data-social-embed="true"]')||[]){
     const parts=postSocialCards.get(el);
     if(!parts||requestedSocialCards.has(el))continue;
-    let key='',endpoint='',parse=null;
+    let key='',endpoint='',parse=null,headers;
     if(parts.provider==='bluesky'&&parts.actor&&parts.rkey){
       key=`bluesky:${parts.actor}:${parts.rkey}`;
       endpoint='https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?'+
@@ -2083,11 +2108,19 @@ function hydrateSocialEmbeds(body){
       key=`mastodon:${parts.host}:${parts.statusId}`;
       endpoint=`https://${parts.host}/api/v1/statuses/${parts.statusId}`;
       parse=extractMastodonPostData;
+    }else if(['instagram','twitter','threads'].includes(parts.provider)&&parts.url&&(!parts.images?.length||!parts.description)){
+      const apiKey=settings.microlinkKey?.()||'';
+      key=`og:${parts.provider}:${parts.url}:${apiKey?'key':'free'}`;
+      endpoint=(apiKey?'https://pro.microlink.io?':'https://api.microlink.io?')+new URLSearchParams({url:parts.url});
+      if(apiKey)headers={'x-api-key':apiKey};
+      parse=payload=>extractMicrolinkData(payload,parts.provider);
     }else continue;
     requestedSocialCards.add(el);
     if(!socialMetadata.has(key)){
       if(socialMetadata.size>=64)socialMetadata.delete(socialMetadata.keys().next().value);
-      socialMetadata.set(key,fetch(endpoint,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8000)}).then(async response=>{
+      const options={credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8000)};
+      if(headers)options.headers=headers;
+      socialMetadata.set(key,fetch(endpoint,options).then(async response=>{
         if(!response.ok)throw new Error('Social metadata unavailable.');
         return parse(await response.json());
       }).catch(()=>{socialMetadata.delete(key);return null;}));
