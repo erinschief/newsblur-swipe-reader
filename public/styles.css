@@ -919,6 +919,45 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   object-fit:cover;
   border-radius:0;
 }
+.post-social-slide { position:relative; }
+.post-social-kind {
+  position:absolute;
+  inset-inline-end:10px;
+  inset-block-start:10px;
+  display:grid;
+  place-items:center;
+  min-width:30px;
+  height:30px;
+  padding-inline:8px;
+  border-radius:15px;
+  color:white;
+  background:#171717cf;
+  font:700 11px/1 system-ui,sans-serif;
+  letter-spacing:.04em;
+  pointer-events:none;
+}
+.post-social-slide[data-media="video"] .post-social-kind {
+  inset:50% auto auto 50%;
+  width:52px;
+  height:52px;
+  padding:0;
+  border-radius:50%;
+  transform:translate(-50%,-50%);
+}
+.post-social-kind svg { width:20px; height:20px; margin-inline-start:2px; }
+.post-video-kind {
+  position:absolute;
+  inset-inline-start:5px;
+  inset-block-start:5px;
+  padding:3px 7px;
+  border-radius:10px;
+  color:white;
+  background:#171717cf;
+  font:700 10px/1.2 system-ui,sans-serif;
+  letter-spacing:.04em;
+  text-transform:uppercase;
+}
+.post-video-kind[hidden] { display:none; }
 .post-social-dots {
   position:absolute;
   inset-inline:0;

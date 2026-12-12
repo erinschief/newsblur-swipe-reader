@@ -1884,6 +1884,18 @@ function formatVideoLink(link,{provider='youtube',videoId,hash,title,channel,pos
   details.append(titleLine,channelLine);link.replaceChildren(preview,details);
   postVideoLinks.set(link,{provider,videoId,hash,thumbnail,titleLine,channelLine});
 }
+const socialReelPath=/^\/(?:[^/]+\/)?(?:reels?|tv)\//i;
+function markSocialReel(url,images){
+  const parsed=webUrl(url);
+  if(!parsed||!images?.length||!socialReelPath.test(parsed.pathname)||images[0].kind)return images;
+  return images.map((item,index)=>index===0?{...item,kind:'video'}:item);
+}
+function socialMediaLabel(images){
+  const kind=images?.find(item=>item.kind)?.kind;
+  if(kind==='video')return 'Video';
+  if(kind==='gif')return 'GIF';
+  return images?.length>1?images.length+' photos':'';
+}
 function buildSocialMedia(images,providerName){
   const media=document.createElement('div');
   media.className='post-social-media';
@@ -1895,7 +1907,7 @@ function buildSocialMedia(images,providerName){
   const track=document.createElement('div');
   track.className='post-social-track';
   track.setAttribute('role','region');
-  track.setAttribute('aria-label',isAlbum?`${providerName} album`:`${providerName} photo`);
+  track.setAttribute('aria-label',isAlbum?`${providerName} album`:images[0]?.kind==='video'?`${providerName} video`:images[0]?.kind==='gif'?`${providerName} GIF`:`${providerName} photo`);
   if(isAlbum)track.tabIndex=0;
   const slides=[];
   let failed=0;
@@ -1912,6 +1924,13 @@ function buildSocialMedia(images,providerName){
       if(++failed>=images.length)media.hidden=true;
     },{once:true});
     slide.append(img);
+    if(item.kind){
+      slide.dataset.media=item.kind;
+      const mark=document.createElement('span');
+      mark.className='post-social-kind';mark.setAttribute('aria-hidden','true');
+      mark.innerHTML=item.kind==='video'?'<svg viewBox="0 0 10 10" fill="currentColor"><path d="M2.5 1.5 8.5 5 2.5 8.5Z"/></svg>':'GIF';
+      slide.append(mark);
+    }
     slides.push(slide);
     track.append(slide);
   }
@@ -1956,18 +1975,24 @@ function formatCompactSocialLink(link,data){
   thumbnail.loading='lazy';thumbnail.decoding='async';thumbnail.referrerPolicy='no-referrer';
   thumbnail.width=320;thumbnail.height=180;
   thumbnail.addEventListener('error',()=>{thumbnail.hidden=true;});
-  if(images[0]?.src)thumbnail.src=images[0].src;
+  const marked=markSocialReel(url,images);
+  if(marked[0]?.src)thumbnail.src=marked[0].src;
   else thumbnail.hidden=true;
   preview.prepend(thumbnail);
+  const kindChip=document.createElement('span');kindChip.className='post-video-kind';
+  const label=socialMediaLabel(marked);
+  kindChip.textContent=label;kindChip.hidden=!label;
+  preview.append(kindChip);
   const details=document.createElement('span');
   const titleLine=document.createElement('span'),channelLine=document.createElement('span');
   titleLine.className='post-video-title';titleLine.textContent=description||info.fallback;
   channelLine.className='post-video-channel';channelLine.textContent=author||info.name;
   details.append(titleLine,channelLine);link.replaceChildren(preview,details);
-  postSocialCards.set(link,{...data,mode:'compact',info,thumbnail,titleLine,channelLine});
+  postSocialCards.set(link,{...data,mode:'compact',info,thumbnail,kindChip,titleLine,channelLine});
 }
 function formatSocialCard(card,data){
-  const {provider='social',url,author,description,images=[]}=data;
+  const {provider='social',url,author,description}=data;
+  const images=markSocialReel(url,data.images||[]);
   const info=socialProviders[provider]||socialProviders.social;
   card.className='post-social-card';
   card.dataset.provider=provider;
@@ -2047,15 +2072,15 @@ function extractBlueskyPostData(payload){
   const author=displayName&&handle?`${displayName} (@${handle})`:(handle?'@'+handle:displayName);
   const description=typeof post.record?.text==='string'?post.record.text.trim():'';
   const images=[],seen=new Set();
-  const pushImg=(src,alt='')=>{
+  const pushImg=(src,alt='',kind='')=>{
     const u=webUrl(src);
-    if(u?.protocol==='https:'&&!seen.has(u.href)){seen.add(u.href);images.push({src:u.href,alt:String(alt||'').trim()});}
+    if(u?.protocol==='https:'&&!seen.has(u.href)){seen.add(u.href);images.push({src:u.href,alt:String(alt||'').trim(),...(kind?{kind}:{})});}
   };
   const embed=post.embed;
   const imageList=embed?.images||embed?.media?.images||[];
   for(const item of imageList)pushImg(item?.fullsize||item?.thumb,item?.alt);
-  if(!images.length&&embed?.thumbnail)pushImg(embed.thumbnail,embed.alt);
-  if(!images.length&&embed?.media?.thumbnail)pushImg(embed.media.thumbnail,embed.media.alt);
+  if(!images.length&&embed?.thumbnail)pushImg(embed.thumbnail,embed.alt,'video');
+  if(!images.length&&embed?.media?.thumbnail)pushImg(embed.media.thumbnail,embed.media.alt,'video');
   if(!images.length&&embed?.external?.thumb)pushImg(embed.external.thumb,embed.external.title);
   return {author,description,images};
 }
@@ -2071,9 +2096,9 @@ function extractMastodonPostData(payload){
   }
   const images=[],seen=new Set();
   for(const att of payload.media_attachments||[]){
-    if(att?.type!=='image'&&att?.type!=='gifv')continue;
-    const u=webUrl(att.url||att.preview_url);
-    if(u?.protocol==='https:'&&!seen.has(u.href)){seen.add(u.href);images.push({src:u.href,alt:String(att.description||'').trim()});}
+    if(!['image','gifv','video'].includes(att?.type))continue;
+    const u=webUrl(att.type==='image'?att.url||att.preview_url:att.preview_url||att.url);
+    if(u?.protocol==='https:'&&!seen.has(u.href)){seen.add(u.href);images.push({src:u.href,alt:String(att.description||'').trim(),...(att.type==='image'?{}:{kind:att.type==='gifv'?'gif':'video'})});}
   }
   return {author,description,images};
 }
@@ -2158,13 +2183,16 @@ function hydrateSocialEmbeds(body){
         return parse(await response.json());
       }).catch(()=>{socialMetadata.delete(key);return null;}));
     }
-    socialMetadata.get(key).then(data=>{
-      if(!data)return;
+    socialMetadata.get(key).then(loaded=>{
+      if(!loaded)return;
+      const data={...loaded,images:markSocialReel(parts.url,loaded.images)};
       if(parts.mode==='compact'){
         if(data.description)parts.titleLine.textContent=data.description;
         if(data.author)parts.channelLine.textContent=data.author;
         if(data.images[0]?.src&&(!parts.thumbnail.getAttribute('src')||parts.thumbnail.hidden)){
           parts.thumbnail.hidden=false;parts.thumbnail.src=data.images[0].src;
+          const label=socialMediaLabel(data.images);
+          if(label&&parts.kindChip){parts.kindChip.textContent=label;parts.kindChip.hidden=false;}
         }
       }else{
         if(data.author)parts.authorLine.textContent=data.author;
