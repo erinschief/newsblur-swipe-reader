@@ -534,3 +534,31 @@ test('hydrateVideoLinks queries official YouTube oEmbed first, falls back to noe
   assert.equal(retryCard.querySelector('.post-video-title').textContent,'Recovered After Retry');
   assert.equal(retryCard.querySelector('.post-video-channel').textContent,'jawed');
 });
+
+test('Bluesky embeds work after class stripping, with [image or embed], URL-encoded DIDs, Media tags, and standalone links',async()=>{
+  const app=await createAppContext();
+  const body=app.cleanHtml(`
+    <blockquote>
+      <p>Playing with Cranksy on Playdate! <a href="https://bsky.app/profile/did%3Aplc%3Acranksy123/post/3lbxyz123">[image or embed]</a></p>
+      &mdash; Cranksy (<a href="https://bsky.app/profile/did%3Aplc%3Acranksy123">@cranksy.bsky.social</a>)
+      <a href="https://bsky.app/profile/did%3Aplc%3Acranksy123/post/3lbxyz123">December 11, 2026 at 10:00 AM</a>
+    </blockquote>
+    <p>[Media: https://bsky.app/profile/cranksy.bsky.social/post/3lbxyz456]</p>
+    <p><a href="https://bsky.app/profile/cranksy.bsky.social/post/3lbxyz789">View post on Bluesky</a></p>
+    <blockquote><p>As noted in <a href="https://bsky.app/profile/author.bsky.social/post/3quote">this thread</a>, normal editorial quotes stay blockquotes.</p></blockquote>
+  `,'https://www.theverge.com/tech/1054764/cranksy-bluesky-mastodon-client-panic-playdate-crank-handheld','verge-quick');
+
+  const cards=[...body.querySelectorAll('.post-social-card[data-provider="bluesky"]')];
+  assert.equal(cards.length,3);
+
+  assert.equal(cards[0].querySelector('.post-social-author').textContent,'Cranksy (@cranksy.bsky.social)');
+  assert.equal(cards[0].querySelector('.post-social-description').textContent,'Playing with Cranksy on Playdate!');
+  assert.equal(cards[0].querySelector('.post-social-footer').getAttribute('href'),'https://bsky.app/profile/did:plc:cranksy123/post/3lbxyz123');
+
+  assert.equal(cards[1].querySelector('.post-social-footer').getAttribute('href'),'https://bsky.app/profile/cranksy.bsky.social/post/3lbxyz456');
+  assert.equal(cards[2].querySelector('.post-social-footer').getAttribute('href'),'https://bsky.app/profile/cranksy.bsky.social/post/3lbxyz789');
+
+  // Normal editorial blockquote mentioning a Bluesky link inline is preserved as a blockquote
+  assert.equal(body.querySelectorAll('blockquote').length,1);
+});
+
