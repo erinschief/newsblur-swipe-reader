@@ -877,11 +877,11 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   background:#171717cf;
 }
 .post-video-play svg { width:10px; height:10px; }
-.post-video-link:is([data-provider="vimeo"],[data-provider="instagram"]) .post-video-play svg { width:11px; height:11px; }
+.post-video-link:is([data-provider="vimeo"],[data-social-embed="true"]) .post-video-play svg { width:11px; height:11px; }
 .post-video-title,.post-source-title { display:block; overflow-wrap:anywhere; }
-.post-video-link[data-provider="instagram"] .post-video-title { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.post-video-link[data-social-embed="true"] .post-video-title { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .post-video-channel,.post-source-publisher { display:block; margin-block-start:3px; color:var(--muted); font-size:12px; font-weight:400; overflow-wrap:anywhere; }
-.body .post-instagram-card {
+.body .post-social-card {
   margin:10px 0 14px;
   border:1px solid var(--line);
   border-radius:min(14px,var(--article-radius));
@@ -889,11 +889,11 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   color:var(--ink);
   overflow:hidden;
 }
-.post-instagram-media {
+.post-social-media {
   position:relative;
   background:var(--field);
 }
-.post-instagram-track {
+.post-social-track {
   display:flex;
   overflow-x:auto;
   scroll-snap-type:x mandatory;
@@ -903,14 +903,14 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   overscroll-behavior-x:contain;
   touch-action:pan-x pan-y;
 }
-.post-instagram-track::-webkit-scrollbar { display:none; }
-.post-instagram-slide {
+.post-social-track::-webkit-scrollbar { display:none; }
+.post-social-slide {
   flex:0 0 100%;
   width:100%;
   scroll-snap-align:start;
   scroll-snap-stop:always;
 }
-.body .post-instagram-image {
+.body .post-social-image {
   display:block;
   width:100%;
   height:auto;
@@ -919,7 +919,7 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   object-fit:cover;
   border-radius:0;
 }
-.post-instagram-dots {
+.post-social-dots {
   position:absolute;
   inset-inline:0;
   inset-block-end:10px;
@@ -928,7 +928,7 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   gap:5px;
   pointer-events:none;
 }
-.post-instagram-dot {
+.post-social-dot {
   width:6px;
   height:6px;
   border-radius:50%;
@@ -936,11 +936,11 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   box-shadow:0 1px 2px #00000059;
   transition:transform 160ms ease,background-color 160ms ease;
 }
-.post-instagram-dot.active {
+.post-social-dot.active {
   background:#fff;
   transform:scale(1.25);
 }
-.body .post-instagram-footer {
+.body .post-social-footer {
   display:block;
   padding:12px 14px;
   color:var(--ink);
@@ -948,12 +948,12 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   text-decoration:none;
   white-space:normal;
 }
-.post-instagram-header {
+.post-social-header {
   display:flex;
   align-items:center;
   gap:7px;
 }
-.post-instagram-badge {
+.post-social-badge {
   display:grid;
   place-items:center;
   flex:none;
@@ -961,14 +961,14 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   height:16px;
   color:var(--muted);
 }
-.post-instagram-badge svg { width:15px; height:15px; }
-.post-instagram-author {
+.post-social-badge svg { width:15px; height:15px; }
+.post-social-author {
   font-weight:600;
   font-size:13.5px;
   line-height:1.3;
   overflow-wrap:anywhere;
 }
-.post-instagram-description {
+.post-social-description {
   display:block;
   margin-block-start:6px;
   color:var(--ink);
@@ -977,9 +977,14 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   white-space:pre-line;
   overflow-wrap:anywhere;
 }
-.post-instagram-fallback {
+.post-social-fallback {
   color:var(--muted);
   font-size:13px;
+}
+.social-embed-networks {
+  margin-top:4px;
+  padding-inline-start:12px;
+  border-inline-start:2px solid var(--line);
 }
 .body .image-join-before { margin-block-start:0; }
 .body .image-join-after { margin-block-end:0; }

@@ -212,7 +212,7 @@ test('connected account settings and Add Feed start collapsed while remaining se
   const appearanceIndex=settingsDialog.indexOf('<h3>Appearance</h3>');
   assert.ok(newsBlurIndex<newsBlurCloseIndex&&newsBlurCloseIndex<addFeedIndex&&addFeedIndex<raindropIndex&&raindropIndex<appearanceIndex,'Add Feed should sit directly underneath NewsBlur, followed by Raindrop and the remaining settings');
 
-  for(const heading of ['Appearance','Reading layout','Reading order','Offline reading','Debug','Settings backup']){
+  for(const heading of ['Appearance','Reading layout','Social embeds','Reading order','Offline reading','Debug','Settings backup']){
     assert.match(settingsDialog,new RegExp(`<section class="settings-section"[^>]*>\\s*<h3[^>]*>${heading}<\\/h3>`));
   }
 
@@ -244,17 +244,36 @@ test('NewsBlur account section indicator reflects disconnected, syncing, connect
   assert.equal(status(),'connected');assert.equal(label(),'Up to date');
 });
 
-test('minimizeInstagram defaults off, persists locally, and restores cleanly on reload',async()=>{
+test('social embed toggles support universal and per-network expansion and migrate legacy minimizeInstagram',async()=>{
   const saved=new Map(),storage={getItem:key=>saved.get(key)||null,setItem:(key,value)=>saved.set(key,value)};
   const first=await settings(storage);
-  assert.equal(first.api.minimizeInstagram(),false);
-  assert.equal(first.get('minimizeInstagram').checked,false);
-  first.get('minimizeInstagram').onchange({target:{checked:true}});
-  assert.equal(first.api.minimizeInstagram(),true);
-  assert.equal(JSON.parse(saved.get('fieldnotes.preferences')).minimizeInstagram,true);
+  assert.equal(first.api.expandSocial(),true);
+  assert.equal(first.api.expandSocialEmbed('bluesky'),true);
+  assert.equal(first.api.expandSocialEmbed('instagram'),true);
+  assert.equal(first.get('expandSocial').checked,true);
+  assert.equal(first.get('expandSocial').indeterminate,false);
+
+  // Turning off one network keeps others expanded and marks universal switch indeterminate
+  first.get('expandSocial-instagram').onchange({target:{checked:false}});
+  assert.equal(first.api.expandSocialEmbed('instagram'),false);
+  assert.equal(first.api.expandSocialEmbed('bluesky'),true);
+  assert.equal(first.get('expandSocial').checked,false);
+  assert.equal(first.get('expandSocial').indeterminate,true);
+
+  // Universal toggle off collapses all networks
+  first.get('expandSocial').onchange({target:{checked:false}});
+  assert.equal(first.api.expandSocialEmbed('bluesky'),false);
+  assert.equal(first.api.expandSocialEmbed('instagram'),false);
+  assert.equal(first.get('expandSocial-bluesky').checked,false);
+
   const reloaded=await settings(storage);
-  assert.equal(reloaded.api.minimizeInstagram(),true);
-  assert.equal(reloaded.get('minimizeInstagram').checked,true);
+  assert.equal(reloaded.api.expandSocialEmbed('bluesky'),false);
+  assert.equal(reloaded.api.expandSocialEmbed('instagram'),false);
+
+  // Legacy minimizeInstagram migrates cleanly to instagram=false while keeping other networks expanded
+  const migrated=await settings({getItem:key=>key==='fieldnotes.preferences'?JSON.stringify({minimizeInstagram:true}):null,setItem:()=>{}});
+  assert.equal(migrated.api.expandSocialEmbed('instagram'),false);
+  assert.equal(migrated.api.expandSocialEmbed('bluesky'),true);
 });
 
 

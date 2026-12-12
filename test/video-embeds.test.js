@@ -19,7 +19,8 @@ import {parseDocument} from '../public/vendor/defuddle.js';
 
 const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
 
-async function createAppContext({fetchImpl,minimizeInstagram=false}={}){
+async function createAppContext({fetchImpl,expandSocialEmbed=()=>true}={}){
+  const expandFn=typeof expandSocialEmbed==='function'?expandSocialEmbed:provider=>expandSocialEmbed[provider]??true;
   const liveDoc=parseDocument('<!doctype html><html><body></body></html>','https://reader.example/');
   const nodes=new Map();
   const get=id=>{
@@ -51,7 +52,7 @@ async function createAppContext({fetchImpl,minimizeInstagram=false}={}){
     api:()=>new Promise(()=>{}),
     configureAuth:()=>{},
     createAuth:()=>({hasSession:()=>false}),
-    initSettings:()=>({arrowDirection:()=>'swipe',minimizeInstagram:()=>minimizeInstagram,favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}}),
+    initSettings:()=>({arrowDirection:()=>'swipe',expandSocialEmbed:expandFn,favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}}),
     window:page,
     document:docProxy,
     navigator:{onLine:true},
@@ -216,14 +217,19 @@ test('hasFeedVideo recognizes Vimeo iframes, figures, and data-vimeo-id embeds',
   assert.equal(app.run(`hasFeedVideo({story_content:'<p>Just text</p>',story_permalink:'https://example.test/4'})`),false);
 });
 
-test('mediaDestination parses Instagram post, reel, user-prefixed, embed, and short URLs',async()=>{
+test('mediaDestination parses Instagram, Bluesky, X/Twitter, Threads, and Mastodon post URLs',async()=>{
   const app=await createAppContext();
   const cases=[
-    ['https://www.instagram.com/p/C8abc123/?utm_source=ig_embed',{url:'https://www.instagram.com/p/C8abc123/',label:'View post on Instagram',instagram:{shortcode:'C8abc123',author:''}}],
-    ['https://www.instagram.com/natgeo/p/C8abc123/',{url:'https://www.instagram.com/p/C8abc123/',label:'View post on Instagram',instagram:{shortcode:'C8abc123',author:'@natgeo'}}],
-    ['https://www.instagram.com/reels/D1xyz999/',{url:'https://www.instagram.com/reel/D1xyz999/',label:'View post on Instagram',instagram:{shortcode:'D1xyz999',author:''}}],
-    ['https://www.instagram.com/p/C8abc123/embed/captioned/',{url:'https://www.instagram.com/p/C8abc123/',label:'View post on Instagram',instagram:{shortcode:'C8abc123',author:''}}],
-    ['https://instagr.am/p/C8abc123/',{url:'https://www.instagram.com/p/C8abc123/',label:'View post on Instagram',instagram:{shortcode:'C8abc123',author:''}}],
+    ['https://www.instagram.com/p/C8abc123/?utm_source=ig_embed',{url:'https://www.instagram.com/p/C8abc123/',label:'View post on Instagram',social:{provider:'instagram',shortcode:'C8abc123',author:''}}],
+    ['https://www.instagram.com/natgeo/p/C8abc123/',{url:'https://www.instagram.com/p/C8abc123/',label:'View post on Instagram',social:{provider:'instagram',shortcode:'C8abc123',author:'@natgeo'}}],
+    ['https://www.instagram.com/reels/D1xyz999/',{url:'https://www.instagram.com/reel/D1xyz999/',label:'View post on Instagram',social:{provider:'instagram',shortcode:'D1xyz999',author:''}}],
+    ['https://www.instagram.com/p/C8abc123/embed/captioned/',{url:'https://www.instagram.com/p/C8abc123/',label:'View post on Instagram',social:{provider:'instagram',shortcode:'C8abc123',author:''}}],
+    ['https://instagr.am/p/C8abc123/',{url:'https://www.instagram.com/p/C8abc123/',label:'View post on Instagram',social:{provider:'instagram',shortcode:'C8abc123',author:''}}],
+    ['https://bsky.app/profile/cranksy.app/post/3lbxyz123',{url:'https://bsky.app/profile/cranksy.app/post/3lbxyz123',label:'View post on Bluesky',social:{provider:'bluesky',actor:'cranksy.app',rkey:'3lbxyz123',author:'@cranksy.app'}}],
+    ['https://embed.bsky.app/embed/did:plc:abc123/app.bsky.feed.post/3lbxyz123',{url:'https://bsky.app/profile/did:plc:abc123/post/3lbxyz123',label:'View post on Bluesky',social:{provider:'bluesky',actor:'did:plc:abc123',rkey:'3lbxyz123',author:''}}],
+    ['https://x.com/playdate/status/1234567890123456789',{url:'https://x.com/playdate/status/1234567890123456789',label:'View post on X',social:{provider:'twitter',statusId:'1234567890123456789',author:'@playdate'}}],
+    ['https://www.threads.net/@panic/post/C9xyz123',{url:'https://www.threads.net/@panic/post/C9xyz123',label:'View post on Threads',social:{provider:'threads',shortcode:'C9xyz123',author:'@panic'}}],
+    ['https://mastodon.social/@panic/113456789012345678',{url:'https://mastodon.social/@panic/113456789012345678',label:'View post on Mastodon',social:{provider:'mastodon',host:'mastodon.social',statusId:'113456789012345678',author:'@panic@mastodon.social'}}],
     ['https://www.instagram.com/explore/',null],
     ['https://www.instagram.com/natgeo/',null]
   ];
@@ -250,34 +256,34 @@ test('Instagram album embeds render full-width swipeable carousel with only desc
       </div>
     </blockquote>
   `);
-  const card=body.querySelector('.post-instagram-card');
+  const card=body.querySelector('.post-social-card');
   assert.ok(card);
   assert.equal(card.dataset.provider,'instagram');
 
-  const media=card.querySelector('.post-instagram-media');
+  const media=card.querySelector('.post-social-media');
   assert.equal(media.dataset.carousel,'true');
   assert.equal(media.dataset.swipeIgnore,'true');
 
-  const imgs=[...card.querySelectorAll('.post-instagram-image')];
+  const imgs=[...card.querySelectorAll('.post-social-image')];
   assert.deepEqual(imgs.map(img=>img.getAttribute('src')),[
     'https://cdn.example/ig/slide1.jpg',
     'https://cdn.example/ig/slide2.jpg',
     'https://cdn.example/ig/slide3.jpg'
   ]);
 
-  const dots=[...card.querySelectorAll('.post-instagram-dot')];
+  const dots=[...card.querySelectorAll('.post-social-dot')];
   assert.equal(dots.length,3);
   assert.equal(dots[0].classList.contains('active'),true);
   assert.equal(dots[1].classList.contains('active'),false);
 
-  const footer=card.querySelector('.post-instagram-footer');
+  const footer=card.querySelector('.post-social-footer');
   assert.equal(footer.getAttribute('href'),'https://www.instagram.com/p/C8abc123/');
-  assert.equal(card.querySelector('.post-instagram-author').textContent,'Jane Doe (@hikerjane)');
-  assert.equal(card.querySelector('.post-instagram-description').textContent,'Morning light over Mount Rainier.');
+  assert.equal(card.querySelector('.post-social-author').textContent,'Jane Doe (@hikerjane)');
+  assert.equal(card.querySelector('.post-social-description').textContent,'Morning light over Mount Rainier.');
   assert.doesNotMatch(card.textContent,/likes|comments|Great shot|View this post/i);
 });
 
-test('single-image and image-less Instagram embeds render cleanly without carousel controls',async()=>{
+test('single-image and image-less social embeds render cleanly without carousel controls',async()=>{
   const app=await createAppContext();
   const body=app.cleanHtml(`
     <figure data-provider="instagram" data-url="https://www.instagram.com/natgeo/p/Single123/">
@@ -286,20 +292,92 @@ test('single-image and image-less Instagram embeds render cleanly without carous
     </figure>
     <iframe src="https://www.instagram.com/p/NoImg456/embed/captioned/" title="Instagram embed"></iframe>
   `);
-  const cards=[...body.querySelectorAll('.post-instagram-card')];
+  const cards=[...body.querySelectorAll('.post-social-card')];
   assert.equal(cards.length,2);
 
   const [single,noImg]=cards;
-  assert.equal(single.querySelectorAll('.post-instagram-image').length,1);
-  assert.equal(single.querySelector('.post-instagram-media').dataset.carousel,undefined);
-  assert.equal(single.querySelector('.post-instagram-media').dataset.swipeIgnore,undefined);
-  assert.equal(single.querySelector('.post-instagram-dots'),null);
-  assert.equal(single.querySelector('.post-instagram-author').textContent,'@natgeo');
-  assert.equal(single.querySelector('.post-instagram-description').textContent,'Glacier calving at dawn.');
+  assert.equal(single.querySelectorAll('.post-social-image').length,1);
+  assert.equal(single.querySelector('.post-social-media').dataset.carousel,undefined);
+  assert.equal(single.querySelector('.post-social-media').dataset.swipeIgnore,undefined);
+  assert.equal(single.querySelector('.post-social-dots'),null);
+  assert.equal(single.querySelector('.post-social-author').textContent,'@natgeo');
+  assert.equal(single.querySelector('.post-social-description').textContent,'Glacier calving at dawn.');
 
-  assert.equal(noImg.querySelector('.post-instagram-media'),null);
-  assert.equal(noImg.querySelector('.post-instagram-author').textContent,'Instagram');
-  assert.equal(noImg.querySelector('.post-instagram-description').textContent,'View post on Instagram');
+  assert.equal(noImg.querySelector('.post-social-media'),null);
+  assert.equal(noImg.querySelector('.post-social-author').textContent,'Instagram');
+  assert.equal(noImg.querySelector('.post-social-description').textContent,'View post on Instagram');
+});
+
+test('Bluesky embeds hydrate live post text, author, and swipeable photo albums in expanded and compact modes',async()=>{
+  const requests=[];
+  const mockFetch=async(url)=>{
+    requests.push(url);
+    return {
+      ok:true,
+      json:async()=>({
+        thread:{
+          post:{
+            author:{displayName:'Cranksy',handle:'cranksy.bsky.social'},
+            record:{text:'Scroll Bluesky with the Playdate crank!'},
+            embed:{
+              images:[
+                {fullsize:'https://cdn.bsky.app/img/feed_fullsize/slide1.jpg',alt:'Playdate photo 1'},
+                {fullsize:'https://cdn.bsky.app/img/feed_fullsize/slide2.jpg',alt:'Playdate photo 2'}
+              ]
+            }
+          }
+        }
+      })
+    };
+  };
+
+  // Expanded Bluesky embed (like The Verge article)
+  const expanded=await createAppContext({fetchImpl:mockFetch,expandSocialEmbed:{bluesky:true,instagram:false}});
+  const body=expanded.cleanHtml(`
+    <blockquote class="bluesky-embed" data-bluesky-uri="at://did:plc:cranksy123/app.bsky.feed.post/3lbxyz123">
+      <p lang="en">Scroll Bluesky with the Playdate crank!</p>
+      &mdash; Cranksy (@cranksy.bsky.social) <a href="https://bsky.app/profile/did:plc:cranksy123/post/3lbxyz123">Dec 11, 2026</a>
+    </blockquote>
+    <blockquote class="instagram-media" data-instgrm-permalink="https://www.instagram.com/p/C8abc123/">
+      <p><a href="https://www.instagram.com/p/C8abc123/">Compact Instagram caption</a></p>
+      <p>A post shared by Jane Doe (@hikerjane)</p>
+    </blockquote>
+  `);
+  expanded.hydrate(body);
+  await flush();
+
+  assert.equal(requests.length,1);
+  assert.match(requests[0],/^https:\/\/public\.api\.bsky\.app\/xrpc\/app\.bsky\.feed\.getPostThread\?/);
+
+  // Bluesky rendered expanded with hydrated 2-image swipeable carousel
+  const bsky=body.querySelector('.post-social-card[data-provider="bluesky"]');
+  assert.ok(bsky);
+  assert.equal(bsky.querySelector('.post-social-author').textContent,'Cranksy (@cranksy.bsky.social)');
+  assert.equal(bsky.querySelector('.post-social-description').textContent,'Scroll Bluesky with the Playdate crank!');
+  assert.equal(bsky.querySelector('.post-social-media').dataset.carousel,'true');
+  assert.equal(bsky.querySelector('.post-social-media').dataset.swipeIgnore,'true');
+  assert.deepEqual([...bsky.querySelectorAll('.post-social-image')].map(img=>img.getAttribute('src')),[
+    'https://cdn.bsky.app/img/feed_fullsize/slide1.jpg',
+    'https://cdn.bsky.app/img/feed_fullsize/slide2.jpg'
+  ]);
+
+  // Meanwhile Instagram respected its per-network compact toggle in the same article
+  const compactIg=body.querySelector('.post-video-link[data-provider="instagram"]');
+  assert.ok(compactIg);
+  assert.equal(compactIg.querySelector('.post-video-title').textContent,'Compact Instagram caption');
+  assert.equal(compactIg.querySelector('.post-video-channel').textContent,'Jane Doe (@hikerjane)');
+
+  // Compact Bluesky embed also hydrates thumbnail, description, and author
+  const compact=await createAppContext({fetchImpl:mockFetch,expandSocialEmbed:{bluesky:false}});
+  const compactBody=compact.cleanHtml('<iframe src="https://embed.bsky.app/embed/did:plc:cranksy123/app.bsky.feed.post/3lbxyz123"></iframe>');
+  compact.hydrate(compactBody);
+  await flush();
+  const compactBsky=compactBody.querySelector('.post-video-link[data-provider="bluesky"]');
+  assert.ok(compactBsky);
+  assert.equal(compactBsky.querySelector('.post-video-thumbnail').getAttribute('src'),'https://cdn.bsky.app/img/feed_fullsize/slide1.jpg');
+  assert.equal(compactBsky.querySelector('.post-video-thumbnail').hidden,false);
+  assert.equal(compactBsky.querySelector('.post-video-title').textContent,'Scroll Bluesky with the Playdate crank!');
+  assert.equal(compactBsky.querySelector('.post-video-channel').textContent,'Cranksy (@cranksy.bsky.social)');
 });
 
 test('bindSwipe ignores horizontal drags starting inside data-swipe-ignore album carousels',()=>{
@@ -322,37 +400,19 @@ test('bindSwipe ignores horizontal drags starting inside data-swipe-ignore album
   assert.equal(started,false);
 });
 
-test('minimized Instagram embeds render in video/link style with an Instagram icon in the preview corner bubble',async()=>{
-  const app=await createAppContext({minimizeInstagram:true});
+test('cleanArticleControls removes Material Icons ligatures like location_on and language without harming editorial italics',async()=>{
+  const app=await createAppContext();
   const body=app.cleanHtml(`
-    <blockquote class="instagram-media" data-instgrm-captioned data-instgrm-permalink="https://www.instagram.com/p/C8abc123/">
-      <div>
-        <img src="https://cdn.example/ig/slide1.jpg" alt="First photo">
-        <img src="https://cdn.example/ig/slide2.jpg" alt="Second photo">
-        <p><a href="https://www.instagram.com/p/C8abc123/">Morning light over Mount Rainier.</a></p>
-        <p>A post shared by Jane Doe (@hikerjane)</p>
-      </div>
-    </blockquote>
-    <iframe src="https://www.instagram.com/p/NoImg456/embed/captioned/"></iframe>
+    <h2>The Little Gay Pub</h2>
+    <h4><i class="material-icons">location_on</i> 1100 P St., NW</h4>
+    <h4><i>location_on</i> 900 F St., NW</h4>
+    <h4><i>language</i> <a href="https://example.com">Website</a></h4>
+    <p>The <i>language</i> of holiday design matters.</p>
   `);
-  assert.equal(body.querySelector('.post-instagram-card'),null);
-  const links=[...body.querySelectorAll('.post-video-link[data-provider="instagram"]')];
-  assert.equal(links.length,2);
-
-  const [withPhoto,withoutPhoto]=links;
-  assert.equal(withPhoto.tagName,'A');
-  assert.equal(withPhoto.getAttribute('href'),'https://www.instagram.com/p/C8abc123/');
-  assert.equal(withPhoto.querySelector('.post-video-thumbnail').getAttribute('src'),'https://cdn.example/ig/slide1.jpg');
-  assert.equal(withPhoto.querySelector('.post-video-thumbnail').hidden,false);
-  assert.equal(withPhoto.querySelector('.post-video-play svg').getAttribute('viewBox'),'0 0 24 24');
-  assert.ok(withPhoto.querySelector('.post-video-play svg rect'));
-  assert.equal(withPhoto.querySelector('.post-video-title').textContent,'Morning light over Mount Rainier.');
-  assert.equal(withPhoto.querySelector('.post-video-channel').textContent,'Jane Doe (@hikerjane)');
-
-  assert.equal(withoutPhoto.querySelector('.post-video-thumbnail').hidden,true);
-  assert.ok(withoutPhoto.querySelector('.post-video-play svg rect'));
-  assert.equal(withoutPhoto.querySelector('.post-video-title').textContent,'View post on Instagram');
-  assert.equal(withoutPhoto.querySelector('.post-video-channel').textContent,'Instagram');
+  const headings=[...body.querySelectorAll('h4')].map(h=>h.textContent.trim());
+  assert.deepEqual(headings,['1100 P St., NW','900 F St., NW','Website']);
+  assert.equal(body.querySelector('p').textContent.trim(),'The language of holiday design matters.');
+  assert.equal(body.querySelector('p i').textContent,'language');
 });
 
 test('YouTube extraction reads title/channel from Verge-style frames, figure attributes, and ignores generic placeholders',async()=>{

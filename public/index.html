@@ -194,7 +194,6 @@
     <select id="pref-newsletterView"><option value="html">HTML</option><option value="plain">Plain text</option></select>
     <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
   </div>
-  <label for="minimizeInstagram"><span>Minimize Instagram embeds</span><input id="minimizeInstagram" type="checkbox" role="switch"></label>
   <fieldset class="arrow-direction"><legend>Arrows point towards</legend><div class="direction-options"><input class="sr-only" type="radio" id="arrows-swipe" name="arrow-direction" value="swipe" checked><label for="arrows-swipe">Swipe direction</label><input class="sr-only" type="radio" id="arrows-spatial" name="arrow-direction" value="spatial"><label for="arrows-spatial">Spatial direction</label></div><p>Changes the cleared-stack arrows and footer button placement.</p></fieldset>
   <label for="pref-width">Article width <output id="widthValue" for="pref-width">65%</output></label>
   <input id="pref-width" class="width-slider" type="range" min="0" max="100" step="5" value="65" aria-describedby="widthHelp">
@@ -215,6 +214,17 @@
     <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
   </div>
   <p id="preferenceStatus" role="status"></p>
+</section><section class="settings-section" aria-labelledby="socialEmbedsHeading">
+  <h3 id="socialEmbedsHeading">Social embeds</h3>
+  <label for="expandSocial"><span>Expand all social embeds</span><input id="expandSocial" type="checkbox" role="switch" checked aria-describedby="socialEmbedsHelp"></label>
+  <div class="social-embed-networks" role="group" aria-label="Expand by network">
+    <label for="expandSocial-bluesky"><span>Bluesky</span><input id="expandSocial-bluesky" type="checkbox" role="switch" checked></label>
+    <label for="expandSocial-instagram"><span>Instagram</span><input id="expandSocial-instagram" type="checkbox" role="switch" checked></label>
+    <label for="expandSocial-mastodon"><span>Mastodon</span><input id="expandSocial-mastodon" type="checkbox" role="switch" checked></label>
+    <label for="expandSocial-twitter"><span>X / Twitter</span><input id="expandSocial-twitter" type="checkbox" role="switch" checked></label>
+    <label for="expandSocial-threads"><span>Threads</span><input id="expandSocial-threads" type="checkbox" role="switch" checked></label>
+  </div>
+  <p id="socialEmbedsHelp">Expanded embeds show full-width media and post text. Turn off any network to show compact cards like links and videos.</p>
 </section><section class="settings-section" aria-labelledby="readingOrderHeading">
   <h3 id="readingOrderHeading">Reading order</h3>
   <label for="favoriteFirst"><span>Read favorite folder first</span><input id="favoriteFirst" type="checkbox" role="switch" aria-describedby="favoriteFolderHelp"></label>
