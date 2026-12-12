@@ -905,8 +905,12 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
 }
 .post-social-track::-webkit-scrollbar { display:none; }
 .post-social-slide {
+  display:block;
+  position:relative;
   flex:0 0 100%;
   width:100%;
+  color:inherit;
+  text-decoration:none;
   scroll-snap-align:start;
   scroll-snap-stop:always;
 }
@@ -919,7 +923,6 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   object-fit:cover;
   border-radius:0;
 }
-.post-social-slide { position:relative; }
 .post-social-kind {
   position:absolute;
   inset-inline-end:10px;

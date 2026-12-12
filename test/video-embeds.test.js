@@ -743,4 +743,10 @@ test('play button vs no play button works across Instagram, X/Twitter, Threads, 
   assert.equal(cards[6].querySelector('.post-social-slide').dataset.media,'gif');
   assert.equal(cards[7].querySelector('.post-social-slide').dataset.media,undefined);
   assert.equal(cards[8].querySelector('.post-social-slide').dataset.media,'video');
+  // Tapping media in both hydrated and inline embeds opens the post link directly
+  assert.equal(cards[0].querySelector('.post-social-slide').tagName,'A');
+  assert.equal(cards[0].querySelector('.post-social-slide').getAttribute('href'),'https://www.instagram.com/p/IgVideo1/');
+  assert.equal(cards[0].querySelector('.post-social-slide').getAttribute('target'),'_self');
+  assert.equal(cards[8].querySelector('.post-social-slide').tagName,'A');
+  assert.equal(cards[8].querySelector('.post-social-slide').getAttribute('href'),'https://x.com/user/status/999999');
 });
