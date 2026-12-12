@@ -187,8 +187,10 @@ export function newsletterImageSource(value,base,secureImages){
 }
 
 export function blueskyDestination(url){
-  if(!url||url.username||url.password||!['https:','http:'].includes(url.protocol)||url.hostname!=='bsky.app')return '';
-  const path=url.pathname.match(/^\/profile\/([a-z0-9.:_-]+)(?:\/post\/([a-z0-9_-]+))?\/?$/i);
+  if(!url||url.username||url.password||!['https:','http:'].includes(url.protocol)||!['bsky.app','www.bsky.app'].includes(url.hostname))return '';
+  let pathname=url.pathname;
+  try{pathname=decodeURIComponent(pathname);}catch{}
+  const path=pathname.match(/^\/profile\/([a-z0-9.:_-]+)(?:\/post\/([a-z0-9_-]+))?\/?$/i);
   return path?(path[2]?'post':'profile'):'';
 }
 

@@ -1454,7 +1454,9 @@ function mediaDestination(value,base){
   }
   const bluesky=blueskyDestination(url);
   if(bluesky==='post'){
-    const post=url.pathname.match(/^\/profile\/([^/]+)\/post\/([\w-]+)\/?$/);
+    let path=url.pathname;
+    try{path=decodeURIComponent(path);}catch{}
+    const post=path.match(/^\/profile\/([^/]+)\/post\/([\w-]+)\/?$/);
     if(post){
       const [,actor,rkey]=post;
       return {
@@ -1466,13 +1468,15 @@ function mediaDestination(value,base){
   }
   if(bluesky)return {url:url.href,label:'View profile on Bluesky'};
   if(host==='embed.bsky.app'){
-    const post=url.pathname.match(/^\/embed\/(?:at:\/\/)?(did:[\w:.-]+)\/app\.bsky\.feed\.post\/([\w-]+)\/?$/);
+    let path=url.pathname;
+    try{path=decodeURIComponent(path);}catch{}
+    const post=path.match(/^\/embed\/(?:at:\/\/)?([^/]+)\/app\.bsky\.feed\.post\/([\w-]+)\/?$/);
     if(post){
       const [,actor,rkey]=post;
       return {
         url:`https://bsky.app/profile/${actor}/post/${rkey}`,
         label:'View post on Bluesky',
-        social:{provider:'bluesky',actor,rkey,author:''}
+        social:{provider:'bluesky',actor,rkey,author:actor.startsWith('did:')?'':'@'+actor}
       };
     }
   }
@@ -1616,16 +1620,13 @@ function extractSocialEmbed(node,base,fallbackDestination=null){
     const dashed=text.match(socialDashAttribution);
     if(dashed){if(!author)author=dashed[1].trim();continue;}
     if(/^(?:https?:\/\/)?(?:www\.)?(?:instagram\.com|instagr\.am|bsky\.app|twitter\.com|x\.com|threads\.net|threads\.com)\/\S+$/i.test(text))continue;
-    const cleaned=text.replace(/\s*pic\.twitter\.com\/\S+/gi,'').trim();
+    const cleaned=text.replace(/\s*pic\.twitter\.com\/\S+/gi,'').replace(/\s*\[image or embed\]\s*/gi,' ').replace(/\s+/g,' ').trim();
     if(cleaned&&!paragraphs.includes(cleaned))paragraphs.push(cleaned);
   }
   if(!author){
-    for(const child of node.childNodes||[]){
-      if(child.nodeType!==3)continue;
-      const text=child.textContent.replace(/\s+/g,' ').trim();
-      const dashed=text.match(socialDashAttribution);
-      if(dashed){author=dashed[1].trim();break;}
-    }
+    const trailing=[...(node.childNodes||[])].filter(child=>!(child.nodeType===1&&['P','FIGCAPTION','UL','OL','IMG'].includes(child.tagName))).map(child=>child.textContent||'').join('').replace(/\s+/g,' ').trim();
+    const dashed=trailing.match(socialDashAttribution);
+    if(dashed)author=dashed[1].trim();
   }
   if(!author){
     for(const link of node.querySelectorAll?.('a[href]')||[]){
@@ -1737,7 +1738,21 @@ function normalizePostMedia(doc,base,kind){
     const destination=embeddedMediaDestination(embed,base);
     if(destination?.videoId){extractVideoEmbedMetadata(embed,destination,base);replaceEmbed(embed,destination);}
   }
-  for(const quote of doc.body.querySelectorAll?.(socialQuotes)||[]){
+  const socialLinkBoilerplate=/^(?:view (?:this )?(?:post|reel|photo|video|tweet)?\s*on (?:instagram|bluesky|x|twitter|threads|mastodon)|open on (?:instagram|bluesky|x|twitter|threads|mastodon))$/i;
+  const isPlainSocialBlockquote=quote=>{
+    const links=[...(quote.querySelectorAll?.('a[href]')||[])];
+    const postLink=links.find(a=>mediaDestination(a.getAttribute('href'),base)?.social);
+    if(!postLink)return false;
+    const linkText=postLink.textContent.replace(/\s+/g,' ').trim();
+    if(!linkText||socialLinkBoilerplate.test(linkText)||/^(?:https?:\/\/)?(?:www\.)?(?:bsky\.app|instagram\.com|instagr\.am|twitter\.com|x\.com|threads\.net|threads\.com)\//i.test(linkText))return true;
+    if(/(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2},?\s+\d{4}|\d{4}-\d{2}-\d{2}/i.test(linkText))return true;
+    const text=quote.textContent||'';
+    return /[—–-]\s*[^—–\n]{1,120}\(@?[a-z0-9._-]+\)/i.test(text)||socialSharedBy.test(text.trim());
+  };
+  for(const quote of doc.body.querySelectorAll?.(socialQuotes+',[data-bluesky-uri],blockquote')||[]){
+    if(!doc.body.contains(quote))continue;
+    const explicit=quote.matches?.(socialQuotes+',[data-bluesky-uri]');
+    if(!explicit&&!isPlainSocialBlockquote(quote))continue;
     const data=extractSocialEmbed(quote,base);
     if(data){quote.replaceWith(makeSocialCard(data));continue;}
     const value=quote.getAttribute('data-instgrm-permalink')||quote.getAttribute('data-bluesky-uri')||quote.querySelector('a[href*="bsky.app/profile/"]')?.getAttribute('href');
@@ -1775,7 +1790,7 @@ function normalizePostMedia(doc,base,kind){
         webUrl(label.includes('//')?label:'https://'+label,base):null;
       const displayedDestination=mediaDestination(displayedUrl?.href);
       const hasImages=Boolean(link.querySelector('img'));
-      if((!label&&hasImages||displayedDestination?.url===destination.url)&&
+      if((!label&&hasImages||displayedDestination?.url===destination.url||socialLinkBoilerplate.test(label))&&
         videoLineEdge(link,'previousSibling')&&videoLineEdge(link,'nextSibling')){
         const data=extractSocialEmbed(link,base,destination);
         if(data){
@@ -1823,7 +1838,7 @@ function normalizePostMedia(doc,base,kind){
             !(bluesky?before.split('\n').at(-1):before).trim()&&!(bluesky?after.split('\n')[0]:after).trim()&&
             (bluesky&&before.includes('\n')||videoLineEdge(node,'previousSibling'))&&
             (bluesky&&after.includes('\n')||videoLineEdge(node,'nextSibling'));
-          if(destination.social&&ownLineCheck){
+          if(destination.social&&(media||ownLineCheck)){
             const info=socialProviders[destination.social.provider]||socialProviders.social;
             fragment.append(makeSocialCard({...destination.social,url:destination.url,author:destination.social.author||info.name,description:'',images:[]}));
           }else if(media||(destination.videoId&&ownLineCheck))fragment.append(makeLink(destination));
