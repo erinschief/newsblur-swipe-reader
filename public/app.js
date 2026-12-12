@@ -4026,6 +4026,7 @@ function checkpointReadingPosition({browserReturn=false}={}){
   return position;
 }
 window.addEventListener('scroll',()=>{
+  scheduleViewportRefresh({relayout:false});
   if(readingCheckpointTimer!==null)clearTimeout(readingCheckpointTimer);
   readingCheckpointTimer=setTimeout(()=>{
     readingCheckpointTimer=null;
@@ -4144,17 +4145,58 @@ function restoreLiveReadingPosition(){
   const saved=liveReadingPosition;liveReadingPosition=null;
   if(saved&&saved.hash===stories[0]?.story_hash&&saved.scope===selected)queueReadingScroll(saved.scrollY);
 }
-window.addEventListener('pagehide',()=>{dismissResumeBanner();rememberReadingPosition();resetTransientInteractions();});
+let lastViewportGap='',viewportFrame=0,viewportRelayout=false,deckResizeFrame=0,viewportReturnTimers=[];
+function clearReturnViewportTimers(){
+  for(const id of viewportReturnTimers)clearTimeout(id);
+  viewportReturnTimers=[];
+}
+function refreshReaderViewport({relayout=true}={}){
+  const viewport=window.visualViewport,scroll=document.scrollingElement;
+  // Returning from Safari can leave the visible viewport shorter than the layout viewport.
+  // Allow tiny scale drift and do not subtract transient offsetTop during elastic scrolling.
+  const unzoomed=viewport&&Math.abs((viewport.scale||1)-1)<0.01;
+  const gap=(scroll&&unzoomed?Math.max(0,Math.ceil(scroll.clientHeight-viewport.height)):0)+'px';
+  if(gap!==lastViewportGap){
+    lastViewportGap=gap;
+    document.documentElement?.style.setProperty('--reader-viewport-gap',gap);
+  }
+  if(relayout&&!busy&&!gestureActive)applyDeck();
+  if(pendingReadingScroll)applyReadingScroll();
+}
+function scheduleViewportRefresh({relayout=true}={}){
+  if(relayout)viewportRelayout=true;
+  if(viewportFrame)return;
+  let ran=false;
+  const id=requestAnimationFrame(()=>{
+    ran=true;
+    const shouldRelayout=viewportRelayout;
+    viewportFrame=0;viewportRelayout=false;
+    refreshReaderViewport({relayout:shouldRelayout});
+  });
+  if(!ran)viewportFrame=id;
+}
+function scheduleReturnViewportRefresh(){
+  scheduleViewportRefresh({relayout:false});
+  clearReturnViewportTimers();
+  for(const delay of [150,450]){
+    const id=setTimeout(()=>{
+      viewportReturnTimers=viewportReturnTimers.filter(timer=>timer!==id);
+      if(document.visibilityState!=='hidden')scheduleViewportRefresh({relayout:false});
+    },delay);
+    viewportReturnTimers.push(id);
+  }
+}
+window.addEventListener('pagehide',()=>{clearReturnViewportTimers();dismissResumeBanner();rememberReadingPosition();resetTransientInteractions();});
 window.addEventListener('blur',()=>resetTransientInteractions());
 function finishNavigationReturn(){
   const returned=navigationInProgress||navigationSaved;
   navigationInProgress=false;
   if(navigationSaved){takeUpdateResume(updateStorage);navigationSaved=false;}
-  if(returned){clearPointerFocus();restoreLiveReadingPosition();requestAnimationFrame(refreshReaderViewport);}
+  if(returned){clearPointerFocus();restoreLiveReadingPosition();scheduleReturnViewportRefresh();}
 }
-window.addEventListener('focus',()=>{resetTransientInteractions();finishNavigationReturn();});
-window.addEventListener('pageshow',event=>{returningHome=false;resetTransientInteractions();finishNavigationReturn();if(event.persisted){clearPointerFocus();restoreLiveReadingPosition();requestAnimationFrame(refreshReaderViewport);}});
-document.addEventListener('visibilitychange',()=>{const leaving=document.visibilityState==='hidden';if(leaving){dismissResumeBanner();rememberReadingPosition();}else returningHome=false;resetTransientInteractions({leaving});if(!leaving){finishNavigationReturn();restoreLiveReadingPosition();playColdTidy();}});
+window.addEventListener('focus',()=>{resetTransientInteractions();finishNavigationReturn();scheduleReturnViewportRefresh();});
+window.addEventListener('pageshow',event=>{returningHome=false;resetTransientInteractions();finishNavigationReturn();if(event.persisted){clearPointerFocus();restoreLiveReadingPosition();}scheduleReturnViewportRefresh();});
+document.addEventListener('visibilitychange',()=>{const leaving=document.visibilityState==='hidden';if(leaving){clearReturnViewportTimers();dismissResumeBanner();rememberReadingPosition();}else returningHome=false;resetTransientInteractions({leaving});if(!leaving){finishNavigationReturn();restoreLiveReadingPosition();scheduleReturnViewportRefresh();playColdTidy();}});
 document.addEventListener('click',event=>{
   if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
   const trainingButton=event.target?.closest?.('button[data-train-story]');
@@ -4562,27 +4604,12 @@ window.addEventListener('online',()=>{retryVisibleText();if(isRaindropScope())re
 window.addEventListener('offline',()=>{scheduleTextRetry();stopOfflineScan();updateOfflineStatus();if(auth.hasSession()){issue='Offline · unread sync will retry when the connection returns.';updateConnection();}});
 setInterval(()=>{if(document.visibilityState==='hidden')return;refreshPublicationLabels();if(isRaindropScope())refreshNewsBlurPicker();else if(auth.hasSession()&&!demo)retryUnread();},120000);
 
-let lastViewportGap='',viewportFrame=0,deckResizeFrame=0;
-function refreshReaderViewport(){
-  const viewport=window.visualViewport,scroll=document.scrollingElement;
-  // Returning from Safari can leave the visible viewport shorter than the layout viewport.
-  const gap=(scroll&&viewport&&viewport.scale===1?Math.max(0,scroll.clientHeight-viewport.height-(viewport.offsetTop||0)):0)+'px';
-  if(gap!==lastViewportGap){
-    lastViewportGap=gap;
-    document.documentElement?.style.setProperty('--reader-viewport-gap',gap);
-  }
-  if(!busy&&!gestureActive)applyDeck();
-  if(pendingReadingScroll)applyReadingScroll();
-}
-function scheduleViewportRefresh(){
-  if(viewportFrame)return;
-  viewportFrame=requestAnimationFrame(()=>{viewportFrame=0;refreshReaderViewport();});
-}
 if('ResizeObserver'in window)new ResizeObserver(()=>{
   if(deckResizeFrame||busy||gestureActive)return;
   deckResizeFrame=requestAnimationFrame(()=>{deckResizeFrame=0;if(!busy&&!gestureActive)applyDeck();});
 }).observe(card);
-window.addEventListener('resize',scheduleViewportRefresh);
-window.visualViewport?.addEventListener?.('resize',scheduleViewportRefresh);
+window.addEventListener('resize',()=>scheduleViewportRefresh({relayout:true}));
+window.visualViewport?.addEventListener?.('resize',()=>scheduleViewportRefresh({relayout:true}));
+window.visualViewport?.addEventListener?.('scroll',()=>scheduleViewportRefresh({relayout:false}));
 
 const selectionDismissal=bindSelectionDismissal(document);
