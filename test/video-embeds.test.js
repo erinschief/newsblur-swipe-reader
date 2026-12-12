@@ -19,7 +19,7 @@ import {parseDocument} from '../public/vendor/defuddle.js';
 
 const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
 
-async function createAppContext({fetchImpl}={}){
+async function createAppContext({fetchImpl,minimizeInstagram=false}={}){
   const liveDoc=parseDocument('<!doctype html><html><body></body></html>','https://reader.example/');
   const nodes=new Map();
   const get=id=>{
@@ -51,7 +51,7 @@ async function createAppContext({fetchImpl}={}){
     api:()=>new Promise(()=>{}),
     configureAuth:()=>{},
     createAuth:()=>({hasSession:()=>false}),
-    initSettings:()=>({arrowDirection:()=>'swipe',favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}}),
+    initSettings:()=>({arrowDirection:()=>'swipe',minimizeInstagram:()=>minimizeInstagram,favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}}),
     window:page,
     document:docProxy,
     navigator:{onLine:true},
@@ -211,5 +211,147 @@ test('hasFeedVideo recognizes Vimeo iframes, figures, and data-vimeo-id embeds',
   const app=await createAppContext();
   assert.equal(app.run(`hasFeedVideo({story_content:'<iframe src="https://player.vimeo.com/video/76979871"></iframe>',story_permalink:'https://example.test/1'})`),true);
   assert.equal(app.run(`hasFeedVideo({story_content:'<div data-vimeo-id="76979871"></div>',story_permalink:'https://example.test/2'})`),true);
-  assert.equal(app.run(`hasFeedVideo({story_content:'<p>Just text</p>',story_permalink:'https://example.test/3'})`),false);
+  assert.equal(app.run(`hasFeedVideo({story_content:'<blockquote class="instagram-media" data-instgrm-permalink="https://www.instagram.com/p/C8abc123/"></blockquote>',story_permalink:'https://example.test/3'})`),true);
+  assert.equal(app.run(`hasFeedVideo({story_content:'<p>Just text</p>',story_permalink:'https://example.test/4'})`),false);
 });
+
+test('mediaDestination parses Instagram post, reel, user-prefixed, embed, and short URLs',async()=>{
+  const app=await createAppContext();
+  const cases=[
+    ['https://www.instagram.com/p/C8abc123/?utm_source=ig_embed',{url:'https://www.instagram.com/p/C8abc123/',label:'View post on Instagram',instagram:{shortcode:'C8abc123',author:''}}],
+    ['https://www.instagram.com/natgeo/p/C8abc123/',{url:'https://www.instagram.com/p/C8abc123/',label:'View post on Instagram',instagram:{shortcode:'C8abc123',author:'@natgeo'}}],
+    ['https://www.instagram.com/reels/D1xyz999/',{url:'https://www.instagram.com/reel/D1xyz999/',label:'View post on Instagram',instagram:{shortcode:'D1xyz999',author:''}}],
+    ['https://www.instagram.com/p/C8abc123/embed/captioned/',{url:'https://www.instagram.com/p/C8abc123/',label:'View post on Instagram',instagram:{shortcode:'C8abc123',author:''}}],
+    ['https://instagr.am/p/C8abc123/',{url:'https://www.instagram.com/p/C8abc123/',label:'View post on Instagram',instagram:{shortcode:'C8abc123',author:''}}],
+    ['https://www.instagram.com/explore/',null],
+    ['https://www.instagram.com/natgeo/',null]
+  ];
+  for(const [input,expected] of cases){
+    assert.deepEqual(JSON.parse(JSON.stringify(app.run(`mediaDestination(${JSON.stringify(input)})`))),expected,input);
+  }
+});
+
+test('Instagram album embeds render full-width swipeable carousel with only description and author',async()=>{
+  const app=await createAppContext();
+  const body=app.cleanHtml(`
+    <p>Article intro.</p>
+    <blockquote class="instagram-media" data-instgrm-captioned data-instgrm-permalink="https://www.instagram.com/p/C8abc123/?utm_source=ig_embed">
+      <div>
+        <img src="https://cdn.example/ig/slide1.jpg" alt="First photo">
+        <img src="https://cdn.example/ig/slide2.jpg" alt="Second photo">
+        <img src="https://cdn.example/ig/slide3.jpg" alt="Third photo">
+        <p><a href="https://www.instagram.com/p/C8abc123/">View this post on Instagram</a></p>
+        <p><a href="https://www.instagram.com/p/C8abc123/">Morning light over Mount Rainier.</a></p>
+        <p>1,234 likes</p>
+        <p>View all 48 comments</p>
+        <div class="comments"><p>Great shot!</p></div>
+        <p>A post shared by <a href="https://www.instagram.com/hikerjane/">Jane Doe (@hikerjane)</a> on Dec 10, 2026 at 8:00am PST</p>
+      </div>
+    </blockquote>
+  `);
+  const card=body.querySelector('.post-instagram-card');
+  assert.ok(card);
+  assert.equal(card.dataset.provider,'instagram');
+
+  const media=card.querySelector('.post-instagram-media');
+  assert.equal(media.dataset.carousel,'true');
+  assert.equal(media.dataset.swipeIgnore,'true');
+
+  const imgs=[...card.querySelectorAll('.post-instagram-image')];
+  assert.deepEqual(imgs.map(img=>img.getAttribute('src')),[
+    'https://cdn.example/ig/slide1.jpg',
+    'https://cdn.example/ig/slide2.jpg',
+    'https://cdn.example/ig/slide3.jpg'
+  ]);
+
+  const dots=[...card.querySelectorAll('.post-instagram-dot')];
+  assert.equal(dots.length,3);
+  assert.equal(dots[0].classList.contains('active'),true);
+  assert.equal(dots[1].classList.contains('active'),false);
+
+  const footer=card.querySelector('.post-instagram-footer');
+  assert.equal(footer.getAttribute('href'),'https://www.instagram.com/p/C8abc123/');
+  assert.equal(card.querySelector('.post-instagram-author').textContent,'Jane Doe (@hikerjane)');
+  assert.equal(card.querySelector('.post-instagram-description').textContent,'Morning light over Mount Rainier.');
+  assert.doesNotMatch(card.textContent,/likes|comments|Great shot|View this post/i);
+});
+
+test('single-image and image-less Instagram embeds render cleanly without carousel controls',async()=>{
+  const app=await createAppContext();
+  const body=app.cleanHtml(`
+    <figure data-provider="instagram" data-url="https://www.instagram.com/natgeo/p/Single123/">
+      <img src="https://cdn.example/ig/single.jpg" alt="Glacier">
+      <figcaption>Glacier calving at dawn.</figcaption>
+    </figure>
+    <iframe src="https://www.instagram.com/p/NoImg456/embed/captioned/" title="Instagram embed"></iframe>
+  `);
+  const cards=[...body.querySelectorAll('.post-instagram-card')];
+  assert.equal(cards.length,2);
+
+  const [single,noImg]=cards;
+  assert.equal(single.querySelectorAll('.post-instagram-image').length,1);
+  assert.equal(single.querySelector('.post-instagram-media').dataset.carousel,undefined);
+  assert.equal(single.querySelector('.post-instagram-media').dataset.swipeIgnore,undefined);
+  assert.equal(single.querySelector('.post-instagram-dots'),null);
+  assert.equal(single.querySelector('.post-instagram-author').textContent,'@natgeo');
+  assert.equal(single.querySelector('.post-instagram-description').textContent,'Glacier calving at dawn.');
+
+  assert.equal(noImg.querySelector('.post-instagram-media'),null);
+  assert.equal(noImg.querySelector('.post-instagram-author').textContent,'Instagram');
+  assert.equal(noImg.querySelector('.post-instagram-description').textContent,'View post on Instagram');
+});
+
+test('bindSwipe ignores horizontal drags starting inside data-swipe-ignore album carousels',()=>{
+  let started=false;
+  const surface=new EventTarget();
+  surface.ownerDocument=new EventTarget();
+  const carouselChild={closest:selector=>selector.includes('[data-swipe-ignore]')?{}:null};
+  gestures.bindSwipe(surface,{
+    canStart:()=>true,
+    onStart:()=>{started=true;},
+    onMove:()=>{},
+    onCancel:()=>{},
+    onRelease:()=>{}
+  });
+  const start=new Event('touchstart');
+  start.touches=[{identifier:1,clientX:200,clientY:200}];
+  start.changedTouches=start.touches;
+  Object.defineProperty(start,'target',{value:carouselChild});
+  surface.dispatchEvent(start);
+  assert.equal(started,false);
+});
+
+test('minimized Instagram embeds render in video/link style with an Instagram icon in the preview corner bubble',async()=>{
+  const app=await createAppContext({minimizeInstagram:true});
+  const body=app.cleanHtml(`
+    <blockquote class="instagram-media" data-instgrm-captioned data-instgrm-permalink="https://www.instagram.com/p/C8abc123/">
+      <div>
+        <img src="https://cdn.example/ig/slide1.jpg" alt="First photo">
+        <img src="https://cdn.example/ig/slide2.jpg" alt="Second photo">
+        <p><a href="https://www.instagram.com/p/C8abc123/">Morning light over Mount Rainier.</a></p>
+        <p>A post shared by Jane Doe (@hikerjane)</p>
+      </div>
+    </blockquote>
+    <iframe src="https://www.instagram.com/p/NoImg456/embed/captioned/"></iframe>
+  `);
+  assert.equal(body.querySelector('.post-instagram-card'),null);
+  const links=[...body.querySelectorAll('.post-video-link[data-provider="instagram"]')];
+  assert.equal(links.length,2);
+
+  const [withPhoto,withoutPhoto]=links;
+  assert.equal(withPhoto.tagName,'A');
+  assert.equal(withPhoto.getAttribute('href'),'https://www.instagram.com/p/C8abc123/');
+  assert.equal(withPhoto.querySelector('.post-video-thumbnail').getAttribute('src'),'https://cdn.example/ig/slide1.jpg');
+  assert.equal(withPhoto.querySelector('.post-video-thumbnail').hidden,false);
+  assert.equal(withPhoto.querySelector('.post-video-play svg').getAttribute('viewBox'),'0 0 24 24');
+  assert.ok(withPhoto.querySelector('.post-video-play svg rect'));
+  assert.equal(withPhoto.querySelector('.post-video-title').textContent,'Morning light over Mount Rainier.');
+  assert.equal(withPhoto.querySelector('.post-video-channel').textContent,'Jane Doe (@hikerjane)');
+
+  assert.equal(withoutPhoto.querySelector('.post-video-thumbnail').hidden,true);
+  assert.ok(withoutPhoto.querySelector('.post-video-play svg rect'));
+  assert.equal(withoutPhoto.querySelector('.post-video-title').textContent,'View post on Instagram');
+  assert.equal(withoutPhoto.querySelector('.post-video-channel').textContent,'Instagram');
+});
+
+

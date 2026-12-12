@@ -123,7 +123,7 @@ function insideSelection(ranges,x,y){
 // default handling only after a horizontal intent is clear. Mouse/pen use capture.
 export function bindSwipe(surface,{canStart,onStart,onMove,onCancel,onRelease,canPullUp=()=>false,onPull=()=>{},canPullDown=()=>false,onPullDown=()=>{},allowLinkStart=false,allowImageTap=false,onTap=null,horizontalDistance,horizontalBias}){
   let active=null,blockedClick=null;const document=surface.ownerDocument||surface;
-  const ignored=target=>target?.closest?.('button,input,select,textarea,summary')||(!allowLinkStart&&target?.closest?.('a'));
+  const ignored=target=>target?.closest?.('button,input,select,textarea,summary,[data-swipe-ignore]')||(!allowLinkStart&&target?.closest?.('a'));
   const imageTarget=target=>allowImageTap?target?.closest?.('img[data-viewer-image]'):null;
   function blockClick(){if(active.tapTarget)blockedClick={target:active.tapTarget,link:active.link,until:Date.now()+1000};}
   function begin(id,x,y,target,kind){

@@ -244,3 +244,17 @@ test('NewsBlur account section indicator reflects disconnected, syncing, connect
   assert.equal(status(),'connected');assert.equal(label(),'Up to date');
 });
 
+test('minimizeInstagram defaults off, persists locally, and restores cleanly on reload',async()=>{
+  const saved=new Map(),storage={getItem:key=>saved.get(key)||null,setItem:(key,value)=>saved.set(key,value)};
+  const first=await settings(storage);
+  assert.equal(first.api.minimizeInstagram(),false);
+  assert.equal(first.get('minimizeInstagram').checked,false);
+  first.get('minimizeInstagram').onchange({target:{checked:true}});
+  assert.equal(first.api.minimizeInstagram(),true);
+  assert.equal(JSON.parse(saved.get('fieldnotes.preferences')).minimizeInstagram,true);
+  const reloaded=await settings(storage);
+  assert.equal(reloaded.api.minimizeInstagram(),true);
+  assert.equal(reloaded.get('minimizeInstagram').checked,true);
+});
+
+
