@@ -76,11 +76,12 @@ async function createAppContext({fetchImpl,minimizeInstagram=false}={}){
   vm.runInContext('"use strict";\n'+source,context);
   return {
     run:code=>vm.runInContext(code,context),
-    cleanHtml:(html,base='https://publisher.example/post')=>{
+    cleanHtml:(html,base='https://publisher.example/post',kind)=>{
       const container=liveDoc.createElement('div');
       context.__testHtml=html;
       context.__testBase=base;
-      const frag=vm.runInContext('clean(__testHtml,__testBase)',context);
+      context.__testKind=kind;
+      const frag=vm.runInContext('clean(__testHtml,__testBase,undefined,undefined,undefined,undefined,__testKind)',context);
       container.append(frag);
       return container;
     },
@@ -354,4 +355,122 @@ test('minimized Instagram embeds render in video/link style with an Instagram ic
   assert.equal(withoutPhoto.querySelector('.post-video-channel').textContent,'Instagram');
 });
 
+test('YouTube extraction reads title/channel from Verge-style frames, figure attributes, and ignores generic placeholders',async()=>{
+  const app=await createAppContext();
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(app.run(`mediaDestination("https://music.youtube.com/watch?v=casgaAIJcSs")`))),
+    {url:'https://www.youtube.com/watch?v=casgaAIJcSs',label:'Watch on YouTube',videoId:'casgaAIJcSs',provider:'youtube'}
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(app.run(`mediaDestination("https://www.youtube.com/v/casgaAIJcSs")`))),
+    {url:'https://www.youtube.com/watch?v=casgaAIJcSs',label:'Watch on YouTube',videoId:'casgaAIJcSs',provider:'youtube'}
+  );
 
+  const body=app.cleanHtml(`
+    <figure class="wp-block-embed is-type-video is-provider-youtube wp-block-embed-youtube"><div class="wp-block-embed__wrapper">
+      <div><iframe title="The Weeknd, Michael McDonald, Justice “My Only Vice” &amp; “Starting From Zero” GTAVI - The Game Awards" src="https://www.youtube.com/embed/casgaAIJcSs?rel=0"></iframe></div>
+    </div></figure>
+    <figure data-title="Figure Title Fallback" data-author="Rockstar Games">
+      <iframe title="YouTube" src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe>
+    </figure>
+    <iframe aria-label="Aria Video Title" data-author-name="Aria Channel" src="https://www.youtube-nocookie.com/embed/jNQXAC9IVRw"></iframe>
+    <figure data-provider="youtube" data-url="https://youtu.be/M7lc1UVf-VE" data-title="Declarative YouTube" data-channel="YouTube Developers"></figure>
+    <iframe title="Video player" src="https://www.youtube.com/embed/aqz-KE-bpKQ"></iframe>
+  `);
+  const cards=[...body.querySelectorAll('.post-video-link')];
+  assert.equal(cards.length,5);
+
+  assert.equal(cards[0].querySelector('.post-video-title').textContent,'The Weeknd, Michael McDonald, Justice “My Only Vice” & “Starting From Zero” GTAVI - The Game Awards');
+  assert.equal(cards[0].querySelector('.post-video-channel').textContent,'YouTube');
+
+  assert.equal(cards[1].querySelector('.post-video-title').textContent,'Figure Title Fallback');
+  assert.equal(cards[1].querySelector('.post-video-channel').textContent,'Rockstar Games');
+
+  assert.equal(cards[2].querySelector('.post-video-title').textContent,'Aria Video Title');
+  assert.equal(cards[2].querySelector('.post-video-channel').textContent,'Aria Channel');
+
+  assert.equal(cards[3].querySelector('.post-video-title').textContent,'Declarative YouTube');
+  assert.equal(cards[3].querySelector('.post-video-channel').textContent,'YouTube Developers');
+
+  assert.equal(cards[4].querySelector('.post-video-title').textContent,'Watch on YouTube');
+  assert.equal(cards[4].querySelector('.post-video-channel').textContent,'YouTube');
+});
+
+test('hydrateVideoLinks queries official YouTube oEmbed first, falls back to noembed, and retries after transient failure',async()=>{
+  const requests=[];
+  let attempt=0;
+  const app=await createAppContext({
+    fetchImpl:async(url)=>{
+      requests.push(url);
+      if(url.includes('casgaAIJcSs')){
+        return {
+          ok:true,
+          json:async()=>({
+            provider_name:'YouTube',
+            title:'The Weeknd, Michael McDonald, Justice “My Only Vice” & “Starting From Zero” GTAVI - The Game Awards',
+            author_name:'thegameawards'
+          })
+        };
+      }
+      if(url.includes('dQw4w9WgXcQ')){
+        if(url.startsWith('https://www.youtube.com/oembed'))return {ok:false,status:403};
+        return {
+          ok:true,
+          json:async()=>({
+            provider_name:'YouTube',
+            title:'Fallback Title via Noembed',
+            author_name:'Fallback Channel'
+          })
+        };
+      }
+      if(url.includes('jNQXAC9IVRw')){
+        attempt++;
+        if(attempt<=2)return {ok:false,status:503};
+        return {
+          ok:true,
+          json:async()=>({
+            provider_name:'YouTube',
+            title:'Recovered After Retry',
+            author_name:'jawed'
+          })
+        };
+      }
+      return {ok:false,status:404};
+    }
+  });
+
+  const body=app.cleanHtml(`
+    <p>Rockstar just put out Grand Theft Auto VI: Original Score.</p>
+    <p>[Media: https://www.youtube.com/watch?v=casgaAIJcSs]</p>
+    <iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="YouTube video player"></iframe>
+    <iframe src="https://www.youtube.com/embed/jNQXAC9IVRw"></iframe>
+  `,'https://www.theverge.com/entertainment/1054765/ladies-and-gentlemen-the-weeknd','verge-quick');
+
+  app.hydrate(body);
+  await flush();
+
+  const [vergeCard,fallbackCard,retryCard]=body.querySelectorAll('.post-video-link');
+  assert.equal(vergeCard.querySelector('.post-video-title').textContent,'The Weeknd, Michael McDonald, Justice “My Only Vice” & “Starting From Zero” GTAVI - The Game Awards');
+  assert.equal(vergeCard.querySelector('.post-video-channel').textContent,'thegameawards');
+
+  assert.equal(fallbackCard.querySelector('.post-video-title').textContent,'Fallback Title via Noembed');
+  assert.equal(fallbackCard.querySelector('.post-video-channel').textContent,'Fallback Channel');
+
+  // Transient failure leaves placeholder intact and allows subsequent retry
+  assert.equal(retryCard.querySelector('.post-video-title').textContent,'Watch on YouTube');
+  assert.equal(retryCard.querySelector('.post-video-channel').textContent,'YouTube');
+
+  assert.deepEqual(requests,[
+    'https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DcasgaAIJcSs&format=json',
+    'https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ&format=json',
+    'https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DjNQXAC9IVRw&format=json',
+    'https://noembed.com/embed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ',
+    'https://noembed.com/embed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DjNQXAC9IVRw'
+  ]);
+
+  // Retry succeeds on next hydration pass (e.g., returning online or foreground)
+  app.hydrate(body);
+  await flush();
+  assert.equal(retryCard.querySelector('.post-video-title').textContent,'Recovered After Retry');
+  assert.equal(retryCard.querySelector('.post-video-channel').textContent,'jawed');
+});
