@@ -12,7 +12,7 @@ export function animateUndoToast(button,reducedMotion=false,placement='bottom'){
     frames.push({offset:i/120,transform:`translate(-50%,${y}px) rotate(${angle}deg)`});
   }
   frames.push({offset:1,transform:'translate(-50%,0px) rotate(0deg)'});
-  const animation=button.animate(frames,{duration:duration*1000,fill:'forwards',easing:'linear'});
+  const animation=button.animate(frames,{duration:duration*1000,fill:'none',easing:'linear'});
   animation.finished?.catch(()=>{});return animation;
 }
 
@@ -35,22 +35,27 @@ export function restoreUndoQueue(record,current,consumed){
 
 export function createUndoToast({button,title,subtitle,region,onUndo,placement='bottom',actionLabel='tap to undo',onError=()=>{},canUndo=()=>true,onIdle=()=>{},reducedMotion=()=>false,now=Date.now,schedule=setTimeout,unschedule=clearTimeout}){
   let record=null,deadline=0,timer=null,animation=null,working=false,generation=0;
+  function cancelAnimations(){
+    animation?.cancel?.();animation=null;
+    for(const running of button.getAnimations?.()||[])running.cancel?.();
+  }
   function clear(notify=true){
-    generation++;if(timer!==null)unschedule(timer);timer=null;animation?.cancel();animation=null;record=null;button.hidden=true;button.disabled=false;
+    generation++;if(timer!==null)unschedule(timer);timer=null;cancelAnimations();record=null;button.hidden=true;button.disabled=false;
     if(notify)onIdle();
   }
   function dismiss(force=false){
     if(!record||(working&&!force))return;
     if(timer!==null)unschedule(timer);timer=null;record=null;button.disabled=false;
-    animation?.cancel();animation=null;
-    if(reducedMotion()||!button.animate){button.hidden=true;onIdle();return;}
+    cancelAnimations();
+    if(reducedMotion()||!button.animate||region?.visibilityState==='hidden'){button.hidden=true;onIdle();return;}
     const current=++generation,exit=animateUndoToastExit(button,false,placement);
     if(!exit){button.hidden=true;onIdle();return;}
     animation=exit;
-    Promise.resolve(exit.finished).then(()=>{
+    const finishExit=()=>{
       if(generation!==current)return;
-      animation=null;button.hidden=true;onIdle();
-    }).catch(()=>{});
+      button.hidden=true;exit.cancel?.();animation=null;onIdle();
+    };
+    Promise.resolve(exit.finished).then(finishExit,finishExit);
   }
   function expire(){if(record&&!working&&now()>=deadline)dismiss();}
   function arm(){if(timer!==null)unschedule(timer);deadline=now()+5000;timer=schedule(expire,5000);}
