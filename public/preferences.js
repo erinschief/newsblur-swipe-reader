@@ -7,7 +7,7 @@ function savedFolder(value){
 }
 export function preferences(value={}){
   const width=Number(value.width);
-  return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable',arrowDirection:value.arrowDirection==='spatial'?'spatial':'swipe',newsletterView:value.newsletterView==='plain'?'plain':'html',favoriteFirst:value.favoriteFirst===true,favoriteFolder:savedFolder(value.favoriteFolder)};
+  return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable',arrowDirection:value.arrowDirection==='spatial'?'spatial':'swipe',newsletterView:value.newsletterView==='plain'?'plain':'html',minimizeInstagram:value.minimizeInstagram===true,favoriteFirst:value.favoriteFirst===true,favoriteFolder:savedFolder(value.favoriteFolder)};
 }
 export function debugPreferences(value={}){return {tidyEveryReturn:value?.tidyEveryReturn===true};}
 const backupPrefix='ONDECK1:';
@@ -23,12 +23,12 @@ function readBackup(text){
   if(!data?.preferences||typeof data.debug?.tidyEveryReturn!=='boolean'||!offlineChoices.includes(data.offlineLimit)||
     typeof data.clientId!=='string'||data.clientId.length>512||/[\s<>]/.test(data.clientId))throw new Error(error);
   const prefs=preferences(data.preferences);
-  const addedPreferences=['newsletterView','favoriteFirst','favoriteFolder'];
+  const addedPreferences=['newsletterView','minimizeInstagram','favoriteFirst','favoriteFolder'];
   if(Object.keys(prefs).some(key=>prefs[key]!==data.preferences[key]&&!(addedPreferences.includes(key)&&data.preferences[key]===undefined)))throw new Error(error);
   return {prefs,debug:debugPreferences(data.debug),offlineLimit:data.offlineLimit,clientId:data.clientId};
 }
 
-export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNewsletterViewChange=()=>{},onFavoriteFolderChange=()=>{},backup}){
+export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNewsletterViewChange=()=>{},onInstagramDisplayChange=()=>{},onFavoriteFolderChange=()=>{},backup}){
   const $=id=>document.getElementById(id);let saved;
   try{saved=JSON.parse(storage.getItem('fieldnotes.preferences')||'{}');}catch{saved={};}
   let prefs=preferences(saved);
@@ -59,6 +59,7 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
     $('widthValue').textContent=prefs.width+'%';
     $('themeSummary').textContent=(prefs.palette==='lire'?'lire':'Green')+' · '+(prefs.theme==='system'?'System · ':'')+(theme==='dark'?'Dark':'Light');
     for(const key of readingKeys)$('pref-'+key).value=String(prefs[key]);
+    if($('minimizeInstagram'))$('minimizeInstagram').checked=prefs.minimizeInstagram;
   }
   function savePreferences(){
     try{
@@ -73,6 +74,10 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
   for(const key of readingKeys)$('pref-'+key).onchange=event=>{
     prefs=preferences({...prefs,[key]:event.target.value});apply();savePreferences();
     if(key==='newsletterView')onNewsletterViewChange();
+  };
+  if($('minimizeInstagram'))$('minimizeInstagram').onchange=event=>{
+    prefs=preferences({...prefs,minimizeInstagram:event.target.checked});apply();savePreferences();
+    onInstagramDisplayChange();
   };
   const favoriteSwitch=$('favoriteFirst'),favoritePicker=$('favoriteFolder');
   let folderOptions=[];
@@ -156,7 +161,7 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
         }
       }catch(error){status.textContent=error.message;return;}
       const previousFavorite=favoriteFolder();
-      prefs=imported.prefs;apply();applyArrowDirection();applyFavoriteFolder();onArrowDirectionChange();onNewsletterViewChange();
+      prefs=imported.prefs;apply();applyArrowDirection();applyFavoriteFolder();onArrowDirectionChange();onNewsletterViewChange();onInstagramDisplayChange();
       if(previousFavorite!==favoriteFolder())onFavoriteFolderChange();
       debug=imported.debug;$('debugTidyReturns').checked=debug.tidyEveryReturn;
       const preferencesSaved=savePreferences(),debugSaved=saveDebug(),offlineSaved=setOfflineLimit(imported.offlineLimit);
@@ -206,5 +211,5 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
     $('retrySync').hidden=!connected;$('retrySync').disabled=syncing;
     if(incomplete&&!issue&&!overdue)syncIndicatorTimer=setTimeout(()=>connection(status),remaining);
   }
-  return {arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,favoriteFolder,updateFavoriteFolders,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
+  return {arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,minimizeInstagram:()=>prefs.minimizeInstagram,favoriteFolder,updateFavoriteFolders,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
 }
