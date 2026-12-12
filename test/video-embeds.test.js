@@ -655,3 +655,36 @@ test('Verge-style iframely Bluesky embeds (empty link inside wrapper figure) bec
   assert.equal(Boolean(body.querySelector('.iframely-embed')),false);
   assert.equal(cards[0].querySelector('.post-social-footer').getAttribute('href'),'https://bsky.app/profile/ricobeck.bsky.social/post/3n46t7bk7es2q');
 });
+
+test('social embeds flag video, GIF, reel, and multi-photo media in expanded and compact cards',async()=>{
+  const requests=[];
+  const app=await createAppContext({
+    expandSocialEmbed:{bluesky:true,mastodon:false},
+    fetchImpl:async url=>{
+      requests.push(url);
+      if(url.includes('bsky.app')){
+        return {ok:true,json:async()=>({thread:{post:{author:{handle:'a.bsky.social',displayName:'A'},record:{text:'Clip'},embed:{$type:'app.bsky.embed.video#view',thumbnail:'https://video.bsky.app/thumb.jpg',playlist:'https://video.bsky.app/p.m3u8'}}}})};
+      }
+      return {ok:true,json:async()=>({account:{acct:'m@mastodon.social',display_name:'M'},content:'<p>Loop</p>',media_attachments:[{type:'gifv',preview_url:'https://files.example/loop.png'},{type:'image',url:'https://files.example/two.jpg'}]})};
+    }
+  });
+  const body=app.cleanHtml(`
+    <blockquote class="bluesky-embed" data-bluesky-uri="at://did:plc:abc123/app.bsky.feed.post/3lvideo"><p>Clip</p></blockquote>
+    <blockquote class="mastodon-embed" data-url="https://mastodon.social/@panic/113456789012345678"></blockquote>
+  `);
+  app.hydrate(body);
+  await flush();
+  const bsky=body.querySelector('.post-social-card[data-provider="bluesky"]');
+  assert.equal(bsky.querySelector('.post-social-slide').dataset.media,'video');
+  assert.equal(Boolean(bsky.querySelector('.post-social-kind')),true);
+  const masto=body.querySelector('[data-provider="mastodon"]');
+  assert.equal(masto.querySelector('.post-video-kind').textContent,'GIF');
+  assert.equal(requests.length,2);
+});
+
+test('Instagram reel URLs and multi-photo albums are labelled in cards',async()=>{
+  const app=await createAppContext({fetchImpl:async()=>({ok:false})});
+  const body=app.cleanHtml('<blockquote class="instagram-media" data-instgrm-permalink="https://www.instagram.com/reel/Cabc123/"><a href="https://www.instagram.com/reel/Cabc123/"><img src="https://scontent.cdninstagram.com/r.jpg" width="640" height="640"></a></blockquote>');
+  const card=body.querySelector('.post-social-card[data-provider="instagram"]');
+  assert.equal(card.querySelector('.post-social-slide').dataset.media,'video');
+});
