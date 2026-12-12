@@ -1437,8 +1437,8 @@ function mediaDestination(value,base){
   const url=webUrl(value,base);
   if(!url)return null;
   const host=publisherHost(url);
-  const youtube=['youtube.com','youtube-nocookie.com','m.youtube.com'].includes(host);
-  const videoId=youtube?(url.pathname.match(/^\/(?:embed|shorts|live)\/([\w-]{11})\/?$/)?.[1]||
+  const youtube=['youtube.com','youtube-nocookie.com','m.youtube.com','music.youtube.com'].includes(host);
+  const videoId=youtube?(url.pathname.match(/^\/(?:embed|shorts|live|v|e)\/([\w-]{11})\/?$/)?.[1]||
     (/^\/watch\/?$/.test(url.pathname)?url.searchParams.get('v'):null)):
     host==='youtu.be'?url.pathname.replace(/^\/|\/$/g,''):null;
   if(/^[\w-]{11}$/.test(videoId||''))return {url:youtubeWatchUrl(videoId),label:'Watch on YouTube',videoId,provider:'youtube'};
@@ -1549,6 +1549,35 @@ function videoLineEdge(node,side){
   }
   return true;
 }
+const genericVideoTitle=/^(?:(?:YouTube|Vimeo)(?:\s+(?:video|embed))?(?:\s+player)?|(?:embedded\s+)?video(?:\s+player)?)$/i;
+function extractVideoEmbedMetadata(node,destination,base){
+  const container=node.tagName==='FIGURE'?null:node.closest?.('figure');
+  const sources=container?[node,container]:[node];
+  if(!destination.title){
+    for(const el of sources){
+      for(const attr of ['title','data-title','data-video-title','aria-label']){
+        const value=el.getAttribute?.(attr)?.replace(/\s+/g,' ').trim();
+        if(value&&!genericVideoTitle.test(value)){destination.title=value;break;}
+      }
+      if(destination.title)break;
+    }
+  }
+  if(!destination.channel){
+    for(const el of sources){
+      for(const attr of ['data-channel','data-author','data-author-name']){
+        const value=el.getAttribute?.(attr)?.replace(/\s+/g,' ').trim();
+        if(value){destination.channel=value;break;}
+      }
+      if(destination.channel)break;
+    }
+  }
+  if(!destination.poster){
+    for(const el of sources){
+      const poster=webUrl(el.getAttribute?.('data-poster')||el.getAttribute?.('poster'),base);
+      if(poster?.protocol==='https:'){destination.poster=poster.href;break;}
+    }
+  }
+}
 function normalizePostMedia(doc,base,kind){
   const makeLink=({url,label,videoId,provider,hash,title,channel,poster,source})=>{
     const link=doc.createElement('a');link.href=url;link.textContent=label;
@@ -1574,19 +1603,13 @@ function normalizePostMedia(doc,base,kind){
       if(data)(frame.closest('a')||frame).replaceWith(makeInstagramCard(data));
       continue;
     }
-    if(destination.videoId){
-      const title=frame.getAttribute('title')?.trim();
-      if(title&&!/^(?:YouTube|Vimeo)(?: video)? player$/i.test(title)&&!/^vimeo$/i.test(title))destination.title=title;
-      destination.channel=frame.getAttribute('data-channel')?.trim();
-      const poster=webUrl(frame.getAttribute('data-poster')||frame.getAttribute('poster'),base);
-      if(poster?.protocol==='https:')destination.poster=poster.href;
-    }
+    if(destination.videoId)extractVideoEmbedMetadata(frame,destination,base);
     replaceEmbed(frame.closest('a')||frame,destination);
   }
   for(const figure of doc.body.querySelectorAll?.(videoFigures)||[]){
     if(figure.querySelector('a, img'))continue;
     const destination=embeddedMediaDestination(figure,base);
-    if(destination?.videoId)figure.prepend(makeLink(destination));
+    if(destination?.videoId){extractVideoEmbedMetadata(figure,destination,base);figure.prepend(makeLink(destination));}
   }
   for(const figure of doc.body.querySelectorAll?.(instagramFigures)||[]){
     const data=extractInstagramEmbed(figure,base);
@@ -1595,7 +1618,7 @@ function normalizePostMedia(doc,base,kind){
   for(const embed of doc.body.querySelectorAll?.(vimeoEmbeds)||[]){
     if(embed.querySelector('a, img, iframe, oembed'))continue;
     const destination=embeddedMediaDestination(embed,base);
-    if(destination?.videoId)replaceEmbed(embed,destination);
+    if(destination?.videoId){extractVideoEmbedMetadata(embed,destination,base);replaceEmbed(embed,destination);}
   }
   for(const quote of doc.body.querySelectorAll?.('blockquote.bluesky-embed,blockquote.instagram-media')||[]){
     if(quote.classList?.contains('instagram-media')){
@@ -1676,7 +1699,7 @@ function normalizePostMedia(doc,base,kind){
       else if(/^\[contains/i.test(value)&&original)fragment.append(makeLink({url:original.href,label:'View embedded content on Bluesky'}));
       else{
         const media=annotated?.media;
-        const address=media||value.replace(/[),.!?;:]+$/,'');
+        const address=media||value.replace(/[\]),.!?;:]+$/,'');
         const url=webUrl(/^https?:/i.test(address)?address:'https://'+address);
         if(url){
           const destination=mediaDestination(url.href)||{url:url.href,label:media?'Open embedded media':address};
@@ -1841,6 +1864,29 @@ function formatSourceLink(link,title,credit){
   }
 }
 const videoMetadata=new Map(),requestedVideoLinks=new WeakSet();
+function videoMetadataEndpoints(provider,videoId,hash){
+  if(provider==='vimeo')return ['https://vimeo.com/api/oembed.json?'+new URLSearchParams({url:vimeoWatchUrl(videoId,hash)})];
+  const watchUrl=youtubeWatchUrl(videoId);
+  return [
+    'https://www.youtube.com/oembed?'+new URLSearchParams({url:watchUrl,format:'json'}),
+    'https://noembed.com/embed?'+new URLSearchParams({url:watchUrl})
+  ];
+}
+async function fetchVideoMetadata(provider,videoId,hash){
+  const endpoints=videoMetadataEndpoints(provider,videoId,hash);
+  const expectedProvider=provider==='vimeo'?'vimeo':'youtube';
+  for(const endpoint of endpoints){
+    try{
+      const response=await fetch(endpoint,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8000)});
+      if(!response.ok)continue;
+      const data=await response.json();
+      if(typeof data?.provider_name!=='string'||data.provider_name.toLowerCase()!==expectedProvider)continue;
+      const hasDetails=(typeof data.title==='string'&&data.title.trim())||(typeof data.author_name==='string'&&data.author_name.trim())||(provider==='vimeo'&&typeof data.thumbnail_url==='string'&&data.thumbnail_url.trim());
+      if(hasDetails)return data;
+    }catch{/* Try next metadata endpoint. */}
+  }
+  return null;
+}
 function hydrateVideoLinks(body){
   if(appUpdating||!navigator.onLine||document.visibilityState==='hidden')return;
   for(const link of body.querySelectorAll?.('.post-video-link')||[]){
@@ -1853,26 +1899,25 @@ function hydrateVideoLinks(body){
       if(videoMetadata.size>=64)videoMetadata.delete(videoMetadata.keys().next().value);
       // Public lookup sends only the canonical video URL. Use the feed title
       // as the immediate label and keep the link usable when metadata is unavailable.
-      const endpoint=provider==='vimeo'
-        ?'https://vimeo.com/api/oembed.json?'+new URLSearchParams({url:vimeoWatchUrl(videoId,hash)})
-        :'https://noembed.com/embed?'+new URLSearchParams({url:youtubeWatchUrl(videoId)});
-      const expectedProvider=provider==='vimeo'?'Vimeo':'YouTube';
-      videoMetadata.set(key,fetch(endpoint,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8000)}).then(async response=>{
-        if(!response.ok)throw new Error('Video metadata unavailable.');
-        const data=await response.json();
-        if(data.provider_name!==expectedProvider)throw new Error('Unexpected video provider.');
+      videoMetadata.set(key,fetchVideoMetadata(provider,videoId,hash).then(data=>{
+        if(!data)videoMetadata.delete(key);
         return data;
-      }).catch(()=>{videoMetadata.delete(key);return null;}));
+      }));
     }
     videoMetadata.get(key).then(data=>{
-      if(typeof data?.title==='string'&&data.title.trim())parts.titleLine.textContent=data.title.trim();
-      if(typeof data?.author_name==='string'&&data.author_name.trim())parts.channelLine.textContent=data.author_name.trim();
-      if(provider==='vimeo'&&parts.thumbnail&&(!parts.thumbnail.getAttribute('src')||parts.thumbnail.hidden)&&typeof data?.thumbnail_url==='string'){
+      if(!data){requestedVideoLinks.delete(link);return;}
+      if(typeof data.title==='string'&&data.title.trim())parts.titleLine.textContent=data.title.trim();
+      if(typeof data.author_name==='string'&&data.author_name.trim())parts.channelLine.textContent=data.author_name.trim();
+      if(provider==='vimeo'&&parts.thumbnail&&(!parts.thumbnail.getAttribute('src')||parts.thumbnail.hidden)&&typeof data.thumbnail_url==='string'){
         const thumb=webUrl(data.thumbnail_url);
         if(thumb?.protocol==='https:'){parts.thumbnail.hidden=false;parts.thumbnail.src=thumb.href;}
       }
     });
   }
+}
+function hydrateVisibleVideoLinks(){
+  const node=Array.from(content.children).find(child=>child.className==='body');
+  if(node)hydrateVideoLinks(node);
 }
 const shortPostTitles=new WeakMap();
 function shortPostTitle(story){
@@ -4822,11 +4867,11 @@ returnTidy=bindReturnTidy({page:window,document,
 });
 playColdTidy();
 function refreshPublicationLabels(){for(const time of document.querySelectorAll?.('.meta time[datetime]')||[])time.textContent=publicationLabel({story_date:time.dateTime});}
-function foreground(){if(document.visibilityState==='hidden'){scheduleTextRetry();return;}updateConnection();retryVisibleText();refreshPublicationLabels();if(isRaindropScope())refreshNewsBlurPicker();else if(auth.hasSession()&&!demo&&Date.now()-lastSync>15000)retryUnread();}
+function foreground(){if(document.visibilityState==='hidden'){scheduleTextRetry();return;}updateConnection();retryVisibleText();hydrateVisibleVideoLinks();refreshPublicationLabels();if(isRaindropScope())refreshNewsBlurPicker();else if(auth.hasSession()&&!demo&&Date.now()-lastSync>15000)retryUnread();}
 document.addEventListener('visibilitychange',foreground);
 window.addEventListener('pageshow',event=>{if(event.persisted)foreground();});
 navigator.serviceWorker?.addEventListener('controllerchange',()=>syncOfflineImages());
-window.addEventListener('online',()=>{retryVisibleText();if(isRaindropScope())refreshNewsBlurPicker();else if(auth.hasSession()&&!demo)retryUnread();});
+window.addEventListener('online',()=>{retryVisibleText();hydrateVisibleVideoLinks();if(isRaindropScope())refreshNewsBlurPicker();else if(auth.hasSession()&&!demo)retryUnread();});
 window.addEventListener('offline',()=>{scheduleTextRetry();stopOfflineScan();updateOfflineStatus();if(auth.hasSession()){issue='Offline · unread sync will retry when the connection returns.';updateConnection();}});
 setInterval(()=>{if(document.visibilityState==='hidden')return;refreshPublicationLabels();if(isRaindropScope())refreshNewsBlurPicker();else if(auth.hasSession()&&!demo)retryUnread();},120000);
 
