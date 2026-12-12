@@ -2071,11 +2071,25 @@ function extractMastodonPostData(payload){
 const previewGenericImage=/(?:\/rsrc\.php|\/static\/images\/ico\/|instagram[-_.]?logo|twitter[-_.]?logo|x[-_.]?logo|favicon)/i;
 const previewLoginBoilerplate=/^(?:create an account or log in to instagram|log in to (?:instagram|x|twitter|threads)|sign up for (?:instagram|x|twitter|threads))/i;
 const previewGenericAuthor=/^(?:instagram|x|twitter|threads|log in|sign up|home)$/i;
-const instagramOgDescription=/^(?:[\d,.km]+\s+likes?,?\s*(?:[\d,.km]+\s+comments?)?\s*[-–—]\s*)?([a-z0-9._]+)\s+on\s+[a-z]{3,9}\s+\d{1,2},\s+\d{4}\s*:\s*["“]?([\s\S]*?)["”]?\s*$/i;
+const instagramOgDescription=/^(?:[\d,.km]+\s+likes?,?\s*(?:[\d,.km]+\s+comments?)?\s*[-–—]\s*)?([a-z0-9._]+)\s+on\s+[a-z]{3,9}\s+\d{1,2},\s+\d{4}\s*:\s*["“]?([\s\S]*?)(?:["”]\.?)?\s*$/i;
+const namedEntities={quot:'"',amp:'&',lt:'<',gt:'>',apos:"'",nbsp:' ',hellip:'…',ndash:'–',mdash:'—',lsquo:'‘',rsquo:'’',ldquo:'“',rdquo:'”'};
+function decodeEntities(value){
+  let text=typeof value==='string'?value:'';
+  for(let pass=0;pass<3&&text.includes('&');pass++){
+    const next=text.replace(/&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));/gi,(match,hex,dec,name)=>{
+      if(name)return namedEntities[name.toLowerCase()]??match;
+      const code=hex?parseInt(hex,16):parseInt(dec,10);
+      try{return Number.isFinite(code)&&code>0&&code<=0x10ffff?String.fromCodePoint(code):match;}catch{return match;}
+    });
+    if(next===text)break;
+    text=next;
+  }
+  return text;
+}
 function extractLinkPeekData(payload,provider){
   if(!payload||typeof payload!=='object'||payload.error)return null;
   let author='';
-  let description=typeof payload.description==='string'?payload.description.replace(/\s+/g,' ').trim():'';
+  let description=decodeEntities(payload.description).replace(/\s+/g,' ').trim();
   if(previewLoginBoilerplate.test(description))description='';
   if(provider==='instagram'&&description){
     const og=description.match(instagramOgDescription);
@@ -2084,7 +2098,7 @@ function extractLinkPeekData(payload,provider){
       description=og[2].trim();
     }
   }
-  const title=typeof payload.title==='string'?payload.title.replace(/\s+/g,' ').trim():'';
+  const title=decodeEntities(payload.title).replace(/\s+/g,' ').trim();
   if(title&&(!author||!description)){
     const onMatch=title.match(/^(.+?)\s+on\s+(?:Instagram|X|Twitter|Threads)\s*:\s*["“]?([\s\S]*?)["”]?\s*$/i);
     if(onMatch){
@@ -2096,7 +2110,9 @@ function extractLinkPeekData(payload,provider){
     }
   }
   const images=[];
-  const imgUrl=webUrl(typeof payload.image==='string'?payload.image:payload.image?.url);
+  const candidates=[payload.image,payload.og_image,payload.ogImage,payload.thumbnail,Array.isArray(payload.images)?payload.images[0]:null];
+  const rawImage=candidates.map(c=>typeof c==='string'?c:c?.url||c?.src).find(c=>typeof c==='string'&&c.trim());
+  const imgUrl=webUrl(decodeEntities(rawImage||'').trim());
   if(imgUrl?.protocol==='https:'&&!previewGenericImage.test(imgUrl.href)){
     images.push({src:imgUrl.href,alt:''});
   }
