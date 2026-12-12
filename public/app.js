@@ -1761,7 +1761,7 @@ function normalizePostMedia(doc,base,kind){
     if(destination&&(kind||blueskyDestination(webUrl(destination.url))))replaceEmbed(quote,destination);
   }
   for(const link of doc.body.querySelectorAll?.('a[href]')||[]){
-    if(sourceVideoLinks.has(link))continue;
+    if(sourceVideoLinks.has(link)||link.closest?.('.post-social-card,.post-video-link'))continue;
     const url=webUrl(link.getAttribute('href'),base);
     const destination=mediaDestination(url?.href);
     const label=link.textContent.trim();
@@ -1790,12 +1790,21 @@ function normalizePostMedia(doc,base,kind){
         webUrl(label.includes('//')?label:'https://'+label,base):null;
       const displayedDestination=mediaDestination(displayedUrl?.href);
       const hasImages=Boolean(link.querySelector('img'));
-      if((!label&&hasImages||displayedDestination?.url===destination.url||socialLinkBoilerplate.test(label))&&
+      if((!label||displayedDestination?.url===destination.url||socialLinkBoilerplate.test(label))&&
+        (label||hasImages||!link.children.length)&&
         videoLineEdge(link,'previousSibling')&&videoLineEdge(link,'nextSibling')){
         const data=extractSocialEmbed(link,base,destination);
         if(data){
           if(!data.description&&data.images[0]?.alt)data.description=data.images[0].alt;
-          link.replaceWith(makeSocialCard(data));
+          // Oembed wrappers (iframely, WordPress embeds) hold only this link; replace the whole shell.
+          let target=link;
+          while(target.parentElement&&target.parentElement!==doc.body){
+            const parent=target.parentElement;
+            const siblings=[...parent.children].filter(child=>child!==target&&!/^(?:script|style)$/i.test(child.tagName));
+            if(siblings.length||parent.textContent.trim()||parent.querySelector('img,video,iframe'))break;
+            target=parent;
+          }
+          target.replaceWith(makeSocialCard(data));
         }
       }
       continue;
