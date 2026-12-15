@@ -3,7 +3,7 @@ const holdDelay=300;
 const doubleTapDistance=40;
 const dragThreshold=9;
 const browseGap=24;
-const maxZoom=5;
+const maxZoom=10;
 const zoomDoubleDistance=120;
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -249,7 +249,7 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
   }
   function handleTap(at,doubleTap){
     if(doubleTap){
-      const zoom=pose.zoom>1?1:2.5;
+      const zoom=pose.zoom>1?1:3.5;
       setPose(zoomFrom(pose,zoom,at),true);
       return;
     }

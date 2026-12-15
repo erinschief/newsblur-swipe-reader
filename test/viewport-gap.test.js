@@ -199,3 +199,21 @@ test('hiding the page cancels pending return viewport timers',async()=>{
   const remaining=[...h.timers.values()].filter(t=>t.delay===150||t.delay===450).length;
   assert.equal(remaining,0);
 });
+
+test('standalone screen clamping computes gap when layout and visualViewport expand past physical screen height and checks again at 1000ms',async()=>{
+  const h=await createViewportHarness();
+  h.page.screen={width:390,height:844};
+  h.page.innerHeight=980;
+  h.scrollingElement.clientHeight=980;
+  h.visualViewport.height=980;
+
+  h.page.dispatchEvent(new Event('focus'));
+  assert.equal(h.rootStyle.values['--reader-viewport-gap'],'136px');
+  assert.equal([...h.timers.values()].some(t=>t.delay===1000),true);
+
+  h.page.innerHeight=990;
+  h.scrollingElement.clientHeight=990;
+  h.visualViewport.height=990;
+  h.runTimersByDelay(1000);
+  assert.equal(h.rootStyle.values['--reader-viewport-gap'],'146px');
+});

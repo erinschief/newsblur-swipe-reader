@@ -297,4 +297,70 @@ test('social embed toggles support universal and per-network expansion and migra
   assert.equal(restoredWithKey.get('linkPeekKey').value,'lp_test_key_123');
 });
 
+test('Add Feed puts confirmation after rename at the bottom and LinkPeek counter tracks calls and UTC resets',async()=>{
+  const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+  const addFeedSection=html.match(/<details id="addFeedSection"[\s\S]*?<\/details>/)?.[0]||'';
+  const formEnd=addFeedSection.indexOf('</form>',addFeedSection.indexOf('id="addFeedForm"'));
+  const renameEnd=addFeedSection.indexOf('</form>',addFeedSection.indexOf('id="renameAddedFeedForm"'));
+  const statusPos=addFeedSection.indexOf('id="addFeedStatus"');
+  assert.ok(formEnd>0&&renameEnd>formEnd&&statusPos>renameEnd,'Add Feed confirmation should sit after both Add Feed and Rename forms');
+
+  const store=new Map(),storage={getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)};
+  const fixedNow=Date.UTC(2026,11,15,23,50,0);
+  const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,{value:'',checked:false,dataset:{},focus(){},select(){},showModal(){this.open=true;},setAttribute:()=>{},classList:{toggle:()=>{}}});return nodes.get(id);};
+  const footer=get('readerActions');
+  footer.children=[get('share'),get('footerHint'),get('read')];
+  Object.defineProperty(footer,'firstElementChild',{get:()=>footer.children[0]});
+  footer.prepend=n=>{footer.children=[n,...footer.children.filter(c=>c!==n)];};
+  footer.append=n=>{footer.children=[...footer.children.filter(c=>c!==n),n];};
+  let now=fixedNow;
+  class Clock extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return now;}}
+  const context={Date:Clock,setTimeout:()=>1,clearTimeout:()=>{},storage,navigator:{},document:{getElementById:get,documentElement:{dataset:{},style:{setProperty:()=>{}}},querySelector:()=>({setAttribute:()=>{}}),addEventListener:()=>{}},matchMedia:()=>({matches:false,addEventListener:()=>{}})};
+  const source=(await readFile(new URL('../public/preferences.js',import.meta.url),'utf8')).replace(/^export /gm,'');
+  const api=vm.runInNewContext(source+'\ninitSettings({storage,onRetry:()=>{}})',context);
+
+  assert.match(get('linkPeekUsage').textContent,/0 \/ 100 · API method: GET \/v1\/preview.*Add a key above/);
+  get('linkPeekKey').onchange({target:{value:'lp_live'}});
+  assert.doesNotMatch(get('linkPeekUsage').textContent,/Add a key above/);
+  api.recordLinkPeekUsage({increment:true});
+  assert.match(get('linkPeekUsage').textContent,/1 \/ 100/);
+  api.recordLinkPeekUsage({limit:100,remaining:93});
+  assert.match(get('linkPeekUsage').textContent,/7 \/ 100/);
+  now+=20*60*1000;
+  api.updateLinkPeekUsage();
+  assert.match(get('linkPeekUsage').textContent,/0 \/ 100/,'counter resets on new UTC day');
+});
+
+test('Settings header taps scroll Settings to top and status-bar jumps do not unwind background article scroll',async()=>{
+  const nodes=new Map(),get=id=>{
+    if(!nodes.has(id)){
+      nodes.set(id,{value:'',checked:false,dataset:{},scrollTop:0,listeners:{},addEventListener(name,fn){(this.listeners[name] ||= []).push(fn);},focus(){},select(){},showModal(){this.open=true;},setAttribute:()=>{},classList:{toggle:()=>{}},scrollTo({top}){this.scrollTop=top;}});
+    }
+    return nodes.get(id);
+  };
+  const footer=get('readerActions');
+  footer.children=[get('share'),get('footerHint'),get('read')];
+  Object.defineProperty(footer,'firstElementChild',{get:()=>footer.children[0]});
+  footer.prepend=n=>{footer.children=[n,...footer.children.filter(c=>c!==n)];};
+  footer.append=n=>{footer.children=[...footer.children.filter(c=>c!==n),n];};
+  const page=new EventTarget();
+  Object.assign(page,{scrollY:640,scrollTo(x,y){this.scrollY=y;}});
+  const context={Date,window:page,setTimeout:()=>1,clearTimeout:()=>{},storage:{getItem:()=>null,setItem:()=>{}},navigator:{},document:{getElementById:get,documentElement:{dataset:{},style:{setProperty:()=>{}}},querySelector:()=>({setAttribute:()=>{}}),addEventListener:()=>{}},matchMedia:()=>({matches:false,addEventListener:()=>{}})};
+  const source=(await readFile(new URL('../public/preferences.js',import.meta.url),'utf8')).replace(/^export /gm,'');
+  vm.runInNewContext(source+'\ninitSettings({storage,onRetry:()=>{}})',context);
+
+  const settingsDialog=get('settings');
+  get('settingsButton').onclick();
+  assert.equal(settingsDialog.open,true);
+  settingsDialog.scrollTop=320;
+  settingsDialog.listeners.click.forEach(fn=>fn({clientY:24,target:{closest:sel=>sel==='.settings-header'?{}:null}}));
+  assert.equal(settingsDialog.scrollTop,0,'tapping header scrolls Settings to top');
+
+  settingsDialog.scrollTop=280;
+  page.scrollY=0;
+  page.dispatchEvent(new Event('scroll'));
+  assert.equal(page.scrollY,640,'background article scroll is restored while Settings is open');
+  assert.equal(settingsDialog.scrollTop,0,'iOS status-bar scroll-to-top jump scrolls Settings to top');
+});
+
 

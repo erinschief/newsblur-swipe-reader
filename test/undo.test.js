@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {animateUndoToast,animateUndoToastExit,createUndoToast,restoreUndoQueue,createUnreadWrites} from '../public/undo.js';
+import {animateUndoToast,animateUndoToastExit,createUndoToast,restoreUndoQueue,createUnreadWrites,createReadWrites} from '../public/undo.js';
 import {requestFor,configureAuth,api} from '../public/newsblur.js';
 
 function setup(onUndo=async()=>{}){
@@ -145,4 +145,59 @@ test('toast entrance uses fill none and dismissal cancels finished or rejected e
   hiddenRegion.dispatchEvent(new Event('visibilitychange'));
   assert.equal(hiddenButton.hidden,true);
   assert.equal(animateCalls,1,'hidden document must not start an exit animation');
+});
+
+test('createReadWrites dispatches synchronously, retries failures, and serializes Undo writes',async()=>{
+  const calls=[];
+  const deferred=new Map();
+  let errors=0,changes=0;
+  const reads=createReadWrites({
+    send:hash=>{
+      calls.push(hash);
+      return new Promise((resolve,reject)=>deferred.set(hash+':'+calls.length,{resolve,reject}));
+    },
+    onError:()=>{errors++;},
+    onChange:()=>{changes++;}
+  });
+
+  // Starts synchronously without waiting for microtasks
+  reads.add('1:a');
+  reads.add('1:a');
+  assert.deepEqual(calls,['1:a']);
+  assert.equal(reads.active,true);
+  assert.equal(reads.pending,true);
+
+  // Reject marks failed; retry re-sends and clears once resolved
+  deferred.get('1:a:1').reject(new Error('Network down'));
+  await Promise.resolve();await Promise.resolve();
+  assert.equal(errors,1);
+  assert.equal(reads.failed,true);
+  assert.equal(reads.pending,false);
+
+  const retryTask=reads.retry();
+  assert.deepEqual(calls,['1:a','1:a']);
+  deferred.get('1:a:2').resolve({ok:true});
+  await retryTask;
+  assert.equal(reads.active,false);
+  assert.equal(reads.failed,false);
+
+  // Undo waits for an in-flight read and cancels a failed read cleanly
+  reads.add('1:b');
+  let unreadWaited=true;
+  const undoWait=reads.beforeUnread('1:b').then(()=>{unreadWaited=false;});
+  await Promise.resolve();
+  assert.equal(unreadWaited,true);
+  deferred.get('1:b:3').reject(new Error('500'));
+  await undoWait;
+  assert.equal(unreadWaited,false);
+  assert.equal(reads.active,false);
+  assert.equal(reads.failed,false);
+
+  // clear cancels in-flight rejections without triggering onError
+  reads.add('1:c');
+  reads.clear();
+  deferred.get('1:c:4').reject(new Error('Aborted'));
+  await Promise.resolve();await Promise.resolve();
+  assert.equal(errors,2,'cancelled write must not invoke onError');
+  assert.ok(changes>=3);
 });

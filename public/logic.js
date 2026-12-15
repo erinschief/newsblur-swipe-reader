@@ -18,7 +18,7 @@ export function feedText(html=''){
     .replace(/\s+/g,' ').trim();
 }
 export function closingReadingPrompt(text){
-  return /\b(?:continue reading|read (?:more|(?:the )?(?:full|entire) (?:article|story|post|review|piece|report|interview)))\b/i.test(text.slice(-360));
+  return /\b(?:continue reading|read (?:more(?!\s+(?:than|into|about|of|books?|papers?|carefully|closely|slowly|widely)\b)|(?:the )?(?:full|entire) (?:article|story|post|review|piece|report|interview)))\b/i.test(text.slice(-360));
 }
 export function excerpt(story){
   const html=story.story_content||'',text=feedText(html);
@@ -33,16 +33,31 @@ export function readingTimeLabel(text){
   return words?Math.max(1,Math.ceil(words/225))+' min read':'';
 }
 
-function knownAuthor(value){const author=typeof value==='string'?value.trim():'';return /^unknown(?: author)?$/i.test(author)?'':author;}
+const namedHtmlEntities={quot:'"',amp:'&',lt:'<',gt:'>',apos:"'",nbsp:' ',hellip:'…',ndash:'–',mdash:'—',lsquo:'‘',rsquo:'’',ldquo:'“',rdquo:'”',eacute:'é',egrave:'è',ecirc:'ê',aacute:'á',agrave:'à',acirc:'â',oacute:'ó',uacute:'ú',ntilde:'ñ',ccedil:'ç',copy:'©',reg:'®',trade:'™'};
+export function decodeHtmlEntities(value='',document=globalThis.document){
+  let text=typeof value==='string'?value:'';
+  for(let pass=0;pass<3&&text.includes('&');pass++){
+    const next=text.replace(/&(?:#x([0-9a-f]+)|#(\d+)|([a-z][a-z0-9]*));/gi,(match,hex,dec,name)=>{
+      if(name)return namedHtmlEntities[name]??namedHtmlEntities[name.toLowerCase()]??match;
+      const code=hex?parseInt(hex,16):parseInt(dec,10);
+      try{return Number.isFinite(code)&&code>0&&code<=0x10ffff?String.fromCodePoint(code):match;}catch{return match;}
+    });
+    if(next===text)break;
+    text=next;
+  }
+  if(document?.createElement&&/&(?:#[xX][\da-fA-F]+|#\d+|[a-zA-Z][\da-zA-Z]+);/.test(text)){
+    const textarea=document.createElement('textarea');
+    // Decode HTML references as text while preserving literal angle brackets.
+    textarea.innerHTML=text.replace(/</g,'&lt;');
+    text=textarea.value;
+  }
+  return text;
+}
+function knownAuthor(value){const author=decodeHtmlEntities(typeof value==='string'?value:'').trim();return /^unknown(?: author)?$/i.test(author)?'':author;}
 function normalizeName(value){return String(value||'').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();}
 
 export function decodeStoryTitle(title='',document=globalThis.document){
-  if(typeof title!=='string')return '';
-  if(!document||!/&(?:#[xX][\da-fA-F]+|#\d+|[a-zA-Z][\da-zA-Z]+);/.test(title))return title;
-  const textarea=document.createElement('textarea');
-  // Decode HTML references as text while preserving literal angle brackets.
-  textarea.innerHTML=title.replace(/</g,'&lt;');
-  return textarea.value;
+  return decodeHtmlEntities(title,document);
 }
 
 function proxiedArticleImage(url){
@@ -74,18 +89,27 @@ function articleImageSource(value){
 export function isGeneratedArticleImage(value){
   try{
     const url=articleImageSource(value);
+    if(!url)return false;
     // Lex on Tech renders a title and excerpt into numbered social cards.
-    return /^(?:www\.)?lexontech\.org$/.test(url?.hostname||'')&&/^\/img\/og\/\d+\.(?:png|jpe?g)$/i.test(url.pathname);
+    if(/^(?:www\.)?lexontech\.org$/.test(url.hostname)&&/^\/img\/og\/\d+\.(?:png|jpe?g)$/i.test(url.pathname))return true;
+    // GitHub issues/repos attach opengraph summary cards, brand assets, or identicons rather than post images.
+    if(url.hostname==='opengraph.githubassets.com'||url.hostname==='github.githubassets.com')return true;
+    if(/^(?:www\.)?github\.com$/i.test(url.hostname)&&
+      /^\/(?:fluidicon\.png|apple-touch-icon[^/]*\.png|identicons\/|images\/modules\/logos_page\/)/i.test(url.pathname))return true;
+    if(/^(?:www\.)?github\.blog$/i.test(url.hostname)&&/generic-invertocat-logo/i.test(url.pathname))return true;
+    return false;
   }catch{return false;}
 }
 
 export function isAuthorPortraitImage({src='',alt='',title='',context='',authors=[]}={}){
   const source=String(src||'');
-  let path=source;
+  let path=source,host='';
   try{
     const url=articleImageSource(source);
+    host=url?.hostname||'';
     path=url?decodeURIComponent(url.pathname+' '+url.search):decodeURIComponent(source);
   }catch{try{path=decodeURIComponent(source);}catch{}}
+  if(host&&/^avatars\d*\.githubusercontent\.com$/i.test(host))return true;
   const marker=/(?:^|[\\/._\s-])(?:authors?|byline|profile|avatar|headshot|contributors?|writers?)(?=$|[\\/._\s-])|(?:^|[\\/._\s-])(?:author|writer|contributor)(?:photo|image|picture|avatar|portrait|headshot|profile)/i;
   const description=[alt,title].filter(Boolean).join(' ');
   const explicit=/\b(?:author|writer|contributor|headshot|avatar)\b.{0,35}\b(?:portrait|photo|image|picture|headshot|avatar)?\b|\b(?:portrait|headshot|avatar)\b.{0,35}\b(?:author|writer|contributor)\b/i;
@@ -184,6 +208,30 @@ export function newsletterImageSource(value,base,secureImages){
     if(proxy?.protocol==='https:'&&!/\bcid(?::|%3a)/i.test(proxy.pathname))return proxy.href;
   }
   return direct?.href||'';
+}
+
+export function articleImageCandidates(value,base,secureImages){
+  const source=typeof value==='string'?value.trim():'';
+  if(!source||/^data:/i.test(source))return [];
+  const web=raw=>{
+    try{
+      const url=new URL(raw,base);
+      return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password?url:null;
+    }catch{return null;}
+  };
+  const direct=web(source);
+  if(!direct)return [];
+  const altScheme=direct.protocol==='https:'?'http://'+direct.href.slice('https://'.length):'https://'+direct.href.slice('http://'.length);
+  let proxyHref='';
+  for(const key of [source,direct.href,altScheme]){
+    if(!key||!secureImages||!Object.hasOwn(secureImages,key))continue;
+    const resolved=secureImages[key];
+    if(typeof resolved!=='string')continue;
+    const proxy=web(resolved);
+    if(proxy?.protocol==='https:'&&!/\bcid(?::|%3a)/i.test(proxy.pathname)){proxyHref=proxy.href;break;}
+  }
+  const list=direct.protocol==='https:'?[direct.href,proxyHref]:[proxyHref,'https://'+direct.href.slice('http://'.length)];
+  return [...new Set(list.filter(Boolean))];
 }
 
 export function blueskyDestination(url){
