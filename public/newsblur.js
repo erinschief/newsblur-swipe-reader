@@ -70,6 +70,12 @@ export function requestFor(path,body){
     remote='/reader/rename_feed';
     fields={feed_id:feed,feed_title:title};
   }
+  else if(operation==='delete-feed'){
+    const feed=String(body?.feed??'');
+    if(!/^[1-9]\d*$/.test(feed))throw new Error('Choose a valid NewsBlur feed.');
+    remote='/reader/delete_feed';
+    fields={feed_id:feed,in_folder:typeof body?.folder==='string'?body.folder:''};
+  }
   else if(operation==='read'){remote='/reader/mark_story_hashes_as_read';fields={story_hash:body.hash};}
   else if(operation==='unread'){remote='/reader/mark_story_hash_as_unread';fields={story_hash:body.hash};}
   else throw new Error('Unsupported NewsBlur operation');
@@ -82,7 +88,7 @@ async function send(path,body,requestOptions={}){
   if(path.startsWith('article-page?'))return r.text();
   const data=await r.json();
   if(path==='add-feed'&&data.code===-1&&data.authenticated!==false&&missingFeedMessage.test(String(data.message).trim()))throw new FeedNotFoundError(data.message);
-  if(data.code<0||data.authenticated===false)throw new Error((path==='unread'||path==='add-feed'||path==='move-feed'||path==='rename-feed'||path==='save-classifiers'||path.startsWith('classifiers?'))&&data.message?String(data.message).slice(0,500):'NewsBlur rejected the request.');
+  if(data.code<0||data.authenticated===false)throw new Error((path==='unread'||path==='add-feed'||path==='move-feed'||path==='rename-feed'||path==='delete-feed'||path==='save-classifiers'||path.startsWith('classifiers?'))&&data.message?String(data.message).slice(0,500):'NewsBlur rejected the request.');
   return data;
 }
 export async function api(path,body,requestOptions){

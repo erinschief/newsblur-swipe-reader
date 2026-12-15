@@ -51,7 +51,7 @@ test('single tap closes the viewer and double tap toggles zoom instead of closin
   const r=fixture();
   assert.equal(r.open(),true);
   r.tap();assert.equal(r.viewer.active,true);
-  r.tap();assert.match(r.image.style.transform,/scale\(2.5\)$/);
+  r.tap();assert.match(r.image.style.transform,/scale\(3\.5\)$/);
   assert.equal(r.timers.size,0);
   r.tap();r.tap();assert.match(r.image.style.transform,/scale\(1\)$/);
   r.tap();r.expire();
@@ -268,4 +268,16 @@ test('zoomed horizontal drags pan instead of switching photos and arrow keys ste
   assert.equal(r.image.src,photos[0].currentSrc);
   assert.equal(r.key('ArrowRight'),true);
   assert.equal(r.image.src,photos[1].currentSrc);
+});
+
+test('double-tap-and-hold zooms past 5x and clamps at 10x',()=>{
+  const r=fixture();r.open();
+  r.tap(200,400);
+  r.fire('pointerdown',200,400);
+  r.fire('pointermove',200,760);r.paint();
+  assert.match(r.image.style.transform,/scale\(8\)$/);
+  r.fire('pointermove',200,920);r.paint();
+  assert.match(r.image.style.transform,/scale\(10\)$/);
+  r.fire('pointerup',200,920);
+  assert.equal(r.viewer.active,true);
 });

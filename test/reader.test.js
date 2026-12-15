@@ -1,6 +1,22 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl,feedHomepage,articleImageKey,inlineEmojiText,flickrImage,isXkcdComicImage,newsletterImageSource,shortPostKind,untitledPostHeading} from '../public/logic.js';
+import vm from 'node:vm';
+import {readFile} from 'node:fs/promises';
+import * as logic from '../public/logic.js';
+import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl,feedHomepage,articleImageKey,inlineEmojiText,isGeneratedArticleImage,isAuthorPortraitImage,decodeHtmlEntities,articleImageCandidates,closingReadingPrompt,flickrImage,isXkcdComicImage,newsletterImageSource,shortPostKind,untitledPostHeading} from '../public/logic.js';
+import * as library from '../public/library.js';
+import * as visibility from '../public/visibility.js';
+import * as deck from '../public/deck.js';
+import * as motion from '../public/motion.js';
+import * as gestures from '../public/gestures.js';
+import * as imageViewer from '../public/image-viewer.js';
+import * as training from '../public/training.js';
+import * as resume from '../public/resume.js';
+import * as undo from '../public/undo.js';
+import * as offlineModule from '../public/offline.js';
+import * as raindrop from '../public/raindrop-settings.js';
+import * as articleReader from '../public/article-reader.js';
+import {parseDocument} from '../public/vendor/defuddle.js';
 
 test('publisher emoji images become inline Unicode characters without converting ordinary images',()=>{
   const hand='👋🏽';
@@ -233,4 +249,190 @@ test('feed article links accept only web URLs and never construct an auth URL',(
 test('feed homepages use only a supplied web homepage, without guessing from feed addresses',()=>{
   assert.equal(feedHomepage({feed_link:'https://publisher.example.test/'}),'https://publisher.example.test/');
   for(const feed of [{},{feed_address:'https://publisher.example.test/rss'},{feed_link:'javascript:alert(1)'},{feed_link:'mailto:person@example.test'}])assert.equal(feedHomepage(feed),'');
+});
+
+test('GitHub generated logos/avatars are excluded while issue post images are kept',()=>{
+  assert.equal(isGeneratedArticleImage('https://opengraph.githubassets.com/abc/owner/repo/issues/1'),true);
+  assert.equal(isGeneratedArticleImage('https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png'),true);
+  assert.equal(isGeneratedArticleImage('https://github.com/fluidicon.png'),true);
+  assert.equal(isAuthorPortraitImage({src:'https://avatars.githubusercontent.com/u/12345?v=4'}),true);
+  assert.equal(isGeneratedArticleImage('https://github.com/user-attachments/assets/abc-real-screenshot.png'),false);
+  assert.equal(isAuthorPortraitImage({src:'https://github.com/user-attachments/assets/abc-real-screenshot.png'}),false);
+});
+
+test('author HTML entities decode cleanly and articleImageCandidates resolves HTTPS/proxy fallbacks',()=>{
+  assert.equal(decodeHtmlEntities('Elizabeth O&#039;Gorek &amp; Co.'),"Elizabeth O'Gorek & Co.");
+  assert.equal(articleAuthor({story_authors:'Elizabeth O&#039;Gorek'},{feed_title:'HillRag'}),"Elizabeth O'Gorek");
+  const base='https://www.hillrag.com/2026/12/10/post/';
+  assert.deepEqual(
+    articleImageCandidates('http://www.hillrag.com/wp-content/uploads/photo.jpg',base,{'http://www.hillrag.com/wp-content/uploads/photo.jpg':'https://imageproxy.newsblur.com/signed/photo.jpg'}),
+    ['https://imageproxy.newsblur.com/signed/photo.jpg','https://www.hillrag.com/wp-content/uploads/photo.jpg']
+  );
+  assert.deepEqual(
+    articleImageCandidates('https://www.hillrag.com/wp-content/uploads/photo.jpg',base,{'https://www.hillrag.com/wp-content/uploads/photo.jpg':'https://imageproxy.newsblur.com/signed/photo.jpg'}),
+    ['https://www.hillrag.com/wp-content/uploads/photo.jpg','https://imageproxy.newsblur.com/signed/photo.jpg']
+  );
+  assert.deepEqual(articleImageCandidates('data:image/gif;base64,R0lGODlh',base,{}),[]);
+});
+
+test('closingReadingPrompt ignores ordinary prose containing read more',()=>{
+  const prose='<p>'+'Context. '.repeat(80)+'</p><p>People read more than ten books a year when articles stay engaging and well formatted.</p>';
+  assert.equal(closingReadingPrompt(prose),false);
+  assert.equal(excerpt({story_content:prose}),false);
+});
+
+test('unfollow delete-feed requests encode feed_id and in_folder safely',()=>{
+  const {url,options}=requestFor('delete-feed',{feed:'42',folder:'Work'});
+  assert.equal(url,'https://www.newsblur.com/reader/delete_feed');
+  assert.equal(options.method,'POST');
+  assert.equal(options.body.get('feed_id'),'42');
+  assert.equal(options.body.get('in_folder'),'Work');
+  assert.throws(()=>requestFor('delete-feed',{feed:'bad'}),/valid NewsBlur feed/);
+});
+
+async function createReaderCleanContext(){
+  const liveDoc=parseDocument('<!doctype html><html><body></body></html>','https://reader.example/');
+  const nodes=new Map();
+  const get=id=>{
+    if(!nodes.has(id)){
+      const el=liveDoc.createElement('div');
+      el.id=id;
+      el.showModal=()=>{el.open=true;};
+      el.close=()=>{el.open=false;};
+      if(id==='picker'){el.selectedOptions=[];el.add=child=>el.append(child);}
+      nodes.set(id,el);
+    }
+    return nodes.get(id);
+  };
+  get('undoToast').hidden=true;
+  const page=new EventTarget();
+  Object.assign(page,{innerHeight:800,innerWidth:390,scrollY:0,scrollTo:(x,y)=>{page.scrollY=y;}});
+  const storage={getItem:()=>null,setItem:()=>{},removeItem:()=>{}};
+  const docProxy=new Proxy(liveDoc,{
+    get(target,prop){
+      if(prop==='getElementById')return get;
+      if(prop==='querySelector')return selector=>get(selector);
+      if(prop==='visibilityState')return 'visible';
+      const val=Reflect.get(target,prop,target);
+      return typeof val==='function'?val.bind(target):val;
+    }
+  });
+  const context=vm.createContext({
+    ...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...offlineModule,...raindrop,...articleReader,
+    api:()=>new Promise(()=>{}),
+    configureAuth:()=>{},
+    createAuth:()=>({hasSession:()=>false}),
+    initSettings:()=>({arrowDirection:()=>'swipe',expandSocialEmbed:()=>true,linkPeekKey:()=>'',favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}}),
+    window:page,
+    document:docProxy,
+    navigator:{onLine:true},
+    location:{href:'https://reader.example/',assign:()=>{}},
+    localStorage:storage,
+    sessionStorage:storage,
+    Option:function(text,value){const opt=liveDoc.createElement('option');opt.textContent=text;opt.value=value;return opt;},
+    Image:class{},
+    DOMParser:class{parseFromString(html){return parseDocument('<!doctype html><html><body>'+(html||'')+'</body></html>','https://reader.example/');}},
+    CSS:{supports:()=>true},
+    NodeFilter:{SHOW_ELEMENT:1,SHOW_TEXT:4},
+    URL,URLSearchParams,Event,Date,AbortController,DOMException,
+    matchMedia:()=>({matches:true}),
+    requestAnimationFrame:fn=>{fn();return 1;},
+    cancelAnimationFrame:()=>{},
+    setTimeout:()=>1,
+    clearTimeout:()=>{},
+    setInterval:()=>{},
+    queueMicrotask
+  });
+  const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
+  vm.runInContext('"use strict";\n'+source,context);
+  return {
+    clean(html,base='https://publisher.example/post',{newsletter,secureImages,feedUrls=[]}={}){
+      const out=liveDoc.createElement('div');
+      context.__tHtml=html;context.__tBase=base;context.__tNews=newsletter;context.__tSec=secureImages;context.__tFeeds=feedUrls;
+      const frag=vm.runInContext('clean(__tHtml,__tBase,undefined,undefined,__tNews,__tSec,undefined,undefined,[],__tFeeds)',context);
+      out.append(frag);
+      return out;
+    }
+  };
+}
+
+test('reader cleanup handles code blocks, section dividers, podcast promos, and same-site syndication footers',async()=>{
+  const r=await createReaderCleanContext();
+
+  // Item 6 + Item 8a + Item 9
+  const article=r.clean(`
+    <pre><code>const x = 1234567890;</code></pre>
+    <p>Opening paragraph.</p>
+    <div style="border-top: 1px solid #ccc"></div>
+    <p>Middle section.</p>
+    <hr>
+    <p><strong>People were interested in these podcasts</strong></p>
+    <hr>
+    <div class="divider"></div>
+    <p>Closing paragraph.</p>
+  `,'https://www.washingtontimes.com/news/2026/dec/14/story/');
+  assert.equal(article.querySelector('pre')?.dataset.swipeIgnore,'true');
+  assert.doesNotMatch(article.textContent,/People were interested in these podcasts/);
+  assert.equal(article.querySelectorAll('hr').length,1,'keeps structural divider without promo block');
+  assert.match(article.textContent,/Opening paragraph\.[\s\S]*Middle section\.[\s\S]*Closing paragraph\./);
+
+  // Item 10: Washingtonian same-site footer removed (with missing space before first), cross-site kept
+  const sameSite=r.clean(`
+    <p>Restaurant review body.</p>
+    <p>The post <a href="https://washingtonian.com/2026/12/14/chef/">Chef Opens Restaurant Yet</a>first appeared on <a href="https://washingtonian.com/">Washingtonian</a>.</p>
+  `,'https://washingtonian.com/2026/12/14/chef/',{feedUrls:[new URL('https://www.washingtonian.com/feed/')]});
+  assert.doesNotMatch(sameSite.textContent,/first appeared on/);
+
+  const syndicated=r.clean(`
+    <p>Reporting body.</p>
+    <p>The post <a href="https://otherpaper.example/story/">Source Story</a> first appeared on <a href="https://otherpaper.example/">Other Paper</a>.</p>
+  `,'https://aggregator.example/repost/',{feedUrls:[new URL('https://aggregator.example/feed/')]});
+  assert.match(syndicated.textContent,/first appeared on Other Paper/);
+});
+
+test('reader promotes lazy article images with referrerPolicy and falls back on error before hiding',async()=>{
+  const r=await createReaderCleanContext();
+  const out=r.clean(
+    '<p><img src="data:image/gif;base64,R0lGODlh" data-src="https://www.hillrag.com/uploads/real.jpg" alt="Cafe 8"></p>',
+    'https://www.hillrag.com/2026/12/10/cafe-8/',
+    {secureImages:{'https://www.hillrag.com/uploads/real.jpg':'https://imageproxy.newsblur.com/signed/real.jpg'}}
+  );
+  const img=out.querySelector('img');
+  assert.equal(img?.getAttribute('src'),'https://www.hillrag.com/uploads/real.jpg');
+  assert.equal(img?.referrerPolicy,'no-referrer');
+  const fireError=()=>{const ev=img.ownerDocument.createEvent('Event');ev.initEvent('error',false,false);img.dispatchEvent(ev);};
+  fireError();
+  assert.equal(img.src,'https://imageproxy.newsblur.com/signed/real.jpg');
+  assert.equal(img.hidden,false);
+  fireError();
+  assert.equal(img.hidden,true);
+});
+
+test('HTML newsletters scroll data tables horizontally and make linked images navigate without opening viewer',async()=>{
+  const r=await createReaderCleanContext();
+  const out=r.clean(`
+    <table width="100%"><tr><td><p>Intro text</p></td></tr></table>
+    <table width="100%">
+      <thead><tr><th>Option</th><th>Share</th><th>Chart</th></tr></thead>
+      <tbody>
+        <tr><td>Choice A</td><td>21.9%</td><td><table width="44%" bgcolor="#3b82f6"><tr><td> </td></tr></table></td></tr>
+        <tr><td>Choice B</td><td>78.1%</td><td><table width="78%" bgcolor="#ef4444"><tr><td> </td></tr></table></td></tr>
+      </tbody>
+    </table>
+    <a href="https://newsletter.example/promo"><img src="https://img.example/banner.png" width="600" height="200" alt="Banner"></a>
+    <img src="https://img.example/chart.png" width="600" height="400" alt="Standalone chart">
+  `,'https://www.newsblur.com/newsletters/story/1:abc',{newsletter:'html'});
+
+  const scrollers=[...out.querySelectorAll('.newsletter-table-scroll')];
+  assert.equal(scrollers.length,1,'only data/chart table is wrapped in scroller');
+  assert.equal(scrollers[0].dataset.swipeIgnore,'true');
+  const dataTable=scrollers[0].querySelector('table');
+  assert.ok(parseInt(dataTable.style.minWidth,10)>=460);
+  const shareCell=[...dataTable.querySelectorAll('td')].find(td=>td.textContent.trim()==='21.9%');
+  assert.equal(shareCell?.classList.contains('newsletter-cell-nowrap'),true);
+
+  const imgs=[...out.querySelectorAll('img')];
+  assert.equal(imgs.length,2);
+  assert.equal(imgs[0].hasAttribute('data-viewer-image'),false,'linked newsletter image navigates link instead of opening viewer');
+  assert.equal(imgs[1].hasAttribute('data-viewer-image'),true,'unlinked newsletter image still opens viewer');
 });

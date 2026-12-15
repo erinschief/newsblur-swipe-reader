@@ -88,10 +88,42 @@ export function createUnreadWrites({send,onChange=()=>{},onError=()=>{}}){
   return {
     add:hash=>entries.get(hash)?.task||start(hash),
     retry(){return Promise.all([...entries].filter(([,entry])=>entry.error&&!entry.reading).map(([hash])=>start(hash)));},
-    async beforeRead(hash){const entry=entries.get(hash);if(!entry)return;entry.reading=true;await entry.task;},
+    async beforeRead(hash){const entry=entries.get(hash);if(!entry)return false;entry.reading=true;await entry.task;return true;},
     readFailed(hash){const entry=entries.get(hash);if(entry)entry.reading=false;},
     readSucceeded(hash){entries.delete(hash);},
     clear(){entries.clear();},
+    get active(){return entries.size>0;},
+    get pending(){return [...entries.values()].some(entry=>!entry.error);},
+    get failed(){return [...entries.values()].some(entry=>entry.error);}
+  };
+}
+
+// Background mark-read writes advance the reader immediately while serializing
+// against any Undo write for the same story hash.
+export function createReadWrites({send,onChange=()=>{},onError=()=>{}}){
+  const entries=new Map();
+  function start(hash){
+    const entry={error:null,task:null,cancelled:false};entries.set(hash,entry);
+    let request;
+    try{request=Promise.resolve(send(hash));}catch(error){request=Promise.reject(error);}
+    entry.task=request.then(()=>{
+      if(entries.get(hash)===entry){entries.delete(hash);onChange();}
+    },error=>{
+      if(entries.get(hash)===entry&&!entry.cancelled){entry.error=error;onError(error,hash);onChange();}
+    });
+    return entry.task;
+  }
+  return {
+    add:hash=>entries.get(hash)?.task||start(hash),
+    retry(){return Promise.all([...entries].filter(([,entry])=>entry.error&&!entry.cancelled).map(([hash])=>start(hash)));},
+    async beforeUnread(hash){
+      const entry=entries.get(hash);
+      if(!entry)return;
+      if(entry.error){entry.cancelled=true;entries.delete(hash);onChange();return;}
+      await entry.task;
+      if(entries.get(hash)===entry&&entry.error){entry.cancelled=true;entries.delete(hash);onChange();}
+    },
+    clear(){for(const entry of entries.values())entry.cancelled=true;entries.clear();},
     get active(){return entries.size>0;},
     get pending(){return [...entries.values()].some(entry=>!entry.error);},
     get failed(){return [...entries.values()].some(entry=>entry.error);}
