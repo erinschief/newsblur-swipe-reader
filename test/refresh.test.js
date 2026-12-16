@@ -907,7 +907,16 @@ test('offline reading persists the read before advancing, and undo restores it w
   assert.equal(r.get('countDigits').textContent,'2');
 });
 
-test('refill stores all unread articles and preloads their bodies in the background',async()=>{
+test('reads queued offline are saved when the connection returns even if a sync is hung',async()=>{
+   const backend=offlineBackendFor([story('A'),story('B')].map(s=>({...s,body:s.story_content,offlineReady:true}))),r=await reader({offlineBackend:backend});await flush();r.update(true);await flush();r.navigator.onLine=false;r.update(false,'idle');await flush();
+   r.run('gestureActive=dragging=true;');await r.run("act('read',150)");await r.run('offline.commit()');assert.equal(backend.saved.pending[0].action,'read');
+   r.run("syncing=true;syncTask=new Promise(()=>{});");
+   r.navigator.onLine=true;r.run("window.dispatchEvent(new Event('online'))");await flush();
+   const send=r.requests.find(request=>request.path==='read');assert.ok(send,'queued read should be sent without waiting for the hung sync');
+   send.resolve({});await flush();await r.run('offline.commit()');assert.equal(backend.saved.pending.length,0);
+ });
+
+ test('refill stores all unread articles and preloads their bodies in the background',async()=>{
   const backend=offlineBackendFor([]),r=await reader({offlineBackend:backend});await flush();r.requests[0].resolve(metadata(80));await flush();const incoming=Array.from({length:80},(_,i)=>({...story(String(i).padStart(2,'0')),story_timestamp:100+i}));r.requests[1].resolve({stories:incoming,has_more:false});await flush();await r.run('offline.commit()');assert.equal(r.run('offline.count'),80);assert.equal(backend.saved.stories.length,80);assert.equal(backend.saved.stories.at(-1).story_hash,'79');for(let i=0;i<5;i++)await flush();assert.equal(r.run('offline.ready'),80,'all saved unread bodies should be prepared, not just a capped subset');
 });
 
