@@ -124,6 +124,40 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
       applySocialEmbeds();savePreferences();onSocialDisplayChange();
     };
   }
+  const linkPeekUsageKey='fieldnotes.linkpeek-usage',defaultLinkPeekLimit=100;
+  function readLinkPeekUsage(){
+    const today=new Date(Date.now()).toISOString().slice(0,10);
+    try{
+      const saved=JSON.parse(storage.getItem(linkPeekUsageKey)||'null');
+      if(saved&&saved.day===today){
+        const limit=Number.isFinite(saved.limit)&&saved.limit>0?Math.round(saved.limit):defaultLinkPeekLimit;
+        const used=Number.isFinite(saved.used)&&saved.used>=0?Math.round(saved.used):0;
+        return {day:today,used,limit};
+      }
+    }catch{}
+    return {day:today,used:0,limit:defaultLinkPeekLimit};
+  }
+  function updateLinkPeekUsage(){
+    const usage=readLinkPeekUsage();
+    const status=$('linkPeekUsage');
+    if(status){
+      const keySet=Boolean(prefs.linkPeekKey);
+      status.textContent=`Today’s LinkPeek calls: ${usage.used} / ${usage.limit} · API method: GET /v1/preview (1 call per uncached embed; resets daily at 00:00 UTC)`+(keySet?'':' · Add a key above to enable requests.');
+    }
+    return usage;
+  }
+  function recordLinkPeekUsage({increment=false,limit,remaining}={}){
+    const usage=readLinkPeekUsage();
+    const parsedLimit=Number(limit),parsedRemaining=Number(remaining);
+    if(Number.isFinite(parsedLimit)&&parsedLimit>0)usage.limit=Math.round(parsedLimit);
+    if(Number.isFinite(parsedRemaining)&&parsedRemaining>=0){
+      usage.used=Math.max(0,usage.limit-Math.round(parsedRemaining));
+    }else if(increment){
+      usage.used+=1;
+    }
+    try{storage.setItem(linkPeekUsageKey,JSON.stringify(usage));}catch{}
+    return updateLinkPeekUsage();
+  }
   const linkPeekInput=$('linkPeekKey');
   if(linkPeekInput){
     linkPeekInput.value=prefs.linkPeekKey;
@@ -131,9 +165,11 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
       prefs=preferences({...prefs,linkPeekKey:event.target.value});
       linkPeekInput.value=prefs.linkPeekKey;
       savePreferences();
+      updateLinkPeekUsage();
       onSocialDisplayChange();
     };
   }
+  updateLinkPeekUsage();
   const favoriteSwitch=$('favoriteFirst'),favoritePicker=$('favoriteFolder');
   let folderOptions=[];
   const favoriteFolder=()=>prefs.favoriteFirst?prefs.favoriteFolder:'';
@@ -179,9 +215,47 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
   applyArrowDirection();
   $('pref-width').oninput=$('pref-width').onchange;
   dark.addEventListener('change',apply);apply();
-  function openSettings(){$('settings').showModal();$('settingsTitle').focus({preventScroll:true});}
-  $('settingsButton').onclick=openSettings;
-  $('resumeSettingsButton').onclick=openSettings;
+  let settingsBackgroundScrollY=0;
+  function scrollSettingsToTop(){
+    const dialog=$('settings');
+    if(!dialog||!dialog.open)return;
+    const reduced=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if(typeof dialog.scrollTo==='function')dialog.scrollTo({top:0,behavior:reduced?'auto':'smooth'});
+    else dialog.scrollTop=0;
+  }
+  function openSettings({focus=true}={}){
+    if(typeof window!=='undefined')settingsBackgroundScrollY=Math.max(0,window.scrollY||0);
+    updateLinkPeekUsage();
+    $('settings').showModal();
+    if(focus)$('settingsTitle').focus({preventScroll:true});
+  }
+  $('settings')?.addEventListener?.('click',event=>{
+    const dialog=$('settings');
+    if(!dialog?.open)return;
+    if(event.target?.closest?.('button,a,input,select,textarea,summary,label'))return;
+    const header=event.target?.closest?.('.settings-header');
+    if(header||(typeof event.clientY==='number'&&event.clientY<=56&&(dialog.scrollTop||0)>0)){
+      scrollSettingsToTop();
+    }
+  });
+  $('settings')?.addEventListener?.('close',()=>{
+    if(typeof window!=='undefined'&&settingsBackgroundScrollY>0&&(window.scrollY||0)!==settingsBackgroundScrollY){
+      window.scrollTo?.(0,settingsBackgroundScrollY);
+    }
+  });
+  if(typeof window!=='undefined'){
+    window.addEventListener?.('scroll',()=>{
+      const dialog=$('settings');
+      if(!dialog?.open||settingsBackgroundScrollY<=0)return;
+      const y=window.scrollY||0;
+      if(y<settingsBackgroundScrollY){
+        window.scrollTo?.(0,settingsBackgroundScrollY);
+        if(y===0)scrollSettingsToTop();
+      }
+    },{passive:true});
+  }
+  $('settingsButton').onclick=()=>openSettings();
+  $('resumeSettingsButton').onclick=()=>openSettings();
   $('closeSettings').onclick=()=>$('settings').close();
   $('retrySync').onclick=onRetry;
   if(backup){
@@ -267,5 +341,5 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
     if(incomplete&&!issue&&!overdue)syncIndicatorTimer=setTimeout(()=>connection(status),remaining);
   }
   const expandSocialEmbed=provider=>typeof prefs.socialEmbeds[provider]==='boolean'?prefs.socialEmbeds[provider]:prefs.expandSocial;
-  return {arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,expandSocial:()=>prefs.expandSocial,expandSocialEmbed,linkPeekKey:()=>prefs.linkPeekKey,favoriteFolder,updateFavoriteFolders,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
+  return {open:openSettings,arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,expandSocial:()=>prefs.expandSocial,expandSocialEmbed,linkPeekKey:()=>prefs.linkPeekKey,recordLinkPeekUsage,updateLinkPeekUsage,favoriteFolder,updateFavoriteFolders,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
 }

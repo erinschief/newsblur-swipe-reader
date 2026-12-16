@@ -806,7 +806,7 @@ test('Bluesky quote-reply posts (recordWithMedia#view) show both reply image and
   const rssCard=rssBody.querySelector('.post-social-card[data-provider="bluesky"]');
   assert.ok(rssCard);
   assert.equal(rssCard.querySelector(':scope > .post-social-media .post-social-image').getAttribute('src'),'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:xav3/bafkreiegh7qlvauqj5c56bfqutwd3jezifssbskfs7bsu6d7jq6qyf5k6u');
-  assert.equal(rssCard.querySelector('.post-social-quote .post-social-media'),null);
+  assert.equal(Boolean(rssCard.querySelector('.post-social-quote .post-social-media')),false);
   assert.equal(rssCard.querySelector('.post-social-quote-text').textContent,'excuse me what are we doing');
 });
 
@@ -869,4 +869,117 @@ test('Twitter/X iframe embeds hydrate full tweet + quoted tweet via FxTwitter an
   assert.equal(quote.querySelector('.post-social-quote-text').textContent,'Original quoted tweet');
   assert.equal(quote.querySelector('.post-social-image').getAttribute('src'),'https://pbs.twimg.com/media/bobphoto.jpg');
   assert.equal(quote.querySelector('.post-social-quote-footer').getAttribute('href'),'https://x.com/bob/status/1999');
+});
+
+test('X text-only posts exclude author profile avatars so no black square image is rendered',async()=>{
+  const app=await createAppContext({fetchImpl:async()=>({ok:false})});
+  const body=app.cleanHtml(`
+    <blockquote class="twitter-tweet">
+      <img src="https://pbs.twimg.com/profile_images/652769518075248640/black_400x400.jpg" width="400" height="400">
+      <p>Unused account status with no post image.</p>
+      <a href="https://x.com/House_Owner/status/652769518075248640">Oct 10, 2015</a>
+    </blockquote>
+  `);
+  const card=body.querySelector('.post-social-card[data-provider="twitter"]');
+  assert.ok(card);
+  assert.equal(card.querySelector('.post-social-image'),null);
+  assert.match(card.textContent,/Unused account status/);
+});
+
+test('Bluesky RSS quote replies convert [contains quote post] into an embedded post card with quoted media',async()=>{
+  const requests=[];
+  const app=await createAppContext({
+    fetchImpl:async url=>{
+      requests.push(url);
+      return {
+        ok:true,
+        json:async()=>({
+          thread:{
+            post:{
+              uri:'at://did:plc:parent/app.bsky.feed.post/3n4lubejolc2j',
+              author:{handle:'discontinuedfoods.bsky.social',displayName:'Discontinued Foods'},
+              record:{text:'Remember these?'},
+              embed:{
+                record:{
+                  uri:'at://did:plc:quoted99/app.bsky.feed.post/3quote777',
+                  author:{handle:'retro.bsky.social',displayName:'Retro Snacks'},
+                  value:{text:'Original soda can from 1998.'},
+                  embeds:[{
+                    images:[{fullsize:'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:quoted99/soda.jpeg',alt:'1998 soda can'}]
+                  }]
+                }
+              }
+            }
+          }
+        })
+      };
+    }
+  });
+  const body=app.cleanHtml(
+    '<p>Remember these?</p><p>[contains quote post or other embedded content]</p>',
+    'https://bsky.app/profile/discontinuedfoods.bsky.social/post/3n4lubejolc2j',
+    'bluesky-post'
+  );
+  const card=body.querySelector('.post-social-card[data-provider="bluesky"]');
+  assert.ok(card);
+  app.hydrate(body);
+  await flush();
+
+  assert.equal(requests.length,1);
+  assert.match(requests[0],/getPostThread\?uri=.*discontinuedfoods/);
+  assert.equal(card.querySelector('.post-social-author').textContent,'Retro Snacks (@retro.bsky.social)');
+  assert.equal(card.querySelector('.post-social-description').textContent,'Original soda can from 1998.');
+  const img=card.querySelector('.post-social-image');
+  assert.equal(img?.getAttribute('src'),'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:quoted99/soda.jpeg');
+  assert.equal(card.querySelector('.post-social-footer').getAttribute('href'),'https://bsky.app/profile/retro.bsky.social/post/3quote777');
+});
+
+test('social embeds unwrap nested shells for full width, show a retry button on failure, and record LinkPeek calls',async()=>{
+  let attempt=0;
+  const usageCalls=[];
+  const app=await createAppContext({
+    linkPeekKey:'lp_key_live',
+    fetchImpl:async()=>{
+      attempt++;
+      if(attempt===1)return {ok:false,status:502};
+      return {
+        ok:true,
+        headers:new Map([['X-RateLimit-Limit','100'],['X-RateLimit-Remaining','94']]),
+        json:async()=>({
+          url:'https://www.instagram.com/p/Motor123/',
+          author:'Moto',
+          description:'Wide fold launch photo',
+          image:'https://scontent.cdninstagram.com/moto.jpg'
+        })
+      };
+    }
+  });
+  app.run(`settings.recordLinkPeekUsage=(entry)=>{globalThis.__usageCalls=(globalThis.__usageCalls||[]);globalThis.__usageCalls.push(entry);};`);
+  const body=app.cleanHtml('<figure><div class="embed-wrap"><blockquote class="instagram-media" data-instgrm-permalink="https://www.instagram.com/p/Motor123/"></blockquote></div></figure>');
+  assert.equal(body.children.length,1,'wrapper figure and div are unwrapped');
+  const card=body.firstElementChild;
+  assert.equal(card.className,'post-social-card');
+  const retry=card.querySelector('.post-social-retry');
+  assert.ok(retry);
+  assert.equal(retry.hidden,true);
+
+  app.hydrate(body);
+  await flush();
+  assert.equal(card.dataset.socialFailed,'true');
+  assert.equal(retry.hidden,false,'retry button becomes visible after failed social hydration');
+
+  const clickEv=retry.ownerDocument.createEvent('Event');
+  clickEv.initEvent('click',false,true);
+  retry.dispatchEvent(clickEv);
+  await flush();
+  assert.equal(card.dataset.socialFailed,undefined);
+  assert.equal(retry.hidden,true);
+  assert.equal(card.querySelector('.post-social-image')?.getAttribute('src'),'https://scontent.cdninstagram.com/moto.jpg');
+  const recorded=JSON.parse(app.run('JSON.stringify(globalThis.__usageCalls)'));
+  usageCalls.push(...recorded);
+  assert.deepEqual(usageCalls,[
+    {increment:true},
+    {increment:true},
+    {limit:'100',remaining:'94'}
+  ]);
 });
