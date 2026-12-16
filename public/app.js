@@ -2297,28 +2297,59 @@ function formatCompactSocialLink(link,data){
   details.append(titleLine,channelLine);link.replaceChildren(preview,details);
   postSocialCards.set(link,{...data,mode:'compact',info,thumbnail,kindChip,titleLine,channelLine});
 }
+function appendLinkedSocialText(container,text,links=[]){
+  if(!text)return;
+  const spans=[];
+  for(const item of links||[]){
+    const u=webUrl(item?.href);
+    if(u&&Number.isInteger(item.start)&&Number.isInteger(item.end)&&item.start>=0&&item.end>item.start&&item.end<=text.length){
+      spans.push({start:item.start,end:item.end,href:u.href});
+    }
+  }
+  const urlRe=/https?:\/\/[^\s<>]+/gi;
+  for(const match of text.matchAll(urlRe)){
+    const raw=match[0].replace(/[\]),.!?;:]+$/,'');
+    const u=webUrl(raw);
+    if(!u)continue;
+    const start=match.index,end=start+raw.length;
+    if(!spans.some(s=>start<s.end&&end>s.start))spans.push({start,end,href:u.href});
+  }
+  spans.sort((a,b)=>a.start-b.start);
+  let cursor=0;
+  for(const span of spans){
+    if(span.start<cursor)continue;
+    if(span.start>cursor)container.append(document.createTextNode(text.slice(cursor,span.start)));
+    const a=document.createElement('a');
+    a.className='post-social-inline-link';
+    a.href=span.href;a.target='_self';a.rel='noopener noreferrer';
+    a.textContent=text.slice(span.start,span.end);
+    container.append(a);
+    cursor=span.end;
+  }
+  if(cursor<text.length)container.append(document.createTextNode(text.slice(cursor)));
+}
 function buildSocialQuote(quoted,providerName){
   const box=document.createElement('div');
   box.className='post-social-quote';
-  if(quoted.images?.length)box.append(buildSocialMedia(quoted.images,providerName,quoted.url||''));
   if(quoted.author||quoted.description){
-    const footer=document.createElement(quoted.url?'a':'div');
+    const footer=document.createElement('div');
     footer.className='post-social-quote-footer';
-    if(quoted.url){footer.href=quoted.url;footer.target='_self';footer.rel='noopener noreferrer';}
     if(quoted.author){
-      const who=document.createElement('span');
+      const who=document.createElement(quoted.url?'a':'span');
       who.className='post-social-quote-author';
+      if(quoted.url){who.href=quoted.url;who.target='_self';who.rel='noopener noreferrer';}
       who.textContent=quoted.author;
       footer.append(who);
     }
     if(quoted.description){
       const text=document.createElement('span');
       text.className='post-social-quote-text';
-      text.textContent=quoted.description;
+      appendLinkedSocialText(text,quoted.description,quoted.links);
       footer.append(text);
     }
     box.append(footer);
   }
+  if(quoted.images?.length)box.append(buildSocialMedia(quoted.images,providerName,quoted.url||''));
   return box;
 }
 function formatSocialCard(card,data){
@@ -2437,17 +2468,48 @@ function pushBlueskyEmbedMedia(embed,images,seen){
     pushImg(embed.external.thumb,embed.external.title,extKind);
   }
 }
+function extractBlueskyFacetLinks(text,facets){
+  if(!text||!Array.isArray(facets)||!facets.length)return [];
+  const rawLinks=[];
+  for(const facet of facets){
+    const start=facet?.index?.byteStart,end=facet?.index?.byteEnd;
+    if(!Number.isInteger(start)||!Number.isInteger(end)||end<=start)continue;
+    const linkFeature=(facet.features||[]).find(f=>f?.$type==='app.bsky.richtext.facet#link'&&typeof f.uri==='string');
+    if(linkFeature)rawLinks.push({byteStart:start,byteEnd:end,href:linkFeature.uri});
+  }
+  if(!rawLinks.length)return [];
+  const byteToChar=new Map([[0,0]]);
+  let bytes=0;
+  for(let i=0;i<text.length;){
+    const cp=text.codePointAt(i);
+    const step=cp>0xffff?2:1;
+    bytes+=cp<=0x7f?1:cp<=0x7ff?2:cp<=0xffff?3:4;
+    i+=step;
+    byteToChar.set(bytes,i);
+  }
+  const out=[];
+  for(const item of rawLinks){
+    const start=byteToChar.get(item.byteStart),end=byteToChar.get(item.byteEnd);
+    if(start!==undefined&&end!==undefined&&end>start)out.push({start,end,href:item.href});
+  }
+  return out;
+}
 function extractBlueskyQuotedPost(embed){
   const rec=embed?.record?.record||embed?.record;
   if(!rec||(rec.$type!=='app.bsky.embed.record#viewRecord'&&!(rec.author&&rec.value)))return null;
   const author=blueskyAuthorLabel(rec.author)||'Quoted Bluesky post';
-  const description=typeof rec.value?.text==='string'?rec.value.text.trim():'';
+  const rawText=typeof rec.value?.text==='string'?rec.value.text:'';
+  const lead=rawText.length-rawText.trimStart().length;
+  const description=rawText.trim();
+  const links=extractBlueskyFacetLinks(rawText,rec.value?.facets)
+    .map(l=>({start:l.start-lead,end:l.end-lead,href:l.href}))
+    .filter(l=>l.start>=0&&l.end<=description.length&&l.end>l.start);
   const url=blueskyRecordWebUrl(rec.uri,rec.author?.handle?.trim());
   const images=[],seen=new Set();
   for(const inner of rec.embeds||[])pushBlueskyEmbedMedia(inner,images,seen);
   if(!images.length&&rec.embed)pushBlueskyEmbedMedia(rec.embed,images,seen);
   if(!author&&!description&&!images.length)return null;
-  return {author,description,url,images};
+  return {author,description,url,images,...(links.length?{links}:{})};
 }
 function extractBlueskyEmbeddedData(payload){
   const post=payload?.thread?.post;
@@ -2593,6 +2655,51 @@ function fetchSocialEndpoint(endpoint,parse,isLinkPeek=false){
     return parse(await response.json());
   });
 }
+const socialCacheKey='fieldnotes.socialCache',socialCacheLimit=80,socialCacheTtlMs=7*24*60*60*1000;
+let socialCacheStore=null;
+function loadSocialCache(){
+  if(socialCacheStore)return socialCacheStore;
+  socialCacheStore=new Map();
+  try{
+    const raw=JSON.parse(deviceStorage.getItem(socialCacheKey)||'[]');
+    const now=Date.now();
+    if(Array.isArray(raw)){
+      for(const entry of raw){
+        if(Array.isArray(entry)&&typeof entry[0]==='string'&&entry[1]?.data&&(!entry[1].savedAt||now-entry[1].savedAt<socialCacheTtlMs)){
+          socialCacheStore.set(entry[0],entry[1]);
+        }
+      }
+    }
+  }catch{/* Ignore malformed cache. */}
+  return socialCacheStore;
+}
+function readSocialCache(key){
+  const cache=loadSocialCache(),entry=cache.get(key);
+  if(!entry)return null;
+  if(entry.savedAt&&Date.now()-entry.savedAt>=socialCacheTtlMs){cache.delete(key);return null;}
+  return entry.data;
+}
+function saveSocialCache(){
+  if(!socialCacheStore)return;
+  try{deviceStorage.setItem(socialCacheKey,JSON.stringify([...socialCacheStore.entries()]));}catch{/* Ignore quota errors. */}
+}
+function writeSocialCache(key,data){
+  if(!key||!data)return;
+  const cache=loadSocialCache();
+  cache.delete(key);
+  cache.set(key,{data,savedAt:Date.now()});
+  while(cache.size>socialCacheLimit)cache.delete(cache.keys().next().value);
+  saveSocialCache();
+}
+function deleteSocialCache(key){
+  const cache=loadSocialCache();
+  if(cache.delete(key))saveSocialCache();
+}
+function clearSocialCache(){
+  socialMetadata.clear();
+  if(socialCacheStore)socialCacheStore.clear();
+  try{deviceStorage.removeItem?.(socialCacheKey);}catch{/* Ignore storage errors. */}
+}
 function socialHydrationSpec(parts){
   if(!parts)return null;
   if(parts.provider==='bluesky'&&parts.actor&&parts.rkey){
@@ -2601,6 +2708,7 @@ function socialHydrationSpec(parts){
       new URLSearchParams({uri:`at://${parts.actor}/app.bsky.feed.post/${parts.rkey}`,depth:'0',parentHeight:'0'});
     return {
       key:`${quote?'bluesky-embed':'bluesky'}:${parts.actor}:${parts.rkey}`,
+      isLinkPeek:false,
       load:()=>fetchSocialEndpoint(endpoint,quote?extractBlueskyEmbeddedData:extractBlueskyPostData,false)
     };
   }
@@ -2608,6 +2716,7 @@ function socialHydrationSpec(parts){
     const endpoint=`https://${parts.host}/api/v1/statuses/${parts.statusId}`;
     return {
       key:`mastodon:${parts.host}:${parts.statusId}`,
+      isLinkPeek:false,
       load:()=>fetchSocialEndpoint(endpoint,extractMastodonPostData,false)
     };
   }
@@ -2615,6 +2724,7 @@ function socialHydrationSpec(parts){
     const apiKey=settings.linkPeekKey?.()||'';
     return {
       key:`twitter:${parts.statusId}`,
+      isLinkPeek:false,
       load:async()=>{
         try{
           const fx=await fetchSocialEndpoint(`https://api.fxtwitter.com/status/${parts.statusId}`,extractFxTwitterData,false);
@@ -2631,6 +2741,7 @@ function socialHydrationSpec(parts){
     const endpoint='https://linkpeek-api.linkpeek.workers.dev/v1/preview?'+new URLSearchParams({url:parts.url,key:apiKey});
     return {
       key:`og:${parts.provider}:${parts.url}`,
+      isLinkPeek:true,
       load:()=>fetchSocialEndpoint(endpoint,payload=>extractLinkPeekData(payload,parts.provider),true)
     };
   }
@@ -2646,16 +2757,88 @@ function setSocialCardRetryState(el,parts,{failed=false,retrying=false}={}){
   if(retrying)parts.retryBtn.dataset.retrying='true';
   else delete parts.retryBtn.dataset.retrying;
 }
-function hydrateSocialCard(el,{force=false}={}){
+function applySocialHydrationData(el,parts,loaded){
+  if(!loaded){
+    requestedSocialCards.delete(el);
+    setSocialCardRetryState(el,parts,{failed:true,retrying:false});
+    return null;
+  }
+  setSocialCardRetryState(el,parts,{failed:false,retrying:false});
+  const targetUrl=loaded.url||parts.url;
+  parts.url=targetUrl;
+  let images=markSocialReel(targetUrl,loaded.images||[]);
+  let quoted=loaded.quoted?{...loaded.quoted,images:markSocialReel(loaded.quoted.url||'',loaded.quoted.images||[])}:null;
+  if(parts.resolveEmbeddedOfParent){
+    let root=el.closest?.('.body');
+    if(!root){root=el;while(root.parentElement)root=root.parentElement;}
+    const mediaId=src=>src?.match(/\b(bafk[a-z0-9]{20,})\b/i)?.[1]?.toLowerCase()||articleImageKey(src)||src||'';
+    const existing=new Set();
+    for(const img of root?.querySelectorAll?.('img[src]')||[]){
+      if(img.closest?.('[data-social-embed="true"]'))continue;
+      const id=mediaId(img.getAttribute('src')||img.src);
+      if(id)existing.add(id);
+    }
+    if(existing.size){
+      images=images.filter(item=>!existing.has(mediaId(item.src)));
+      if(quoted?.images?.length)quoted={...quoted,images:quoted.images.filter(item=>!existing.has(mediaId(item.src)))};
+    }
+  }
+  const data={...loaded,images,quoted};
+  if(parts.mode==='compact'){
+    if(targetUrl)el.href=targetUrl;
+    const titleText=data.description||data.quoted?.description||'';
+    if(titleText)parts.titleLine.textContent=titleText;
+    if(data.author)parts.channelLine.textContent=data.author;
+    const previewImages=data.images.length?data.images:(data.quoted?.images||[]);
+    if(previewImages[0]?.src&&(!parts.thumbnail.getAttribute('src')||parts.thumbnail.hidden)){
+      parts.thumbnail.hidden=false;parts.thumbnail.src=previewImages[0].src;
+      const label=socialMediaLabel(previewImages);
+      if(label&&parts.kindChip){parts.kindChip.textContent=label;parts.kindChip.hidden=false;}
+    }
+  }else{
+    if(targetUrl&&parts.footer)parts.footer.href=targetUrl;
+    if(data.author)parts.authorLine.textContent=data.author;
+    if(data.description){
+      parts.descLine.className='post-social-description';
+      parts.descLine.textContent=data.description;
+      if(!parts.footer.contains(parts.descLine))parts.footer.append(parts.descLine);
+    }else if((data.images.length||data.quoted)&&parts.descLine.classList.contains('post-social-fallback')){
+      parts.descLine.remove();
+    }
+    if(data.images.length&&!parts.mediaNode){
+      parts.mediaNode=buildSocialMedia(data.images,parts.info.name,targetUrl);
+      parts.card.prepend(parts.mediaNode);
+      if(!data.description&&parts.descLine.classList.contains('post-social-fallback'))parts.descLine.remove();
+    }
+    if(data.quoted&&!parts.quoteNode){
+      parts.quoteNode=buildSocialQuote(data.quoted,parts.info.name);
+      if(parts.retryBtn&&parts.card.contains(parts.retryBtn))parts.card.insertBefore(parts.quoteNode,parts.retryBtn);
+      else parts.card.append(parts.quoteNode);
+      if(!data.description&&parts.descLine.classList.contains('post-social-fallback'))parts.descLine.remove();
+    }
+  }
+  return data;
+}
+function hydrateSocialCard(el,{force=false,prefetch=false}={}){
   const parts=postSocialCards.get(el),spec=socialHydrationSpec(parts);
   if(!spec){
     if(force&&parts)setSocialCardRetryState(el,parts,{failed:false,retrying:false});
     return null;
   }
   if(!force&&requestedSocialCards.has(el))return null;
+  if(!force){
+    const cached=readSocialCache(spec.key);
+    if(cached){
+      requestedSocialCards.add(el);
+      return Promise.resolve(applySocialHydrationData(el,parts,cached));
+    }
+  }
+  if(appUpdating||!navigator.onLine||document.visibilityState==='hidden')return null;
+  if(prefetch&&spec.isLinkPeek)return null;
   requestedSocialCards.add(el);
   if(force){
     socialMetadata.delete(spec.key);
+    deleteSocialCache(spec.key);
     if(parts.mediaNode?.hidden){parts.mediaNode.remove();parts.mediaNode=null;}
     setSocialCardRetryState(el,parts,{failed:true,retrying:true});
   }
@@ -2663,81 +2846,21 @@ function hydrateSocialCard(el,{force=false}={}){
     if(socialMetadata.size>=64)socialMetadata.delete(socialMetadata.keys().next().value);
     socialMetadata.set(spec.key,spec.load().then(parsed=>{
       if(!parsed)socialMetadata.delete(spec.key);
+      else writeSocialCache(spec.key,parsed);
       return parsed;
     }).catch(()=>{socialMetadata.delete(spec.key);return null;}));
   }
-  return socialMetadata.get(spec.key).then(loaded=>{
-    if(!loaded){
-      requestedSocialCards.delete(el);
-      setSocialCardRetryState(el,parts,{failed:true,retrying:false});
-      return null;
-    }
-    setSocialCardRetryState(el,parts,{failed:false,retrying:false});
-    const targetUrl=loaded.url||parts.url;
-    parts.url=targetUrl;
-    let images=markSocialReel(targetUrl,loaded.images||[]);
-    let quoted=loaded.quoted?{...loaded.quoted,images:markSocialReel(loaded.quoted.url||'',loaded.quoted.images||[])}:null;
-    if(parts.resolveEmbeddedOfParent){
-      let root=el.closest?.('.body');
-      if(!root){root=el;while(root.parentElement)root=root.parentElement;}
-      const mediaId=src=>src?.match(/\b(bafk[a-z0-9]{20,})\b/i)?.[1]?.toLowerCase()||articleImageKey(src)||src||'';
-      const existing=new Set();
-      for(const img of root?.querySelectorAll?.('img[src]')||[]){
-        if(img.closest?.('[data-social-embed="true"]'))continue;
-        const id=mediaId(img.getAttribute('src')||img.src);
-        if(id)existing.add(id);
-      }
-      if(existing.size){
-        images=images.filter(item=>!existing.has(mediaId(item.src)));
-        if(quoted?.images?.length)quoted={...quoted,images:quoted.images.filter(item=>!existing.has(mediaId(item.src)))};
-      }
-    }
-    const data={...loaded,images,quoted};
-    if(parts.mode==='compact'){
-      if(targetUrl)el.href=targetUrl;
-      const titleText=data.description||data.quoted?.description||'';
-      if(titleText)parts.titleLine.textContent=titleText;
-      if(data.author)parts.channelLine.textContent=data.author;
-      const previewImages=data.images.length?data.images:(data.quoted?.images||[]);
-      if(previewImages[0]?.src&&(!parts.thumbnail.getAttribute('src')||parts.thumbnail.hidden)){
-        parts.thumbnail.hidden=false;parts.thumbnail.src=previewImages[0].src;
-        const label=socialMediaLabel(previewImages);
-        if(label&&parts.kindChip){parts.kindChip.textContent=label;parts.kindChip.hidden=false;}
-      }
-    }else{
-      if(targetUrl&&parts.footer)parts.footer.href=targetUrl;
-      if(data.author)parts.authorLine.textContent=data.author;
-      if(data.description){
-        parts.descLine.className='post-social-description';
-        parts.descLine.textContent=data.description;
-        if(!parts.footer.contains(parts.descLine))parts.footer.append(parts.descLine);
-      }else if((data.images.length||data.quoted)&&parts.descLine.classList.contains('post-social-fallback')){
-        parts.descLine.remove();
-      }
-      if(data.images.length&&!parts.mediaNode){
-        parts.mediaNode=buildSocialMedia(data.images,parts.info.name,targetUrl);
-        parts.card.prepend(parts.mediaNode);
-        if(!data.description&&parts.descLine.classList.contains('post-social-fallback'))parts.descLine.remove();
-      }
-      if(data.quoted&&!parts.quoteNode){
-        parts.quoteNode=buildSocialQuote(data.quoted,parts.info.name);
-        if(parts.retryBtn&&parts.card.contains(parts.retryBtn))parts.card.insertBefore(parts.quoteNode,parts.retryBtn);
-        else parts.card.append(parts.quoteNode);
-        if(!data.description&&parts.descLine.classList.contains('post-social-fallback'))parts.descLine.remove();
-      }
-    }
-    return data;
-  });
+  return socialMetadata.get(spec.key).then(loaded=>applySocialHydrationData(el,parts,loaded));
 }
 function retrySocialEmbed(el){
   if(appUpdating||!navigator.onLine||document.visibilityState==='hidden')return;
   hydrateSocialCard(el,{force:true});
 }
-function hydrateSocialEmbeds(body){
-  if(appUpdating||!navigator.onLine||document.visibilityState==='hidden')return;
-  for(const el of body.querySelectorAll?.('[data-social-embed="true"]')||[])hydrateSocialCard(el);
+function hydrateSocialEmbeds(body,{prefetch=false}={}){
+  for(const el of body.querySelectorAll?.('[data-social-embed="true"]')||[])hydrateSocialCard(el,{prefetch});
 }
 function hydrateVideoLinks(body){
+  hydrateSocialEmbeds(body);
   if(appUpdating||!navigator.onLine||document.visibilityState==='hidden')return;
   for(const link of body.querySelectorAll?.('.post-video-link')||[]){
     const parts=postVideoLinks.get(link);
@@ -2764,7 +2887,6 @@ function hydrateVideoLinks(body){
       }
     });
   }
-  hydrateSocialEmbeds(body);
 }
 function hydrateVisibleVideoLinks(){
   const node=Array.from(content.children).find(child=>child.className==='body');
@@ -4393,6 +4515,7 @@ function renderStoryBody(body,story){
   renderedBodies.set(body,state);updateReadingTime(body);if(story.source==='raindrop'){const note=body.parentElement?.querySelector('.raindrop-reader-note');if(note)note.textContent=raindropReaderMessage(story);}
   updateFullTextButton(body);
   if(content.contains(body))hydrateVideoLinks(body);
+  else if(nextContent.contains(body))hydrateSocialEmbeds(body,{prefetch:true});
 }
 function fillStoryByline(meta,byline,story){
   const feed=feeds[story.story_feed_id]||{},author=articleAuthor(story,feed);

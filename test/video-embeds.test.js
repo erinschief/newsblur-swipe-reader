@@ -19,7 +19,7 @@ import {parseDocument} from '../public/vendor/defuddle.js';
 
 const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
 
-async function createAppContext({fetchImpl,expandSocialEmbed=()=>true,linkPeekKey=''}={}){
+async function createAppContext({fetchImpl,expandSocialEmbed=()=>true,linkPeekKey='',storage:customStorage,online=true}={}){
   const expandFn=typeof expandSocialEmbed==='function'?expandSocialEmbed:provider=>expandSocialEmbed[provider]??true;
   const liveDoc=parseDocument('<!doctype html><html><body></body></html>','https://reader.example/');
   const nodes=new Map();
@@ -37,7 +37,7 @@ async function createAppContext({fetchImpl,expandSocialEmbed=()=>true,linkPeekKe
   get('undoToast').hidden=true;
   const page=new EventTarget();
   Object.assign(page,{innerHeight:800,innerWidth:390,scrollY:0,scrollTo:(x,y)=>{page.scrollY=y;}});
-  const storage={getItem:()=>null,setItem:()=>{},removeItem:()=>{}};
+  const storage=customStorage||{getItem:()=>null,setItem:()=>{},removeItem:()=>{}};
   const docProxy=new Proxy(liveDoc,{
     get(target,prop){
       if(prop==='getElementById')return get;
@@ -55,7 +55,7 @@ async function createAppContext({fetchImpl,expandSocialEmbed=()=>true,linkPeekKe
     initSettings:()=>({arrowDirection:()=>'swipe',expandSocialEmbed:expandFn,linkPeekKey:()=>linkPeekKey,favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}}),
     window:page,
     document:docProxy,
-    navigator:{onLine:true},
+    navigator:{onLine:online},
     location:{href:'https://reader.example/',assign:()=>{}},
     localStorage:storage,
     sessionStorage:storage,
@@ -768,7 +768,7 @@ test('Bluesky quote-reply posts (recordWithMedia#view) show both reply image and
               $type:'app.bsky.embed.record#viewRecord',
               uri:'at://did:plc:pfuwnava4i7xpbx6khgyflyv/app.bsky.feed.post/3n4ql5mc62c2j',
               author:{handle:'scissors.myatproto.social',displayName:'Scissors'},
-              value:{text:'excuse me what are we doing'},
+              value:{text:'excuse me what are we doing example.com/mac',facets:[{index:{byteStart:28,byteEnd:43},features:[{$type:'app.bsky.richtext.facet#link',uri:'https://example.com/mac-and-cheese'}]}]},
               embeds:[{
                 $type:'app.bsky.embed.images#view',
                 images:[{fullsize:'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:pfuwnava4i7xpbx6khgyflyv/bafkreiejtzyzfgt5kyjy5aenr7n346zmchyrikne3uvyowiigya5ftxpt4',alt:'Kraft Mac & Cheese Cinnamon Roll flavor'}]
@@ -790,9 +790,10 @@ test('Bluesky quote-reply posts (recordWithMedia#view) show both reply image and
   const quote=card.querySelector('.post-social-quote');
   assert.ok(quote);
   assert.equal(quote.querySelector('.post-social-quote-author').textContent,'Scissors (@scissors.myatproto.social)');
-  assert.equal(quote.querySelector('.post-social-quote-text').textContent,'excuse me what are we doing');
+  assert.equal(quote.querySelector('.post-social-quote-text').textContent,'excuse me what are we doing example.com/mac');
+  assert.equal(quote.querySelector('.post-social-inline-link').getAttribute('href'),'https://example.com/mac-and-cheese');
   assert.equal(quote.querySelector('.post-social-image').getAttribute('src'),'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:pfuwnava4i7xpbx6khgyflyv/bafkreiejtzyzfgt5kyjy5aenr7n346zmchyrikne3uvyowiigya5ftxpt4');
-  assert.equal(quote.querySelector('.post-social-quote-footer').getAttribute('href'),'https://bsky.app/profile/scissors.myatproto.social/post/3n4ql5mc62c2j');
+  assert.equal(quote.querySelector('.post-social-quote-author').getAttribute('href'),'https://bsky.app/profile/scissors.myatproto.social/post/3n4ql5mc62c2j');
 
   // 2. Bluesky RSS story with [contains quote post or other embedded content] and an already-rendered quoted image
   //    hydrates the missing reply image while deduplicating the already-rendered quoted image
@@ -807,7 +808,7 @@ test('Bluesky quote-reply posts (recordWithMedia#view) show both reply image and
   assert.ok(rssCard);
   assert.equal(rssCard.querySelector(':scope > .post-social-media .post-social-image').getAttribute('src'),'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:xav3/bafkreiegh7qlvauqj5c56bfqutwd3jezifssbskfs7bsu6d7jq6qyf5k6u');
   assert.equal(Boolean(rssCard.querySelector('.post-social-quote .post-social-media')),false);
-  assert.equal(rssCard.querySelector('.post-social-quote-text').textContent,'excuse me what are we doing');
+  assert.equal(rssCard.querySelector('.post-social-quote-text').textContent,'excuse me what are we doing example.com/mac');
 });
 
 test('Twitter/X iframe embeds hydrate full tweet + quoted tweet via FxTwitter and retry cleanly after transient failure',async()=>{
@@ -830,7 +831,7 @@ test('Twitter/X iframe embeds hydrate full tweet + quoted tweet via FxTwitter an
               media:{all:[{type:'video',thumbnail_url:'https://pbs.twimg.com/ext_tw_video_thumb/2001/frame.jpg'}]},
               quote:{
                 url:'https://x.com/bob/status/1999',
-                text:'Original quoted tweet',
+                text:'Original quoted tweet https://example.com/story.',
                 author:{name:'Bob',screen_name:'bob'},
                 media:{photos:[{type:'photo',url:'https://pbs.twimg.com/media/bobphoto.jpg',altText:'Bob photo'}]}
               }
@@ -866,9 +867,10 @@ test('Twitter/X iframe embeds hydrate full tweet + quoted tweet via FxTwitter an
   const quote=cards[0].querySelector('.post-social-quote');
   assert.ok(quote);
   assert.equal(quote.querySelector('.post-social-quote-author').textContent,'Bob (@bob)');
-  assert.equal(quote.querySelector('.post-social-quote-text').textContent,'Original quoted tweet');
+  assert.equal(quote.querySelector('.post-social-quote-text').textContent,'Original quoted tweet https://example.com/story.');
+  assert.equal(quote.querySelector('.post-social-inline-link').getAttribute('href'),'https://example.com/story');
   assert.equal(quote.querySelector('.post-social-image').getAttribute('src'),'https://pbs.twimg.com/media/bobphoto.jpg');
-  assert.equal(quote.querySelector('.post-social-quote-footer').getAttribute('href'),'https://x.com/bob/status/1999');
+  assert.equal(quote.querySelector('.post-social-quote-author').getAttribute('href'),'https://x.com/bob/status/1999');
 });
 
 test('X text-only posts exclude author profile avatars so no black square image is rendered',async()=>{
@@ -982,4 +984,47 @@ test('social embeds unwrap nested shells for full width, show a retry button on 
     {increment:true},
     {limit:'100',remaining:'94'}
   ]);
+});
+
+test('hydrated social quotes are persisted in localStorage and render offline without network calls',async()=>{
+  const store=new Map();
+  const storage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+  let fetches=0;
+  const app1=await createAppContext({
+    storage,
+    fetchImpl:async()=>{
+      fetches++;
+      return {
+        ok:true,
+        json:async()=>({
+          code:200,
+          tweet:{
+            url:'https://x.com/alice/status/9001',
+            text:'Cached outer tweet',
+            author:{name:'Alice',screen_name:'alice'},
+            quote:{url:'https://x.com/bob/status/9000',text:'Cached quote https://example.com/cached',author:{name:'Bob',screen_name:'bob'}}
+          }
+        })
+      };
+    }
+  });
+  const liveBody1=app1.cleanHtml('<blockquote class="twitter-tweet"><a href="https://x.com/alice/status/9001">https://x.com/alice/status/9001</a></blockquote>');
+  app1.hydrate(liveBody1);
+  await flush();
+  assert.equal(fetches,1);
+  assert.equal(liveBody1.querySelector('.post-social-quote-text').textContent,'Cached quote https://example.com/cached');
+  assert.ok(store.has('fieldnotes.socialCache'));
+
+  // A brand-new offline session restores the cached quote with zero network requests
+  const app2=await createAppContext({
+    storage,
+    online:false,
+    fetchImpl:async()=>{throw new Error('should not fetch offline when cached');}
+  });
+  const liveBody2=app2.cleanHtml('<blockquote class="twitter-tweet"><a href="https://x.com/alice/status/9001">https://x.com/alice/status/9001</a></blockquote>');
+  app2.hydrate(liveBody2);
+  await flush();
+  assert.equal(fetches,1);
+  assert.equal(liveBody2.querySelector('.post-social-quote-text').textContent,'Cached quote https://example.com/cached');
+  assert.equal(liveBody2.querySelector('.post-social-inline-link').getAttribute('href'),'https://example.com/cached');
 });
