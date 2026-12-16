@@ -317,6 +317,7 @@ async function createReaderCleanContext(){
       return typeof val==='function'?val.bind(target):val;
     }
   });
+  const navigations=[];
   const context=vm.createContext({
     ...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...offlineModule,...raindrop,...articleReader,
     api:()=>new Promise(()=>{}),
@@ -326,7 +327,7 @@ async function createReaderCleanContext(){
     window:page,
     document:docProxy,
     navigator:{onLine:true},
-    location:{href:'https://reader.example/',assign:()=>{}},
+    location:{href:'https://reader.example/',assign:url=>{navigations.push(url);}},
     localStorage:storage,
     sessionStorage:storage,
     Option:function(text,value){const opt=liveDoc.createElement('option');opt.textContent=text;opt.value=value;return opt;},
@@ -345,13 +346,38 @@ async function createReaderCleanContext(){
   });
   const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
   vm.runInContext('"use strict";\n'+source,context);
+  get('imageViewer').showModal=()=>{get('imageViewer').open=true;};
+  get('imageViewer').close=()=>{get('imageViewer').open=false;};
   return {
-    clean(html,base='https://publisher.example/post',{newsletter,secureImages,feedUrls=[]}={}){
+    navigations,
+    imageViewer:get('imageViewer'),
+    clean(html,base='https://publisher.example/post',{newsletter,secureImages,feedUrls=[],newsletterLinks=false}={}){
       const out=liveDoc.createElement('div');
-      context.__tHtml=html;context.__tBase=base;context.__tNews=newsletter;context.__tSec=secureImages;context.__tFeeds=feedUrls;
-      const frag=vm.runInContext('clean(__tHtml,__tBase,undefined,undefined,__tNews,__tSec,undefined,undefined,[],__tFeeds)',context);
+      context.__tHtml=html;context.__tBase=base;context.__tNews=newsletter;context.__tSec=secureImages;context.__tFeeds=feedUrls;context.__tLinks=newsletterLinks;
+      const frag=vm.runInContext('clean(__tHtml,__tBase,undefined,undefined,__tNews,__tSec,undefined,undefined,[],__tFeeds,__tLinks)',context);
       out.append(frag);
       return out;
+    },
+    renderStory(story,feedMap={}){
+      context.__rStory=story;context.__rFeeds=feedMap;
+      return vm.runInContext(`(()=>{
+        feeds={...feeds,...__rFeeds};
+        const content=document.getElementById('cardContent');
+        const body=document.createElement('div');
+        body.className='body';
+        content.replaceChildren(body);
+        renderStoryBody(body,__rStory);
+        return body;
+      })()`,context);
+    },
+    activateTap(target){
+      const resolved=target.closest?.('img[data-viewer-image]')||target.closest?.('a');
+      context.__tapTarget=resolved;
+      return vm.runInContext('activateArticleTarget(__tapTarget)',context);
+    },
+    resetNavigation(){
+      vm.runInContext('navigationInProgress=false;',context);
+      get('imageViewer').open=false;
     }
   };
 }
@@ -435,4 +461,75 @@ test('HTML newsletters scroll data tables horizontally and make linked images na
   assert.equal(imgs.length,2);
   assert.equal(imgs[0].hasAttribute('data-viewer-image'),false,'linked newsletter image navigates link instead of opening viewer');
   assert.equal(imgs[1].hasAttribute('data-viewer-image'),true,'unlinked newsletter image still opens viewer');
+});
+
+test('newsletter linked images (NewsBlur, Substack/Beehiiv/emoji RSS, and click redirects) navigate links on tap while image self-links open viewer',async()=>{
+  const r=await createReaderCleanContext();
+
+  // 1) Beehiiv RSS custom domain with tracking redirect + direct image self-link
+  const beehiivBody=r.renderStory({
+    story_hash:'10:1',
+    story_feed_id:'10',
+    story_permalink:'https://news.customdomain.example/p/issue-42',
+    image_urls:['https://media.beehiiv.com/cdn-cgi/image/hero.jpg'],
+    story_content:`
+      <p><a href="https://link.mail.beehiiv.com/ss/c/abc123/sponsor"><img src="https://media.beehiiv.com/uploads/sponsor-banner.png" width="600" height="300" alt="Sponsor"></a></p>
+      <p><a href="https://media.beehiiv.com/uploads/chart-full.png"><img src="https://media.beehiiv.com/uploads/chart-full.png" width="600" height="400" alt="Chart"></a></p>
+      <p>Closing newsletter text.</p>
+    `
+  },{10:{feed_title:'Morning Brief',feed_address:'https://rss.beehiiv.com/feeds/xyz.xml'}});
+  const sponsorImg=beehiivBody.querySelector('img[alt="Sponsor"]');
+  const directChartImg=beehiivBody.querySelector('img[alt="Chart"]');
+  assert.equal(sponsorImg.hasAttribute('data-viewer-image'),false);
+  assert.equal(directChartImg.hasAttribute('data-viewer-image'),true);
+
+  assert.equal(r.activateTap(sponsorImg),true);
+  assert.deepEqual(r.navigations,['https://link.mail.beehiiv.com/ss/c/abc123/sponsor']);
+  assert.equal(Boolean(r.imageViewer.open),false);
+
+  r.resetNavigation();
+  assert.equal(r.activateTap(directChartImg),true);
+  assert.equal(r.imageViewer.open,true,'direct image self-link still opens image viewer');
+
+  // 2) Emoji-tagged RSS newsletter + Substackcdn image self-link vs Substack redirect link
+  r.resetNavigation();
+  r.navigations.length=0;
+  const emojiFeedBody=r.renderStory({
+    story_hash:'11:1',
+    story_feed_id:'11',
+    story_permalink:'https://newsletter.example/editions/1',
+    story_content:`
+      <p><a href="https://substack.com/redirect/2/eyJ..."><img src="https://substackcdn.com/image/fetch/hero.jpg" width="600" height="300" alt="Read promo"></a></p>
+      <p><a href="https://substackcdn.com/image/fetch/w_1456/diagram.png"><img src="https://substackcdn.com/image/fetch/w_800/diagram.png" width="600" height="350" alt="Diagram"></a></p>
+      <p>Closing newsletter text.</p>
+    `
+  },{11:{feed_title:'Design Notes 📧'}});
+  const promoImg=emojiFeedBody.querySelector('img[alt="Read promo"]');
+  const substackCdnImg=emojiFeedBody.querySelector('img[alt="Diagram"]');
+  assert.equal(promoImg.hasAttribute('data-viewer-image'),false);
+  assert.equal(substackCdnImg.hasAttribute('data-viewer-image'),true);
+
+  assert.equal(r.activateTap(promoImg),true);
+  assert.deepEqual(r.navigations,['https://substack.com/redirect/2/eyJ...']);
+  assert.equal(Boolean(r.imageViewer.open),false);
+
+  // 3) Regular non-newsletter article still opens image viewer for normal destination links, but navigates click redirects
+  r.resetNavigation();
+  r.navigations.length=0;
+  const regularBody=r.renderStory({
+    story_hash:'12:1',
+    story_feed_id:'12',
+    story_permalink:'https://blog.example/post-1',
+    story_content:`
+      <p><a href="https://clicks.sender.example/ls/click?upn=abc"><img src="https://blog.example/redirect-ad.jpg" width="600" height="250" alt="Tracked link"></a></p>
+      <p><a href="https://blog.example/gallery/photo-1"><img src="https://blog.example/photo-1.jpg" width="600" height="400" alt="Gallery"></a></p>
+      <p>Closing article text.</p>
+    `
+  },{12:{feed_title:'Tech Blog'}});
+  const trackedImg=regularBody.querySelector('img[alt="Tracked link"]');
+  const galleryImg=regularBody.querySelector('img[alt="Gallery"]');
+  assert.equal(trackedImg.hasAttribute('data-viewer-image'),false);
+  assert.equal(galleryImg.hasAttribute('data-viewer-image'),true);
+  assert.equal(r.activateTap(trackedImg),true);
+  assert.deepEqual(r.navigations,['https://clicks.sender.example/ls/click?upn=abc']);
 });

@@ -51,7 +51,7 @@ test('download storage estimates use UTF-8 and include shared measurable images 
  })});
  const estimates=s.library.storageUsage(sizes);
  const sum=count=>s.library.list().slice(0,count).reduce((bytes,item)=>bytes+Buffer.byteLength(JSON.stringify(item)),5);
- assert.deepEqual(estimates,{total:{bytes:sum(120),unknownImages:1},oldest50:{bytes:sum(50),unknownImages:0},oldest100:{bytes:sum(100),unknownImages:1}});
+ assert.deepEqual(estimates,{total:{bytes:sum(120),unknownImages:1},oldest50:{bytes:sum(50),unknownImages:0},oldest100:{bytes:sum(100),unknownImages:1},oldest1000:{bytes:sum(120),unknownImages:1}});
 });
 test('a complete authoritative window removes stories read elsewhere and retains prepared bodies',async()=>{
  const s=setup(),a=story(1,{body:'Extracted body',offlineReady:true});s.library.reconcile([a,story(2)],{feeds,folders:[{Folder:[1]}]});await s.library.commit();

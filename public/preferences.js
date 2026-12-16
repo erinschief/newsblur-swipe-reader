@@ -36,7 +36,7 @@ function readBackup(text){
   let data;
   try{data=JSON.parse(code.slice(backupPrefix.length));}catch{throw new Error('Paste a complete On Deck settings backup.');}
   const error='This backup contains invalid On Deck settings.';
-  if(!data?.preferences||typeof data.debug?.tidyEveryReturn!=='boolean'||!offlineChoices.includes(data.offlineLimit)||
+  if(!data?.preferences||typeof data.debug?.tidyEveryReturn!=='boolean'||(data.offlineLimit!==undefined&&!offlineChoices.includes(data.offlineLimit))||
     typeof data.clientId!=='string'||data.clientId.length>512||/[\s<>]/.test(data.clientId))throw new Error(error);
   const prefs=preferences(data.preferences);
   const addedPreferences=['newsletterView','expandSocial','socialEmbeds','linkPeekKey','favoriteFirst','favoriteFolder'];
@@ -44,10 +44,10 @@ function readBackup(text){
     ?(b&&typeof b==='object'&&SOCIAL_NETWORKS.every(name=>a[name]===b[name]||(b[name]===undefined&&a[name]===prefs.expandSocial)))
     :a===b;
   if(Object.keys(prefs).some(key=>!sameValue(key,prefs[key],data.preferences[key])&&!(addedPreferences.includes(key)&&data.preferences[key]===undefined)))throw new Error(error);
-  return {prefs,debug:debugPreferences(data.debug),offlineLimit:data.offlineLimit,clientId:data.clientId};
+  return {prefs,debug:debugPreferences(data.debug),offlineLimit:data.offlineLimit||'all',clientId:data.clientId};
 }
 
-export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNewsletterViewChange=()=>{},onSocialDisplayChange=()=>{},onFavoriteFolderChange=()=>{},backup}){
+export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChange=()=>{},onNewsletterViewChange=()=>{},onSocialDisplayChange=()=>{},onFavoriteFolderChange=()=>{},backup}){
   const $=id=>document.getElementById(id);let saved;
   try{saved=JSON.parse(storage.getItem('fieldnotes.preferences')||'{}');}catch{saved={};}
   let prefs=preferences(saved);
@@ -125,14 +125,18 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
     };
   }
   const linkPeekUsageKey='fieldnotes.linkpeek-usage',defaultLinkPeekLimit=100;
+  const parseHeaderInt=value=>value!==null&&value!==undefined&&String(value).trim()!==''&&Number.isFinite(Number(value))?Math.round(Number(value)):NaN;
   function readLinkPeekUsage(){
-    const today=new Date(Date.now()).toISOString().slice(0,10);
+    const nowMs=Date.now();
+    const today=new Date(nowMs).toISOString().slice(0,10);
     try{
       const saved=JSON.parse(storage.getItem(linkPeekUsageKey)||'null');
-      if(saved&&saved.day===today){
+      const hasReset=Number.isFinite(saved?.resetAt)&&saved.resetAt>0;
+      const activeWindow=saved&&(hasReset?nowMs<saved.resetAt:saved.day===today);
+      if(activeWindow){
         const limit=Number.isFinite(saved.limit)&&saved.limit>0?Math.round(saved.limit):defaultLinkPeekLimit;
         const used=Number.isFinite(saved.used)&&saved.used>=0?Math.round(saved.used):0;
-        return {day:today,used,limit};
+        return {day:today,used,limit,...(hasReset?{resetAt:saved.resetAt}:{})};
       }
     }catch{}
     return {day:today,used:0,limit:defaultLinkPeekLimit};
@@ -142,16 +146,19 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
     const status=$('linkPeekUsage');
     if(status){
       const keySet=Boolean(prefs.linkPeekKey);
-      status.textContent=`Today’s LinkPeek calls: ${usage.used} / ${usage.limit} · API method: GET /v1/preview (1 call per uncached embed; resets daily at 00:00 UTC)`+(keySet?'':' · Add a key above to enable requests.');
+      status.textContent=`API calls today: ${usage.used} / ${usage.limit} · GET /v1/preview (resets 00:00 UTC)`+(keySet?'':' · Add a key above to enable requests.');
     }
     return usage;
   }
-  function recordLinkPeekUsage({increment=false,limit,remaining}={}){
+  function recordLinkPeekUsage({increment=false,limit,remaining,reset}={}){
     const usage=readLinkPeekUsage();
-    const parsedLimit=Number(limit),parsedRemaining=Number(remaining);
-    if(Number.isFinite(parsedLimit)&&parsedLimit>0)usage.limit=Math.round(parsedLimit);
+    const parsedLimit=parseHeaderInt(limit),parsedRemaining=parseHeaderInt(remaining),parsedReset=parseHeaderInt(reset);
+    if(Number.isFinite(parsedLimit)&&parsedLimit>0)usage.limit=parsedLimit;
+    if(Number.isFinite(parsedReset)&&parsedReset>0){
+      usage.resetAt=parsedReset<1e12?parsedReset*1000:parsedReset;
+    }
     if(Number.isFinite(parsedRemaining)&&parsedRemaining>=0){
-      usage.used=Math.max(0,usage.limit-Math.round(parsedRemaining));
+      usage.used=Math.max(0,usage.limit-parsedRemaining);
     }else if(increment){
       usage.used+=1;
     }
@@ -215,47 +222,71 @@ export function initSettings({storage,onRetry,onArrowDirectionChange=()=>{},onNe
   applyArrowDirection();
   $('pref-width').oninput=$('pref-width').onchange;
   dark.addEventListener('change',apply);apply();
-  let settingsBackgroundScrollY=0;
+  const cogOpenDelayMs=180;
+  let settingsBackgroundScrollY=0,cogOpenTimer=null;
+  const cogButtons=()=>[$('settingsButton'),$('resumeSettingsButton')].filter(Boolean);
+  function setCogOpen(open){
+    for(const button of cogButtons())button.classList?.toggle?.('cog-open',open);
+  }
   function scrollSettingsToTop(){
     const dialog=$('settings');
     if(!dialog||!dialog.open)return;
     const reduced=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if(typeof dialog.scrollTo==='function')dialog.scrollTo({top:0,behavior:reduced?'auto':'smooth'});
-    else dialog.scrollTop=0;
+    const behavior=reduced?'auto':'smooth';
+    if(typeof window!=='undefined'&&typeof window.scrollTo==='function')window.scrollTo({top:0,behavior});
+    if((dialog.scrollTop||0)>0){
+      if(typeof dialog.scrollTo==='function')dialog.scrollTo({top:0,behavior});
+      else dialog.scrollTop=0;
+    }
   }
   function openSettings({focus=true}={}){
-    if(typeof window!=='undefined')settingsBackgroundScrollY=Math.max(0,window.scrollY||0);
+    if(cogOpenTimer!==null){clearTimeout(cogOpenTimer);cogOpenTimer=null;}
+    if(!$('settings')?.open&&typeof window!=='undefined')settingsBackgroundScrollY=Math.max(0,window.scrollY||0);
+    setCogOpen(true);
     updateLinkPeekUsage();
-    $('settings').showModal();
+    const dialog=$('settings');
+    if(!dialog.open){
+      if(typeof dialog.show==='function')dialog.show();
+      else dialog.showModal?.();
+    }
+    if(typeof window!=='undefined')window.scrollTo?.(0,0);
+    dialog.scrollTop=0;
+    onOpen();
     if(focus)$('settingsTitle').focus({preventScroll:true});
+  }
+  function openSettingsWithCog(button){
+    if($('settings')?.open)return;
+    if(cogOpenTimer!==null){clearTimeout(cogOpenTimer);cogOpenTimer=null;}
+    setCogOpen(true);
+    button?.classList?.toggle?.('cog-open',true);
+    const reduced=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)')?.matches;
+    if(reduced)openSettings();
+    else cogOpenTimer=setTimeout(()=>{cogOpenTimer=null;openSettings();},cogOpenDelayMs);
   }
   $('settings')?.addEventListener?.('click',event=>{
     const dialog=$('settings');
     if(!dialog?.open)return;
     if(event.target?.closest?.('button,a,input,select,textarea,summary,label'))return;
     const header=event.target?.closest?.('.settings-header');
-    if(header||(typeof event.clientY==='number'&&event.clientY<=56&&(dialog.scrollTop||0)>0)){
+    if(header||(typeof event.clientY==='number'&&event.clientY<=56)){
       scrollSettingsToTop();
     }
   });
   $('settings')?.addEventListener?.('close',()=>{
-    if(typeof window!=='undefined'&&settingsBackgroundScrollY>0&&(window.scrollY||0)!==settingsBackgroundScrollY){
-      window.scrollTo?.(0,settingsBackgroundScrollY);
+    if(cogOpenTimer!==null){clearTimeout(cogOpenTimer);cogOpenTimer=null;}
+    if(typeof window!=='undefined')window.scrollTo?.(0,settingsBackgroundScrollY);
+    const closeCog=()=>setCogOpen(false);
+    if(typeof requestAnimationFrame==='function')requestAnimationFrame(closeCog);
+    else closeCog();
+  });
+  document.addEventListener?.('keydown',event=>{
+    if(event.key==='Escape'&&$('settings')?.open){
+      event.preventDefault?.();
+      $('settings').close();
     }
   });
-  if(typeof window!=='undefined'){
-    window.addEventListener?.('scroll',()=>{
-      const dialog=$('settings');
-      if(!dialog?.open||settingsBackgroundScrollY<=0)return;
-      const y=window.scrollY||0;
-      if(y<settingsBackgroundScrollY){
-        window.scrollTo?.(0,settingsBackgroundScrollY);
-        if(y===0)scrollSettingsToTop();
-      }
-    },{passive:true});
-  }
-  $('settingsButton').onclick=()=>openSettings();
-  $('resumeSettingsButton').onclick=()=>openSettings();
+  $('settingsButton').onclick=()=>openSettingsWithCog($('settingsButton'));
+  $('resumeSettingsButton').onclick=()=>openSettingsWithCog($('resumeSettingsButton'));
   $('closeSettings').onclick=()=>$('settings').close();
   $('retrySync').onclick=onRetry;
   if(backup){

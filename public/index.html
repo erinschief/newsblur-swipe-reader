@@ -76,7 +76,7 @@
       <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
     </div>
     <div class="move-feed-actions">
-      <div class="training-tokens"><button id="unfollowFeed" type="button">Unfollow feed</button></div>
+      <button id="unfollowFeed" type="button">Unfollow feed</button>
     </div>
     <p id="moveFeedStatus" class="feed-sheet-status" role="status"></p>
   </div>
@@ -98,7 +98,7 @@
   </form>
 </dialog>
 <dialog id="imageViewer" class="image-viewer" aria-label="Image viewer"><button id="closeImageViewer" class="sr-only" type="button" autofocus>Close image viewer</button><img id="viewerImage" alt="" draggable="false"></dialog>
-<dialog id="settings" class="settings-page" aria-labelledby="settingsTitle"><div class="settings-header"><h2 id="settingsTitle" tabindex="-1" autofocus>Settings</h2><button id="closeSettings" class="icon-button" aria-label="Close settings">✕</button></div>
+<dialog id="settings" class="settings-page" aria-labelledby="settingsTitle"><div class="settings-header"><h2 id="settingsTitle" tabindex="-1" autofocus>Settings</h2><button id="closeSettings" class="icon-button" aria-label="Close settings">✕</button></div><div id="settingsBody" class="settings-body">
 <p id="versionNote" class="settings-release">Local development build</p>
 <section class="settings-section" aria-labelledby="connectedAppsTitle">
   <h3 id="connectedAppsTitle">Connected Apps</h3>
@@ -107,9 +107,8 @@
     <div class="connected-app-body">
       <p id="loginStatus">Not connected</p>
       <p id="syncStatus" role="status"></p>
-      <p id="filterSummary"></p>
+      <button id="retrySync" hidden>Sync and refresh</button>
       <button id="account">Connect NewsBlur</button>
-      <button id="retrySync" hidden>Check for new stories</button>
     </div>
   </details>
   <details id="addFeedSection" class="add-feed-section">
@@ -165,17 +164,9 @@
           <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
         </div>
         <p>Marking read moves bookmarks to Raindrop Trash by default. Undo restores the original folder. Moving bookmarks needs an internet connection.</p>
-        <button id="raindropRead" type="button" disabled>Read collection</button>
-        <button id="raindropSync" type="button" disabled>Sync collection</button>
+        <button id="raindropSync" type="button">Sync and refresh</button>
         <button id="raindropStop" type="button" hidden>Stop sync</button>
-        <button id="raindropRefreshCollections" type="button">Refresh collections</button>
         <button id="raindropDisconnect" type="button">Disconnect Raindrop</button>
-        <p id="raindropSaved">No collection synced on this device yet.</p>
-        <p>Syncs the selected collection, oldest saved first, then tries to save article text offline in the background while On Deck is open. Sites that block browser access show “Could not be saved offline” with an Open in browser link. No AI parser or external extraction service is used.</p>
-        <details id="raindropLibrary" hidden><summary id="raindropLibraryTitle">Saved bookmarks</summary>
-          <ul id="raindropBookmarks" class="raindrop-bookmarks" aria-label="Synced Raindrop bookmarks"></ul>
-          <button id="raindropMore" type="button" hidden>Show more bookmarks</button>
-        </details>
       </div>
       <p id="raindropStatus" role="status" aria-live="polite"></p>
     </div>
@@ -229,11 +220,11 @@
   </div>
   <p id="socialEmbedsHelp">Expanded embeds show full-width media and post text. Turn off any network to show compact cards like links and videos.</p>
   <details class="social-preview-key">
-    <summary>LinkPeek API key</summary>
+    <summary>LinkPeek API</summary>
     <label for="linkPeekKey">LinkPeek API key</label>
     <input id="linkPeekKey" type="password" maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your free LinkPeek key">
     <p id="linkPeekUsage" class="linkpeek-usage" role="status"></p>
-    <p>Optional free key (100/day, email-only at linkpeek-api.linkpeek.workers.dev) to load preview images and captions for Instagram, X, and Threads embeds. Included in Settings backups.</p>
+    <p>Optional free key (100/day, email-only at linkpeek-api.linkpeek.workers.dev) to load preview images and captions for Instagram, Threads, and X fallback embeds. Included in Settings backups.</p>
   </details>
 </section><section class="settings-section" aria-labelledby="readingOrderHeading">
   <h3 id="readingOrderHeading">Reading order</h3>
@@ -244,19 +235,16 @@
     <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
   </div>
   <p id="favoriteFolderHelp">All Unread shows unread articles from this folder and its subfolders before the rest of the stack.</p>
-</section><section class="settings-section"><h3>Offline reading</h3>
-  <label for="offlineLimit">Download for offline reading</label>
-  <div class="move-feed-field">
-    <select id="offlineLimit"><option value="0">0 articles</option><option value="50" selected>Oldest 50 unread</option><option value="100">Oldest 100 unread</option><option value="all">All unread</option></select>
-    <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
-  </div>
-  <p id="offlinePreferenceStatus" role="status"></p>
+</section><section class="settings-section"><h3>Debug</h3>
+  <label for="debugTidyReturns"><span>Show messy stack on every return</span><input id="debugTidyReturns" type="checkbox" role="switch"></label>
+  <p>Normally shown after an hour away or on a fresh load. Close Settings, leave the app, and return to test. This override is saved only on this device.</p>
+  <p id="debugStatus" role="status"></p>
   <p id="offlineStatus" role="status">Preparing on-device article storage…</p>
   <p id="offlineStorage">Estimated article storage: 0 B</p>
-  <dl id="offlineStorageBreakdown" class="offline-storage-breakdown" hidden><div><dt>Oldest 50</dt><dd id="offlineStorage50"></dd></div><div><dt>Oldest 100</dt><dd id="offlineStorage100"></dd></div></dl>
+  <dl id="offlineStorageBreakdown" class="offline-storage-breakdown" hidden><div id="offlineStorage50Row"><dt>Oldest 50</dt><dd id="offlineStorage50"></dd></div><div id="offlineStorage100Row" hidden><dt>Oldest 100</dt><dd id="offlineStorage100"></dd></div><div id="offlineStorage1000Row" hidden><dt>Oldest 1,000</dt><dd id="offlineStorage1000"></dd></div></dl>
   <p id="offlineStorageNote" hidden>Some cached image sizes are unavailable to the browser and are excluded from these estimates.</p>
   <p>Downloads continue while On Deck is open. Read changes sync when you reconnect.</p>
-</section><section class="settings-section"><h3>Debug</h3><label for="debugTidyReturns"><span>Show messy stack on every return</span><input id="debugTidyReturns" type="checkbox" role="switch"></label><p>Normally shown after an hour away or on a fresh load. Close Settings, leave the app, and return to test. This override is saved only on this device.</p><p id="debugStatus" role="status"></p></section>
+</section>
 <section class="settings-section"><h3>Settings backup</h3>
   <p>Copy your preferences and public NewsBlur client ID for another On Deck installation.</p>
   <button id="copyBackup" type="button">Copy backup</button>
@@ -270,9 +258,9 @@
 </section>
 <section class="settings-about" aria-label="About On Deck">
   <strong>On Deck</strong>
-  <p>Built <time datetime="2026-12-08">December 8, 2026</time></p>
+  <p id="lastUpdatedNote">Last updated <time id="lastUpdatedTime" datetime="2026-12-08">December 8, 2026</time></p>
   <p>Made by erin with help from Codex and Gemini.</p>
 </section>
-</dialog>
+</div></dialog>
 <dialog id="login"><p class="eyebrow">YOUR NEWSBLUR ACCOUNT</p><h2>Connect to NewsBlur</h2><p>Sign in on NewsBlur’s website. Access tokens stay in this device’s website storage and go directly to NewsBlur.</p><form id="loginForm"><label>Public OAuth client ID<input id="clientId" name="clientId" autocomplete="off" required></label><p class="setup-note">One-time setup: try NewsBlur’s self-service Public OAuth client registration. No client secret is used. <a href="./oauth-setup.html" target="_blank" rel="noopener noreferrer">Registration instructions</a></p><button type="submit">Continue to NewsBlur</button></form><details><summary>Returning from Safari?</summary><form id="returnForm"><label>One-time return code<textarea id="pastedCode" autocomplete="off" required></textarea></label><button type="submit">Complete sign-in on this device</button></form></details><p id="loginError" role="alert"></p><button type="button" id="closeLogin">Keep exploring samples</button></dialog>
 <button id="shareRetry" class="edge-open-hint ready awaiting-tap" type="button" aria-label="Tap to share article" hidden><svg aria-hidden="true" focusable="false" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v13"/><path d="m16 6-4-4-4 4"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/></svg></button><a id="edgeOpenHint" class="edge-open-hint" target="_self" rel="noopener noreferrer" tabindex="-1" aria-label="Open article" aria-hidden="true" hidden><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg></a><div aria-live="polite" aria-atomic="true"><button id="undoToast" class="undo-toast" type="button" hidden><span id="undoTitle" class="undo-title"></span><span id="undoSubtitle" class="undo-subtitle">tap to undo</span></button></div><div aria-live="polite" aria-atomic="true"><button id="returnPositionToast" class="undo-toast return-position-toast" type="button" hidden><span id="returnPositionTitle" class="undo-title"></span><span id="returnPositionSubtitle" class="undo-subtitle">tap to return</span></button></div><div id="gestureSafeArea" class="gesture-safe-area" aria-hidden="true"></div><script type="module" src="./pwa.js"></script><script type="module" src="./app.js"></script></body></html>

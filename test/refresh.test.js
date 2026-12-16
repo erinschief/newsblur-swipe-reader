@@ -31,7 +31,7 @@ class Element{
   hasAttribute(name){return Object.hasOwn(this.attributes,name);}
   get selectedOptions(){return [];}
   setAttribute(name,value){this.attributes[name]=value;}
-  addEventListener(name,handler){(this.handlers ||= {})[name]=handler;}
+  addEventListener(name,handler){const before=(this.handlers ||= {})[name];this.handlers[name]=before?event=>{before(event);handler(event);}:handler;}
   getBoundingClientRect(){return {top:100,left:20,width:350,height:320,bottom:420};}
   querySelector(selector){if(selector==='.article-title a')return this.children.find(node=>node.className==='article-title')?.children.find(node=>node.tagName==='a')||null;return new Element('svg');}
   querySelectorAll(){return this.layers||[];}
@@ -41,7 +41,7 @@ class Element{
 const metadata=count=>({feeds:{1:{feed_title:'Fixture feed',active:true,nt:count}},folders:[{Fixture:[1]}]});
 const story=hash=>({story_hash:hash,story_feed_id:'1',story_title:'Story '+hash,story_timestamp:100,read_status:0,story_content:'<p>'+'Test article. '.repeat(100)+'</p>'});
 const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
-async function reader({demo=false,share,updating=false,offlineBackend,online=true,deviceStorage:providedStorage,animateCount=false,raindropService,DOMParser:CustomDOMParser,favoriteFolder=''}={}){
+async function reader({demo=false,share,updating=false,offlineBackend,online=true,deviceStorage:providedStorage,animateCount=false,raindropService,DOMParser:CustomDOMParser,favoriteFolder='',undoClock}={}){
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
   const trainingDialog=get('training');
   trainingDialog.showModal=()=>{trainingDialog.open=true;};
@@ -53,7 +53,7 @@ async function reader({demo=false,share,updating=false,offlineBackend,online=tru
   if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
   const storage=providedStorage||{getItem:()=>null,setItem:()=>{},removeItem:()=>{}},sessionValues=new Map();
   const session={getItem:key=>sessionValues.get(key)||null,setItem:(key,value)=>sessionValues.set(key,value),removeItem:key=>sessionValues.delete(key)};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...offlineModule,...raindrop,...articleReader,bindRaindrop:args=>raindropService?{service:raindropService,refresh:()=>{},syncing:false}:raindrop.bindRaindrop(args),bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,favoriteFolder:()=>favoriteFolder,updateFavoriteFolders:()=>{},connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createElementNS:(namespace,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:CustomDOMParser||class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...(undoClock?{createUndoToast:options=>undo.createUndoToast({...options,...undoClock})}:{}),...offlineModule,...raindrop,...articleReader,bindRaindrop:args=>raindropService?{service:raindropService,refresh:()=>{},syncing:false}:raindrop.bindRaindrop(args),bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo,disconnect:async()=>{}}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,favoriteFolder:()=>favoriteFolder,updateFavoriteFolders:()=>{},connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createElementNS:(namespace,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:CustomDOMParser||class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,structuredClone,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
   const countFrames=new Map();
   if(animateCount){
     let frame=0;
@@ -427,10 +427,10 @@ test('confirmed empty scopes show card-free completion while background checks c
   r.requests[1].resolve(metadata(0));await pending;assert.equal(r.title(),'Stack cleared');assert.equal(r.get('stage').attributes['aria-busy'],'false');
 });
 
-test('refresh stays visible through story fetching and background refresh preserves article DOM',async()=>{
-  const r=await reader();r.requests[0].resolve(metadata(2));await flush();assert.match(r.requests[1].path,/^stories\?/);assert.equal(r.title(),'Refreshing feed…');
+test('refresh stays visible through story fetching and background refresh preserves article DOM without shuffling',async()=>{
+  const r=await reader();assert.equal(r.get('stage').classList.contains('shuffling'),true);r.requests[0].resolve(metadata(2));await flush();assert.match(r.requests[1].path,/^stories\?/);assert.equal(r.title(),'Refreshing feed…');
   r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();assert.equal(r.title(),'Story A');
-  const article=r.get('cardContent').children[0],pending=r.retry();assert.equal(r.get('stage').classList.contains('refreshing'),true);assert.equal(r.get('stage').classList.contains('shuffling'),true);assert.equal(r.get('stage').classList.contains('resume-shuffle'),true);assert.equal(r.get('cardContent').children[0],article);
+  const article=r.get('cardContent').children[0],pending=r.retry();assert.equal(r.get('stage').classList.contains('refreshing'),true);assert.equal(r.get('stage').classList.contains('shuffling'),false);assert.equal(r.get('stage').classList.contains('resume-shuffle'),false);assert.equal(r.get('cardContent').children[0],article);
   r.requests[2].resolve(metadata(2));await flush();r.requests[3].resolve({stories:[story('A'),story('B')],has_more:false});await pending;
   assert.equal(r.get('cardContent').children[0],article);assert.equal(r.get('stage').classList.contains('refreshing'),false);assert.equal(r.get('stage').classList.contains('shuffling'),false);assert.equal(r.get('stage').classList.contains('resume-shuffle'),false);assert.equal(r.get('count').textContent,'2');
 });
@@ -907,15 +907,14 @@ test('offline reading persists the read before advancing, and undo restores it w
   assert.equal(r.get('countDigits').textContent,'2');
 });
 
-test('refill stores exactly fifty oldest unread articles and preloads their bodies in the background',async()=>{
-  const backend=offlineBackendFor([]),r=await reader({offlineBackend:backend});await flush();r.requests[0].resolve(metadata(80));await flush();const incoming=Array.from({length:80},(_,i)=>({...story(String(i).padStart(2,'0')),story_timestamp:100+i}));r.requests[1].resolve({stories:incoming,has_more:false});await flush();await r.run('offline.commit()');assert.equal(r.run('offline.count'),50);assert.equal(backend.saved.stories.length,50);assert.equal(backend.saved.stories.at(-1).story_hash,'49');for(let i=0;i<5;i++)await flush();assert.equal(r.run('offline.ready'),50,'all fifty saved bodies should be prepared, not just the next card');
+test('refill stores all unread articles and preloads their bodies in the background',async()=>{
+  const backend=offlineBackendFor([]),r=await reader({offlineBackend:backend});await flush();r.requests[0].resolve(metadata(80));await flush();const incoming=Array.from({length:80},(_,i)=>({...story(String(i).padStart(2,'0')),story_timestamp:100+i}));r.requests[1].resolve({stories:incoming,has_more:false});await flush();await r.run('offline.commit()');assert.equal(r.run('offline.count'),80);assert.equal(backend.saved.stories.length,80);assert.equal(backend.saved.stories.at(-1).story_hash,'79');for(let i=0;i<5;i++)await flush();assert.equal(r.run('offline.ready'),80,'all saved unread bodies should be prepared, not just a capped subset');
 });
 
-test('All unread downloads beyond the initial stack and shows both storage comparisons in Settings',async()=>{
-  const storage=readingStorage(),backend=offlineBackendFor([]);
-  storage.setItem('fieldnotes.offline-limit','all');
-  const r=await reader({offlineBackend:backend,deviceStorage:storage});await flush();
-  assert.equal(r.get('offlineLimit').value,'all');
+test('All unread always downloads beyond the initial stack and shows Debug storage comparisons as applicable',async()=>{
+  const backend=offlineBackendFor([]);
+  const r=await reader({offlineBackend:backend});await flush();
+  assert.equal(r.run('offline.limit'),Infinity);
   r.requests[0].resolve(metadata(125));await flush();
   const range=(start,end)=>Array.from({length:end-start},(_,i)=>({...story(String(start+i)),story_timestamp:100+start+i}));
   r.requests[1].resolve({stories:range(0,80),has_more:true});await flush();
@@ -929,37 +928,36 @@ test('All unread downloads beyond the initial stack and shows both storage compa
   await r.run('offline.commit()');
   assert.equal(backend.saved.stories.length,125);
   r.run("document.getElementById('settings').open=true;updateOfflineStorage()");
+  assert.equal(r.get('offlineStatus').textContent,'125 of 125 saved articles ready offline.');
   assert.match(r.get('offlineStorage').textContent,/Estimated article storage: .* KB/);
   assert.equal(r.get('offlineStorageBreakdown').hidden,false);
+  assert.equal(r.get('offlineStorage50Row').hidden,false);
+  assert.equal(r.get('offlineStorage100Row').hidden,false);
+  assert.equal(r.get('offlineStorage1000Row').hidden,true,'hides Oldest 1,000 row below 1,000 articles');
   assert.notEqual(r.get('offlineStorage50').textContent,r.get('offlineStorage100').textContent);
-  r.get('offlineLimit').value='0';r.get('offlineLimit').onchange();
-  await flush();
-  assert.equal(storage.getItem('fieldnotes.offline-limit'),'0');
-  assert.equal(r.get('offlineStorageBreakdown').hidden,true);
-  assert.match(r.get('offlineStorage').textContent,/0 B/);
-  assert.equal(r.title(),'Story 0');
-  assert.equal(backend.saved.stories.length,0);
+
+  r.run("offline.reconcile(Array.from({length:1005},(_,i)=>({story_hash:'m:'+i,story_feed_id:'1',story_timestamp:1000+i,story_title:'T'+i,story_content:'B'+i,read_status:0})),{feeds,folders:[]});updateOfflineStorage();");
+  assert.equal(r.get('offlineStorage1000Row').hidden,false,'shows Oldest 1,000 row once count reaches 1,000');
+  assert.notEqual(r.get('offlineStorage100').textContent,r.get('offlineStorage1000').textContent);
 });
 
-test('turning downloads off aborts an in-flight All unread scan without clearing the reading deck',async()=>{
-  const storage=readingStorage(),backend=offlineBackendFor([]);
-  storage.setItem('fieldnotes.offline-limit','all');
-  const r=await reader({offlineBackend:backend,deviceStorage:storage});await flush();
+test('disconnecting aborts an in-flight All unread scan without leaking late stories',async()=>{
+  const backend=offlineBackendFor([]);
+  const r=await reader({offlineBackend:backend});await flush();
   r.requests[0].resolve(metadata(120));await flush();
   const first=Array.from({length:100},(_,i)=>({...story(String(i)),story_timestamp:100+i}));
   r.requests[1].resolve({stories:first,has_more:true});await flush();
   const pending=r.requests[2];
   assert.match(pending.path,/^stories\?page=2&/);
-  r.get('offlineLimit').value='0';r.get('offlineLimit').onchange();await flush();
+  await r.get('account').onclick();await flush();
   assert.equal(pending.signal.aborted,true);
   pending.resolve({stories:[story('Late')],has_more:false});await flush();
-  assert.equal(r.title(),'Story 0');
   assert.equal(r.run('offline.count'),0);
-  assert.equal(backend.saved.stories.length,0);
+  assert.equal(backend.saved?.stories?.length||0,0);
 });
 
-test('reading triggers cache refill even when the in-memory deck has more than fifty stories',async()=>{
- const backend=offlineBackendFor([]),r=await reader({offlineBackend:backend});await flush();r.requests[0].resolve(metadata(80));await flush();r.requests[1].resolve({stories:Array.from({length:80},(_,i)=>({...story(String(i).padStart(2,'0')),story_timestamp:100+i})),has_more:false});await flush();assert.equal(r.run('stories.length'),80);r.run('gestureActive=dragging=true;');const action=r.run("act('read',150)");assert.equal(r.requests[2].path,'read');r.requests[2].resolve({code:1});await action;assert.equal(r.run('offline.count'),49);assert.equal(r.requests.length,3,'debounces background refill when deck is not low');const refillTimer=r.timers.findLast(fn=>fn.delay===1500);assert.ok(refillTimer,'schedules 1500ms refill sync timer');refillTimer();await flush();assert.equal(r.requests[3].path,'feeds','refill must start based on persistent cache capacity rather than RAM deck length');
+test('reading updates saved offline count immediately without redundant cap-refill timers above the low-deck threshold',async()=>{
+ const backend=offlineBackendFor([]),r=await reader({offlineBackend:backend});await flush();r.requests[0].resolve(metadata(80));await flush();r.requests[1].resolve({stories:Array.from({length:80},(_,i)=>({...story(String(i).padStart(2,'0')),story_timestamp:100+i})),has_more:false});await flush();assert.equal(r.run('stories.length'),80);r.run('gestureActive=dragging=true;');const action=r.run("act('read',150)");assert.equal(r.requests[2].path,'read');r.requests[2].resolve({code:1});await action;assert.equal(r.run('offline.count'),79);assert.equal(r.requests.length,3,'no unnecessary refill when all unread are already stored and deck stays full');
 });
 
 test('startup sends durable read changes before requesting authoritative unread content',async()=>{
@@ -2653,28 +2651,60 @@ test('tapping and holding the header or resume banner settings cog spins it and 
   assert.equal(btn.classList.contains('holding'),false);
 });
 
-test('syncing plays the deck shuffle animation even with a single card and full brand button scales on press',async()=>{
+test('deck shuffles only on empty stage or recent opening sync until feeds resolve, while full brand button scales on press',async()=>{
   const css=await readFile(new URL('../public/styles.css',import.meta.url),'utf8');
   assert.match(css,/\.brand\.holding,\.brand:active:not\(\.spinning\)\{transform:scale\(\.9\)\}/);
   assert.match(css,/\.brand\.spinning \.mark\{transition:none;will-change:transform;animation:brand-mark-spin 1400ms cubic-bezier\(\.22,1,\.36,1\) 1\}/);
+  assert.match(css,/#settingsButton\.cog-open svg,#resumeSettingsButton\.cog-open svg\{transform:rotate\(-90deg\)\}/);
 
-  const r=await reader();
-  r.requests[0].resolve(metadata(1));await flush();
-  r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();
-  assert.equal(r.get('stage').dataset.depth,'1');
-  assert.equal(r.get('stage').classList.contains('shuffling'),false);
-
-  const pending=r.retry();
-  assert.equal(r.get('stage').classList.contains('shuffling'),true);
+  const backend=offlineBackendFor([{...story('A'),body:'Cached body A',offlineReady:true}]);
+  const r=await reader({offlineBackend:backend});
+  await flush();
+  assert.equal(r.title(),'Story A');
+  assert.equal(r.get('stage').classList.contains('refreshing'),true);
+  assert.equal(r.get('stage').classList.contains('shuffling'),true,'shuffles on opening sync while cached story waits for feeds metadata');
   assert.equal(r.get('stage').classList.contains('resume-shuffle'),true);
-  r.requests[2].resolve(metadata(1));await flush();
-  r.requests[3].resolve({stories:[story('A')],has_more:false});await pending;
+
+  r.requests[0].resolve(metadata(1));await flush();
+  assert.equal(r.get('stage').classList.contains('refreshing'),true,'still fetching stories');
+  assert.equal(r.get('stage').classList.contains('shuffling'),false,'stops shuffling as soon as unread counts catch up');
+  assert.equal(r.get('stage').classList.contains('resume-shuffle'),false);
+  r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();
+  assert.equal(r.get('stage').classList.contains('refreshing'),false);
+
+  // Routine background sync with an open card does not distractingly shuffle the deck.
+  const bgPending=r.retry();
+  assert.equal(r.get('stage').classList.contains('refreshing'),true);
   assert.equal(r.get('stage').classList.contains('shuffling'),false);
   assert.equal(r.get('stage').classList.contains('resume-shuffle'),false);
+  r.requests[2].resolve(metadata(1));await flush();
+  r.requests[3].resolve({stories:[story('A')],has_more:false});await bgPending;
+
+  // Returning to the foreground after >15s shuffles until counts catch up again.
+  r.run('lastSync=Date.now()-20000;');
+  r.documentHandlers.visibilitychange();
+  assert.equal(r.get('stage').classList.contains('shuffling'),true);
+  assert.equal(r.get('stage').classList.contains('resume-shuffle'),true);
+  r.requests[4].resolve(metadata(1));await flush();
+  assert.equal(r.get('stage').classList.contains('shuffling'),false);
+  r.requests[5].resolve({stories:[story('A')],has_more:false});await flush();
 });
 
-test('Move Feed Unfollow button unsubscribes on NewsBlur, marks the open item read, and removes remaining stories cleanly',async()=>{
-  const r=await reader(),dialog=r.get('moveFeed');
+test('Move Feed Unfollow requires double-tap, applies local-only undo, and pushes NewsBlur writes after timer expiry',async()=>{
+  const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+  const moveFeedSection=html.match(/<dialog id="moveFeed"[\s\S]*?<\/dialog>/)?.[0]||'';
+  assert.match(moveFeedSection,/<button id="unfollowFeed" type="button">Unfollow feed<\/button>/);
+  assert.doesNotMatch(moveFeedSection,/class="training-tokens"[\s\S]*id="unfollowFeed"/);
+
+  let clock=10000,tid=0;const undoTimers=new Map();
+  const undoClock={
+    now:()=>clock,
+    schedule:(fn,ms)=>{const id=++tid;undoTimers.set(id,{fn,at:clock+ms});return id;},
+    unschedule:id=>undoTimers.delete(id)
+  };
+  const advanceUndo=ms=>{clock+=ms;for(const [id,t] of [...undoTimers])if(t.at<=clock){undoTimers.delete(id);t.fn();}};
+
+  const r=await reader({undoClock}),dialog=r.get('moveFeed');
   dialog.showModal=()=>{dialog.open=true;};dialog.close=()=>{dialog.open=false;};
   const account={feeds:{1:{feed_title:'Unfollowed Feed',active:true,nt:2},2:{feed_title:'Kept Feed',active:true,nt:1}},folders:[{Work:[1,2]}]};
   const a={...story('A'),story_feed_id:'1',story_timestamp:100};
@@ -2683,39 +2713,77 @@ test('Move Feed Unfollow button unsubscribes on NewsBlur, marks the open item re
   r.requests[0].resolve(account);await flush();
   r.requests[1].resolve({stories:[a,b,c],has_more:false});await flush();
 
-  // Select single-feed scope first to verify unfollowing leaves feed:<id> cleanly
+  // Select single-feed scope first to verify unfollowing leaves feed:1 cleanly and Undo restores it
   r.get('picker').value='feed:1';r.get('picker').onchange();
   r.requests[2]?.resolve({stories:[a,b],has_more:false});await flush();
+  const requestsBeforeUnfollow=r.requests.length;
 
   r.run('openMoveFeed(stories[0])');
   assert.equal(dialog.open,true);
   assert.equal(r.get('unfollowFeed').disabled,false);
+  assert.equal(r.get('unfollowFeed').textContent,'Unfollow feed');
 
-  // Rejected unsubscribe preserves feed and keeps dialog open
-  const failTask=r.get('unfollowFeed').onclick();
-  const badReq=r.requests.at(-1);
-  assert.equal(badReq.path,'delete-feed');
-  assert.deepEqual(JSON.parse(JSON.stringify(badReq.body)),{feed:'1',folder:'Work'});
-  badReq.reject(new Error('NewsBlur error'));
-  await failTask;
+  // First tap asks for confirmation without closing or calling API
+  await r.get('unfollowFeed').onclick();
   assert.equal(dialog.open,true);
-  assert.equal(r.get('moveFeedStatus').textContent,'NewsBlur error');
+  assert.equal(r.get('unfollowFeed').textContent,'Tap again to confirm');
+  assert.equal(r.get('unfollowFeed').dataset.confirming,'true');
+  assert.equal(r.requests.length,requestsBeforeUnfollow);
 
-  // Confirmed unsubscribe marks A read, drops feed 1 + story B, and switches feed:1 -> all
-  const okTask=r.get('unfollowFeed').onclick();
-  const delReq=r.requests.at(-1);
-  assert.equal(delReq.path,'delete-feed');
-  delReq.resolve({result:'ok'});
+  // Clicking elsewhere inside dialog cancels confirmation state
+  dialog.handlers.click({target:{closest:()=>null}});
+  assert.equal(r.get('unfollowFeed').textContent,'Unfollow feed');
+  assert.equal(r.get('unfollowFeed').dataset.confirming,undefined);
+
+  // Double-tap applies local removal + marks item read locally + shows Undo toast with 0 API calls
+  await r.get('unfollowFeed').onclick();
+  await r.get('unfollowFeed').onclick();
   await flush();
-  const readReq=r.requests.find((req,idx)=>idx>=r.requests.indexOf(delReq)&&req.path==='read');
-  assert.ok(readReq,'open item is marked read');
-  assert.equal(readReq.body.hash,'A');
-  readReq.resolve({code:1});
-  await okTask;
   assert.equal(dialog.open,false);
   assert.equal(r.run('selected'),'all');
   assert.equal(r.run("Boolean(feeds['1'])"),false);
   assert.equal(r.run("stories.some(s=>s.story_hash==='B')"),false);
+  assert.equal(r.title(),'Story C');
+  assert.equal(r.get('undoToast').hidden,false);
+  assert.equal(r.get('undoTitle').textContent,'Unfollowed feed');
+  assert.equal(r.requests.length,requestsBeforeUnfollow,'must delay NewsBlur API calls until undo window ends');
+
+  // Clicking Undo restores feed, open article A, queue, and feed:1 scope without API calls
+  await r.get('undoToast').onclick();
+  await flush();
+  assert.equal(r.run('selected'),'feed:1');
+  assert.equal(r.run("Boolean(feeds['1'])"),true);
+  assert.equal(r.title(),'Story A');
+  assert.equal(r.run("stories.some(s=>s.story_hash==='B')"),true);
+  assert.equal(r.requests.length,requestsBeforeUnfollow,'undoing unfollow makes zero NewsBlur requests');
+
+  // Re-unfollow and let undo timer expire: pushes read + delete-feed, and failed delete-feed retries via r.retry()
+  r.run('openMoveFeed(stories[0])');
+  await r.get('unfollowFeed').onclick();
+  await r.get('unfollowFeed').onclick();
+  await flush();
+  assert.equal(r.requests.length,requestsBeforeUnfollow);
+  advanceUndo(5000);
+  await flush();
+  const readReq=r.requests[requestsBeforeUnfollow];
+  assert.equal(readReq.path,'read');
+  assert.equal(readReq.body.hash,'A');
+  readReq.resolve({code:1});
+  await flush();
+  const delReq=r.requests[requestsBeforeUnfollow+1];
+  assert.equal(delReq.path,'delete-feed');
+  assert.deepEqual(JSON.parse(JSON.stringify(delReq.body)),{feed:'1',folder:'Work'});
+  delReq.reject(new Error('NewsBlur error'));
+  await flush();
+  assert.equal(r.run('unfollowWrites.failed'),true);
+
+  const retryTask=r.retry();
+  const retryDel=r.requests.at(-1);
+  assert.equal(retryDel.path,'delete-feed');
+  retryDel.resolve({result:'ok'});
+  await retryTask;
+  await flush();
+  assert.equal(r.run('unfollowWrites.failed'),false);
 });
 
 test('rapid mark-read swipes advance immediately while NewsBlur writes complete in the background and serialize Undo',async()=>{

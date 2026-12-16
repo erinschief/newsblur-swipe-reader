@@ -201,3 +201,38 @@ test('createReadWrites dispatches synchronously, retries failures, and serialize
   assert.equal(errors,2,'cancelled write must not invoke onError');
   assert.ok(changes>=3);
 });
+
+test('onDismiss fires on timer expiry and record replacement, but skips onUndo completion and clear',async()=>{
+  let clock=0,next=0;const timers=new Map(),dismissed=[],undone=[];
+  const region=new EventTarget();
+  const button={hidden:true,disabled:false,offsetHeight:150,attributes:{},setAttribute(n,v){this.attributes[n]=v;},animate:()=>({finished:Promise.resolve(),cancel:()=>{}})};
+  const toast=createUndoToast({
+    button,title:{},subtitle:{},region,
+    onUndo:async record=>{undone.push(record);},
+    onDismiss:record=>dismissed.push(record),
+    now:()=>clock,
+    schedule:(fn,ms)=>{const id=++next;timers.set(id,{fn,at:clock+ms});return id;},
+    unschedule:id=>timers.delete(id)
+  });
+  const advance=ms=>{clock+=ms;for(const [id,item]of [...timers])if(item.at<=clock){timers.delete(id);item.fn();}};
+
+  const first={title:'Unfollowed feed',id:1};
+  toast.show(first);
+  advance(5000);
+  assert.deepEqual(dismissed,[first],'firing timer invokes onDismiss once');
+
+  const second={title:'Unfollowed feed',id:2},third={title:'Marked as read',id:3};
+  toast.show(second);
+  toast.show(third);
+  assert.deepEqual(dismissed,[first,second],'replacing active toast invokes onDismiss for previous record');
+
+  await button.onclick();
+  assert.deepEqual(undone,[third]);
+  assert.deepEqual(dismissed,[first,second],'successful undo must not fire onDismiss');
+
+  const fourth={title:'Unfollowed feed',id:4};
+  toast.show(fourth);
+  toast.clear(false);
+  advance(5000);
+  assert.deepEqual(dismissed,[first,second],'clear(false) cancels pending record without invoking onDismiss');
+});

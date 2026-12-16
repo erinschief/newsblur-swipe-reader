@@ -33,7 +33,7 @@ test('stagePages stages root redirect and public app while stamping release meta
 
     const html=await readFile(join(outDir,'public','index.html'),'utf8');
     assert.match(html,/<p id="versionNote" class="settings-release">v265 · Fix swipe-to-share &amp; &lt;icons&gt;<\/p>/);
-    assert.match(html,/<p>Built <time datetime="2026-12-08">December 8, 2026<\/time><\/p>/);
+    assert.match(html,/<p id="lastUpdatedNote">Last updated <time id="lastUpdatedTime" datetime="2026-12-08">December 8, 2026<\/time><\/p>/);
 
     // Ensure pwa.js release parser extracts the exact stamped version token.
     const noteText=html.match(/<p id="versionNote" class="settings-release">([\s\S]*?)<\/p>/)?.[1]||'';
@@ -56,6 +56,6 @@ test('staging helpers validate inputs and fail loudly on missing template marker
   assert.throws(()=>formatBuildDate('12/08/2026'),/Invalid ISO build date/);
 
   assert.throws(()=>stampServiceWorker('const OTHER=1;','v265'),/VERSION declaration/);
-  assert.throws(()=>stampIndexHtml('<p>Built <time datetime="2026-01-01">Jan 1</time></p>',{version:'v265',summary:'Test',buildDate:'2026-12-08'}),/#versionNote/);
+  assert.throws(()=>stampIndexHtml('<p id="lastUpdatedNote">Last updated <time id="lastUpdatedTime" datetime="2026-01-01">Jan 1</time></p>',{version:'v265',summary:'Test',buildDate:'2026-12-08'}),/#versionNote/);
   assert.throws(()=>stampIndexHtml('<p id="versionNote" class="settings-release">dev</p>',{version:'v265',summary:'Test',buildDate:'2026-12-08'}),/build <time>/);
 });
