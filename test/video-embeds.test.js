@@ -751,6 +751,126 @@ test('play button vs no play button works across Instagram, X/Twitter, Threads, 
   assert.equal(cards[8].querySelector('.post-social-slide').getAttribute('href'),'https://x.com/user/status/999999');
 });
 
+test('Bluesky quote-reply posts (recordWithMedia#view) show both reply image and quoted post, and deduplicate existing RSS images',async()=>{
+  const payload={
+    thread:{
+      post:{
+        author:{handle:'discontinuedfoods.bsky.social',displayName:'Discontinued Foods'},
+        record:{text:''},
+        embed:{
+          $type:'app.bsky.embed.recordWithMedia#view',
+          media:{
+            $type:'app.bsky.embed.images#view',
+            images:[{fullsize:'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:xav3/bafkreiegh7qlvauqj5c56bfqutwd3jezifssbskfs7bsu6d7jq6qyf5k6u',alt:'Reply image'}]
+          },
+          record:{
+            record:{
+              $type:'app.bsky.embed.record#viewRecord',
+              uri:'at://did:plc:pfuwnava4i7xpbx6khgyflyv/app.bsky.feed.post/3n4ql5mc62c2j',
+              author:{handle:'scissors.myatproto.social',displayName:'Scissors'},
+              value:{text:'excuse me what are we doing'},
+              embeds:[{
+                $type:'app.bsky.embed.images#view',
+                images:[{fullsize:'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:pfuwnava4i7xpbx6khgyflyv/bafkreiejtzyzfgt5kyjy5aenr7n346zmchyrikne3uvyowiigya5ftxpt4',alt:'Kraft Mac & Cheese Cinnamon Roll flavor'}]
+              }]
+            }
+          }
+        }
+      }
+    }
+  };
+  const app=await createAppContext({fetchImpl:async()=>({ok:true,json:async()=>payload})});
+
+  // 1. Embedded Bluesky quote post shows BOTH reply image and nested quoted post with its image
+  const embedBody=app.cleanHtml('<blockquote class="bluesky-embed" data-bluesky-uri="at://did:plc:xav3/app.bsky.feed.post/3n4qnyu5ris26"></blockquote>');
+  app.hydrate(embedBody);
+  await flush();
+  const card=embedBody.querySelector('.post-social-card[data-provider="bluesky"]');
+  assert.equal(card.querySelector(':scope > .post-social-media .post-social-image').getAttribute('src'),'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:xav3/bafkreiegh7qlvauqj5c56bfqutwd3jezifssbskfs7bsu6d7jq6qyf5k6u');
+  const quote=card.querySelector('.post-social-quote');
+  assert.ok(quote);
+  assert.equal(quote.querySelector('.post-social-quote-author').textContent,'Scissors (@scissors.myatproto.social)');
+  assert.equal(quote.querySelector('.post-social-quote-text').textContent,'excuse me what are we doing');
+  assert.equal(quote.querySelector('.post-social-image').getAttribute('src'),'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:pfuwnava4i7xpbx6khgyflyv/bafkreiejtzyzfgt5kyjy5aenr7n346zmchyrikne3uvyowiigya5ftxpt4');
+  assert.equal(quote.querySelector('.post-social-quote-footer').getAttribute('href'),'https://bsky.app/profile/scissors.myatproto.social/post/3n4ql5mc62c2j');
+
+  // 2. Bluesky RSS story with [contains quote post or other embedded content] and an already-rendered quoted image
+  //    hydrates the missing reply image while deduplicating the already-rendered quoted image
+  const rssBody=app.cleanHtml(
+    '<p><img src="https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:pfuwnava4i7xpbx6khgyflyv/bafkreiejtzyzfgt5kyjy5aenr7n346zmchyrikne3uvyowiigya5ftxpt4"></p><p>[contains quote post or other embedded content]</p>',
+    'https://bsky.app/profile/discontinuedfoods.bsky.social/post/3n4qnyu5ris26',
+    'bluesky-post'
+  );
+  app.hydrate(rssBody);
+  await flush();
+  const rssCard=rssBody.querySelector('.post-social-card[data-provider="bluesky"]');
+  assert.ok(rssCard);
+  assert.equal(rssCard.querySelector(':scope > .post-social-media .post-social-image').getAttribute('src'),'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:xav3/bafkreiegh7qlvauqj5c56bfqutwd3jezifssbskfs7bsu6d7jq6qyf5k6u');
+  assert.equal(Boolean(rssCard.querySelector('.post-social-quote .post-social-media')),false);
+  assert.equal(rssCard.querySelector('.post-social-quote-text').textContent,'excuse me what are we doing');
+});
+
+test('Twitter/X iframe embeds hydrate full tweet + quoted tweet via FxTwitter and retry cleanly after transient failure',async()=>{
+  let attempts=0;
+  const calls=[];
+  const app=await createAppContext({
+    fetchImpl:async url=>{
+      calls.push(url);
+      if(url.includes('/status/2001')){
+        attempts++;
+        if(attempts===1)return {ok:false};
+        return {
+          ok:true,
+          json:async()=>({
+            code:200,
+            tweet:{
+              url:'https://x.com/alice/status/2001',
+              text:'Look at this reply clip',
+              author:{name:'Alice',screen_name:'alice'},
+              media:{all:[{type:'video',thumbnail_url:'https://pbs.twimg.com/ext_tw_video_thumb/2001/frame.jpg'}]},
+              quote:{
+                url:'https://x.com/bob/status/1999',
+                text:'Original quoted tweet',
+                author:{name:'Bob',screen_name:'bob'},
+                media:{photos:[{type:'photo',url:'https://pbs.twimg.com/media/bobphoto.jpg',altText:'Bob photo'}]}
+              }
+            }
+          })
+        };
+      }
+      return {ok:false};
+    }
+  });
+
+  const body=app.cleanHtml(`
+    <iframe src="https://platform.twitter.com/embed/Tweet.html?id=2001&theme=dark"></iframe>
+    <iframe src="https://twitframe.com/show?url=https%3A%2F%2Ftwitter.com%2Fcharlie%2Fstatus%2F2002"></iframe>
+  `);
+  const cards=[...body.querySelectorAll('.post-social-card[data-provider="twitter"]')];
+  assert.equal(cards.length,2);
+  assert.equal(cards[1].querySelector('.post-social-footer').getAttribute('href'),'https://x.com/charlie/status/2002');
+
+  // First hydration fails transiently -> card stays clean and is cleared for retry
+  app.hydrate(body);
+  await flush();
+  assert.equal(cards[0].querySelector('.post-social-media'),null);
+
+  // Second hydration retries and populates outer video + nested quoted tweet
+  app.hydrate(body);
+  await flush();
+  assert.equal(calls.filter(u=>u.includes('api.fxtwitter.com/status/2001')).length,2);
+  assert.equal(cards[0].querySelector('.post-social-author').textContent,'Alice (@alice)');
+  assert.equal(cards[0].querySelector('.post-social-description').textContent,'Look at this reply clip');
+  assert.equal(cards[0].querySelector('.post-social-footer').getAttribute('href'),'https://x.com/alice/status/2001');
+  assert.equal(cards[0].querySelector(':scope > .post-social-media .post-social-slide').dataset.media,'video');
+  const quote=cards[0].querySelector('.post-social-quote');
+  assert.ok(quote);
+  assert.equal(quote.querySelector('.post-social-quote-author').textContent,'Bob (@bob)');
+  assert.equal(quote.querySelector('.post-social-quote-text').textContent,'Original quoted tweet');
+  assert.equal(quote.querySelector('.post-social-image').getAttribute('src'),'https://pbs.twimg.com/media/bobphoto.jpg');
+  assert.equal(quote.querySelector('.post-social-quote-footer').getAttribute('href'),'https://x.com/bob/status/1999');
+});
+
 test('X text-only posts exclude author profile avatars so no black square image is rendered',async()=>{
   const app=await createAppContext({fetchImpl:async()=>({ok:false})});
   const body=app.cleanHtml(`

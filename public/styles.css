@@ -915,6 +915,7 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   color:var(--muted);
   touch-action:manipulation;
 }
+.post-social-retry[hidden] { display:none; }
 .post-social-retry svg { width:15px; height:15px; display:block; }
 .post-social-retry[data-retrying="true"] { opacity:1; }
 @media (prefers-reduced-motion:no-preference) {
@@ -1054,6 +1055,34 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
 .post-social-fallback {
   color:var(--muted);
   font-size:13px;
+}
+.post-social-quote {
+  margin:0 12px 12px;
+  border:1px solid var(--line);
+  border-radius:min(10px,var(--article-radius));
+  overflow:hidden;
+  background:var(--field);
+}
+.body .post-social-quote-footer {
+  display:block;
+  padding:8px 10px 10px;
+  color:inherit;
+  text-decoration:none;
+}
+.post-social-quote-author {
+  display:block;
+  color:var(--muted);
+  font-size:12px;
+  font-weight:600;
+  overflow-wrap:anywhere;
+}
+.post-social-quote-text {
+  display:block;
+  margin-block-start:4px;
+  font-size:14px;
+  line-height:1.45;
+  white-space:pre-line;
+  overflow-wrap:anywhere;
 }
 .social-embed-networks {
   margin-top:4px;

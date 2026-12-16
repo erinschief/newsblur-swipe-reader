@@ -1744,14 +1744,31 @@ function mediaDestination(value,base){
       };
     }
   }
-  if(['twitter.com','x.com','mobile.twitter.com','mobile.x.com'].includes(host)){
-    const match=url.pathname.match(/^\/([a-z0-9_]{1,30})\/status(?:es)?\/(\d+)\/?$/i);
-    if(match){
-      const [,user,statusId]=match;
+  if((host==='iframely.net'||host==='cdn.iframe.ly')&&url.searchParams.get('url')){
+    return mediaDestination(url.searchParams.get('url'),base);
+  }
+  if(host==='twitframe.com'&&url.searchParams.get('url')){
+    return mediaDestination(url.searchParams.get('url'),base);
+  }
+  if(host==='platform.twitter.com'||host==='platform.x.com'){
+    const id=url.searchParams.get('id')?.trim();
+    if(id&&/^\d+$/.test(id)){
       return {
-        url:`https://x.com/${user}/status/${statusId}`,
+        url:`https://x.com/i/status/${id}`,
         label:'View post on X',
-        social:{provider:'twitter',statusId,author:'@'+user}
+        social:{provider:'twitter',statusId:id,author:''}
+      };
+    }
+  }
+  if(['twitter.com','x.com','mobile.twitter.com','mobile.x.com'].includes(host)){
+    const match=url.pathname.match(/^\/(?:i\/web|([a-z0-9_]{1,30}))\/status(?:es)?\/(\d+)(?:\/(?:photo|video)\/\d+)?\/?$/i);
+    if(match){
+      const [,rawUser,statusId]=match;
+      const user=rawUser&&rawUser.toLowerCase()!=='i'?rawUser:'';
+      return {
+        url:user?`https://x.com/${user}/status/${statusId}`:`https://x.com/i/status/${statusId}`,
+        label:'View post on X',
+        social:{provider:'twitter',statusId,author:user?'@'+user:''}
       };
     }
   }
@@ -2280,8 +2297,32 @@ function formatCompactSocialLink(link,data){
   details.append(titleLine,channelLine);link.replaceChildren(preview,details);
   postSocialCards.set(link,{...data,mode:'compact',info,thumbnail,kindChip,titleLine,channelLine});
 }
+function buildSocialQuote(quoted,providerName){
+  const box=document.createElement('div');
+  box.className='post-social-quote';
+  if(quoted.images?.length)box.append(buildSocialMedia(quoted.images,providerName,quoted.url||''));
+  if(quoted.author||quoted.description){
+    const footer=document.createElement(quoted.url?'a':'div');
+    footer.className='post-social-quote-footer';
+    if(quoted.url){footer.href=quoted.url;footer.target='_self';footer.rel='noopener noreferrer';}
+    if(quoted.author){
+      const who=document.createElement('span');
+      who.className='post-social-quote-author';
+      who.textContent=quoted.author;
+      footer.append(who);
+    }
+    if(quoted.description){
+      const text=document.createElement('span');
+      text.className='post-social-quote-text';
+      text.textContent=quoted.description;
+      footer.append(text);
+    }
+    box.append(footer);
+  }
+  return box;
+}
 function formatSocialCard(card,data){
-  const {provider='social',url,author,description}=data;
+  const {provider='social',url,author,description,quoted}=data;
   const images=markSocialReel(url,data.images||[]);
   const info=socialProviders[provider]||socialProviders.social;
   card.className='post-social-card';
@@ -2289,7 +2330,7 @@ function formatSocialCard(card,data){
   card.dataset.socialEmbed='true';
   delete card.dataset.socialFailed;
   const nodes=[];
-  let mediaNode=null;
+  let mediaNode=null,quoteNode=null;
   if(images.length){
     mediaNode=buildSocialMedia(images,info.name,url);
     nodes.push(mediaNode);
@@ -2312,7 +2353,7 @@ function formatSocialCard(card,data){
     descLine.className='post-social-description';
     descLine.textContent=description;
     footer.append(descLine);
-  }else if(!images.length){
+  }else if(!images.length&&!quoted){
     descLine.className='post-social-description post-social-fallback';
     descLine.textContent=info.fallback;
     footer.append(descLine);
@@ -2329,9 +2370,14 @@ function formatSocialCard(card,data){
     event.stopPropagation();
     retrySocialEmbed(card);
   });
-  nodes.push(footer,retryBtn);
+  nodes.push(footer);
+  if(quoted){
+    quoteNode=buildSocialQuote(quoted,info.name);
+    nodes.push(quoteNode);
+  }
+  nodes.push(retryBtn);
   card.replaceChildren(...nodes);
-  postSocialCards.set(card,{...data,mode:'expanded',info,card,mediaNode,footer,authorLine,descLine,retryBtn});
+  postSocialCards.set(card,{...data,mode:'expanded',info,card,mediaNode,quoteNode,footer,authorLine,descLine,retryBtn});
 }
 function formatSourceLink(link,title,credit){
   link.className='post-source-link';
@@ -2391,23 +2437,42 @@ function pushBlueskyEmbedMedia(embed,images,seen){
     pushImg(embed.external.thumb,embed.external.title,extKind);
   }
 }
+function extractBlueskyQuotedPost(embed){
+  const rec=embed?.record?.record||embed?.record;
+  if(!rec||(rec.$type!=='app.bsky.embed.record#viewRecord'&&!(rec.author&&rec.value)))return null;
+  const author=blueskyAuthorLabel(rec.author)||'Quoted Bluesky post';
+  const description=typeof rec.value?.text==='string'?rec.value.text.trim():'';
+  const url=blueskyRecordWebUrl(rec.uri,rec.author?.handle?.trim());
+  const images=[],seen=new Set();
+  for(const inner of rec.embeds||[])pushBlueskyEmbedMedia(inner,images,seen);
+  if(!images.length&&rec.embed)pushBlueskyEmbedMedia(rec.embed,images,seen);
+  if(!author&&!description&&!images.length)return null;
+  return {author,description,url,images};
+}
 function extractBlueskyEmbeddedData(payload){
   const post=payload?.thread?.post;
   if(!post||!post.embed||typeof post.embed!=='object')return null;
-  const embed=post.embed,images=[],seen=new Set();
+  const embed=post.embed;
   const recordView=embed.record?.record||embed.record;
   if(recordView?.$type==='app.bsky.embed.record#viewRecord'||(recordView?.author&&recordView?.value)){
-    const author=blueskyAuthorLabel(recordView.author)||'Quoted Bluesky post';
-    const description=typeof recordView.value?.text==='string'?recordView.value.text.trim():'';
-    const url=blueskyRecordWebUrl(recordView.uri,recordView.author?.handle?.trim());
-    for(const inner of recordView.embeds||[])pushBlueskyEmbedMedia(inner,images,seen);
-    if(!images.length&&embed.media)pushBlueskyEmbedMedia(embed.media,images,seen);
-    return {author,description,images,...(url?{url}:{})};
+    const quoted=extractBlueskyQuotedPost(embed);
+    const replyImages=[],replySeen=new Set();
+    if(embed.media)pushBlueskyEmbedMedia(embed.media,replyImages,replySeen);
+    if(replyImages.length){
+      return {
+        author:blueskyAuthorLabel(post.author)||'Bluesky',
+        description:typeof post.record?.text==='string'?post.record.text.trim():'',
+        images:replyImages,
+        ...(quoted?{quoted}:{})
+      };
+    }
+    if(quoted)return {author:quoted.author,description:quoted.description,images:quoted.images,...(quoted.url?{url:quoted.url}:{})};
   }
   if(recordView?.$type==='app.bsky.embed.record#viewNotFound'||recordView?.$type==='app.bsky.embed.record#viewBlocked'||recordView?.$type==='app.bsky.embed.record#viewDetached'){
     const url=blueskyRecordWebUrl(recordView.uri);
     return {author:'Bluesky',description:'Quoted post is unavailable.',images:[],...(url?{url}:{})};
   }
+  const images=[],seen=new Set();
   pushBlueskyEmbedMedia(embed,images,seen);
   if(embed.external){
     const extUrl=webUrl(embed.external.uri)?.href||'';
@@ -2425,11 +2490,8 @@ function extractBlueskyPostData(payload){
   const description=typeof post.record?.text==='string'?post.record.text.trim():'';
   const images=[],seen=new Set();
   pushBlueskyEmbedMedia(post.embed,images,seen);
-  if(!images.length&&post.embed?.record){
-    const quoted=extractBlueskyEmbeddedData(payload);
-    if(quoted?.images?.length)images.push(...quoted.images);
-  }
-  return {author,description,images};
+  const quoted=extractBlueskyQuotedPost(post.embed);
+  return {author,description,images,...(quoted?{quoted}:{})};
 }
 function extractMastodonPostData(payload){
   if(!payload||typeof payload!=='object')return null;
@@ -2488,34 +2550,88 @@ function extractLinkPeekData(payload,provider){
   if(!author&&!description&&!images.length)return null;
   return {author,description,images};
 }
+function extractFxTwitterMedia(media){
+  const images=[],seen=new Set();
+  const list=Array.isArray(media?.all)?media.all:[...(Array.isArray(media?.photos)?media.photos:[]),...(Array.isArray(media?.videos)?media.videos:[])];
+  for(const item of list){
+    const type=String(item?.type||'').toLowerCase();
+    const kind=type==='gif'?'gif':(type==='video'||item?.thumbnail_url?'video':'');
+    const src=kind?(item?.thumbnail_url||item?.url):item?.url;
+    const u=webUrl(src);
+    if(u?.protocol==='https:'&&!seen.has(u.href)){seen.add(u.href);images.push({src:u.href,alt:String(item?.altText||item?.alt||'').trim(),...(kind?{kind}:{})});}
+  }
+  return images;
+}
+function extractFxTwitterTweet(tweet){
+  if(!tweet||typeof tweet!=='object')return null;
+  const screen=tweet.author?.screen_name?.trim()||'';
+  const name=tweet.author?.name?.trim()||'';
+  const author=name&&screen?`${name} (@${screen})`:(screen?'@'+screen:name);
+  const description=typeof tweet.text==='string'?tweet.text.trim():'';
+  const url=webUrl(tweet.url)?.href||'';
+  const images=extractFxTwitterMedia(tweet.media);
+  if(!author&&!description&&!images.length)return null;
+  return {author,description,url,images};
+}
+function extractFxTwitterData(payload){
+  const base=extractFxTwitterTweet(payload?.tweet);
+  if(!base)return null;
+  const quoted=payload.tweet?.quote?extractFxTwitterTweet(payload.tweet.quote):null;
+  return {...base,...(quoted?{quoted}:{})};
+}
+function fetchSocialEndpoint(endpoint,parse,isLinkPeek=false){
+  if(isLinkPeek)settings.recordLinkPeekUsage?.({increment:true});
+  return fetch(endpoint,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8000)}).then(async response=>{
+    if(isLinkPeek){
+      const limit=response.headers?.get?.('X-RateLimit-Limit');
+      const remaining=response.headers?.get?.('X-RateLimit-Remaining');
+      if(limit!==null&&limit!==undefined||remaining!==null&&remaining!==undefined){
+        settings.recordLinkPeekUsage?.({limit,remaining});
+      }
+    }
+    if(!response.ok)throw new Error('Social metadata unavailable.');
+    return parse(await response.json());
+  });
+}
 function socialHydrationSpec(parts){
   if(!parts)return null;
   if(parts.provider==='bluesky'&&parts.actor&&parts.rkey){
     const quote=Boolean(parts.resolveEmbeddedOfParent);
+    const endpoint='https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?'+
+      new URLSearchParams({uri:`at://${parts.actor}/app.bsky.feed.post/${parts.rkey}`,depth:'0',parentHeight:'0'});
     return {
       key:`${quote?'bluesky-embed':'bluesky'}:${parts.actor}:${parts.rkey}`,
-      endpoint:'https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?'+
-        new URLSearchParams({uri:`at://${parts.actor}/app.bsky.feed.post/${parts.rkey}`,depth:'0',parentHeight:'0'}),
-      parse:quote?extractBlueskyEmbeddedData:extractBlueskyPostData,
-      isLinkPeek:false
+      load:()=>fetchSocialEndpoint(endpoint,quote?extractBlueskyEmbeddedData:extractBlueskyPostData,false)
     };
   }
   if(parts.provider==='mastodon'&&parts.host&&parts.statusId){
+    const endpoint=`https://${parts.host}/api/v1/statuses/${parts.statusId}`;
     return {
       key:`mastodon:${parts.host}:${parts.statusId}`,
-      endpoint:`https://${parts.host}/api/v1/statuses/${parts.statusId}`,
-      parse:extractMastodonPostData,
-      isLinkPeek:false
+      load:()=>fetchSocialEndpoint(endpoint,extractMastodonPostData,false)
+    };
+  }
+  if(parts.provider==='twitter'&&parts.statusId){
+    const apiKey=settings.linkPeekKey?.()||'';
+    return {
+      key:`twitter:${parts.statusId}`,
+      load:async()=>{
+        try{
+          const fx=await fetchSocialEndpoint(`https://api.fxtwitter.com/status/${parts.statusId}`,extractFxTwitterData,false);
+          if(fx)return fx;
+        }catch{/* Fall back to LinkPeek if configured. */}
+        if(!apiKey||!parts.url)return null;
+        return fetchSocialEndpoint('https://linkpeek-api.linkpeek.workers.dev/v1/preview?'+new URLSearchParams({url:parts.url,key:apiKey}),payload=>extractLinkPeekData(payload,'twitter'),true);
+      }
     };
   }
   if(['instagram','twitter','threads'].includes(parts.provider)&&parts.url&&(!parts.images?.length||!parts.description)){
     const apiKey=settings.linkPeekKey?.()||'';
     if(!apiKey)return null;
+    const endpoint='https://linkpeek-api.linkpeek.workers.dev/v1/preview?'+new URLSearchParams({url:parts.url,key:apiKey});
     return {
       key:`og:${parts.provider}:${parts.url}`,
-      endpoint:'https://linkpeek-api.linkpeek.workers.dev/v1/preview?'+new URLSearchParams({url:parts.url,key:apiKey}),
-      parse:payload=>extractLinkPeekData(payload,parts.provider),
-      isLinkPeek:true
+      load:()=>fetchSocialEndpoint(endpoint,payload=>extractLinkPeekData(payload,parts.provider),true)
     };
   }
   return null;
@@ -2532,46 +2648,60 @@ function setSocialCardRetryState(el,parts,{failed=false,retrying=false}={}){
 }
 function hydrateSocialCard(el,{force=false}={}){
   const parts=postSocialCards.get(el),spec=socialHydrationSpec(parts);
-  if(!spec)return null;
+  if(!spec){
+    if(force&&parts)setSocialCardRetryState(el,parts,{failed:false,retrying:false});
+    return null;
+  }
   if(!force&&requestedSocialCards.has(el))return null;
   requestedSocialCards.add(el);
   if(force){
     socialMetadata.delete(spec.key);
+    if(parts.mediaNode?.hidden){parts.mediaNode.remove();parts.mediaNode=null;}
     setSocialCardRetryState(el,parts,{failed:true,retrying:true});
   }
   if(!socialMetadata.has(spec.key)){
     if(socialMetadata.size>=64)socialMetadata.delete(socialMetadata.keys().next().value);
-    if(spec.isLinkPeek)settings.recordLinkPeekUsage?.({increment:true});
-    socialMetadata.set(spec.key,fetch(spec.endpoint,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8000)}).then(async response=>{
-      if(spec.isLinkPeek){
-        const limit=response.headers?.get?.('X-RateLimit-Limit');
-        const remaining=response.headers?.get?.('X-RateLimit-Remaining');
-        if(limit!==null&&limit!==undefined||remaining!==null&&remaining!==undefined){
-          settings.recordLinkPeekUsage?.({limit,remaining});
-        }
-      }
-      if(!response.ok)throw new Error('Social metadata unavailable.');
-      const parsed=spec.parse(await response.json());
+    socialMetadata.set(spec.key,spec.load().then(parsed=>{
       if(!parsed)socialMetadata.delete(spec.key);
       return parsed;
     }).catch(()=>{socialMetadata.delete(spec.key);return null;}));
   }
   return socialMetadata.get(spec.key).then(loaded=>{
     if(!loaded){
+      requestedSocialCards.delete(el);
       setSocialCardRetryState(el,parts,{failed:true,retrying:false});
       return null;
     }
     setSocialCardRetryState(el,parts,{failed:false,retrying:false});
     const targetUrl=loaded.url||parts.url;
     parts.url=targetUrl;
-    const data={...loaded,images:markSocialReel(targetUrl,loaded.images)};
+    let images=markSocialReel(targetUrl,loaded.images||[]);
+    let quoted=loaded.quoted?{...loaded.quoted,images:markSocialReel(loaded.quoted.url||'',loaded.quoted.images||[])}:null;
+    if(parts.resolveEmbeddedOfParent){
+      let root=el.closest?.('.body');
+      if(!root){root=el;while(root.parentElement)root=root.parentElement;}
+      const mediaId=src=>src?.match(/\b(bafk[a-z0-9]{20,})\b/i)?.[1]?.toLowerCase()||articleImageKey(src)||src||'';
+      const existing=new Set();
+      for(const img of root?.querySelectorAll?.('img[src]')||[]){
+        if(img.closest?.('[data-social-embed="true"]'))continue;
+        const id=mediaId(img.getAttribute('src')||img.src);
+        if(id)existing.add(id);
+      }
+      if(existing.size){
+        images=images.filter(item=>!existing.has(mediaId(item.src)));
+        if(quoted?.images?.length)quoted={...quoted,images:quoted.images.filter(item=>!existing.has(mediaId(item.src)))};
+      }
+    }
+    const data={...loaded,images,quoted};
     if(parts.mode==='compact'){
       if(targetUrl)el.href=targetUrl;
-      if(data.description)parts.titleLine.textContent=data.description;
+      const titleText=data.description||data.quoted?.description||'';
+      if(titleText)parts.titleLine.textContent=titleText;
       if(data.author)parts.channelLine.textContent=data.author;
-      if(data.images[0]?.src&&(!parts.thumbnail.getAttribute('src')||parts.thumbnail.hidden)){
-        parts.thumbnail.hidden=false;parts.thumbnail.src=data.images[0].src;
-        const label=socialMediaLabel(data.images);
+      const previewImages=data.images.length?data.images:(data.quoted?.images||[]);
+      if(previewImages[0]?.src&&(!parts.thumbnail.getAttribute('src')||parts.thumbnail.hidden)){
+        parts.thumbnail.hidden=false;parts.thumbnail.src=previewImages[0].src;
+        const label=socialMediaLabel(previewImages);
         if(label&&parts.kindChip){parts.kindChip.textContent=label;parts.kindChip.hidden=false;}
       }
     }else{
@@ -2581,12 +2711,18 @@ function hydrateSocialCard(el,{force=false}={}){
         parts.descLine.className='post-social-description';
         parts.descLine.textContent=data.description;
         if(!parts.footer.contains(parts.descLine))parts.footer.append(parts.descLine);
-      }else if(data.images.length&&parts.descLine.classList.contains('post-social-fallback')){
+      }else if((data.images.length||data.quoted)&&parts.descLine.classList.contains('post-social-fallback')){
         parts.descLine.remove();
       }
       if(data.images.length&&!parts.mediaNode){
         parts.mediaNode=buildSocialMedia(data.images,parts.info.name,targetUrl);
         parts.card.prepend(parts.mediaNode);
+        if(!data.description&&parts.descLine.classList.contains('post-social-fallback'))parts.descLine.remove();
+      }
+      if(data.quoted&&!parts.quoteNode){
+        parts.quoteNode=buildSocialQuote(data.quoted,parts.info.name);
+        if(parts.retryBtn&&parts.card.contains(parts.retryBtn))parts.card.insertBefore(parts.quoteNode,parts.retryBtn);
+        else parts.card.append(parts.quoteNode);
         if(!data.description&&parts.descLine.classList.contains('post-social-fallback'))parts.descLine.remove();
       }
     }
@@ -2644,7 +2780,8 @@ function shortPostTitle(story){
     if(node.tagName==='BR')node.replaceWith(line);else node.after(line);
   }
   const text=(doc.body.textContent||'').replace(/\[contains quote post or other embedded content\]/gi,'');
-  const title=untitledPostHeading(text)||decodeStoryTitle(story.story_title||'',document)||'Bluesky post';
+  const fallbackTitle=decodeStoryTitle(story.story_title||'',document).replace(/\[contains quote post or other embedded content\]/gi,'').trim();
+  const title=untitledPostHeading(text)||fallbackTitle||'Bluesky post';
   shortPostTitles.set(story,title);
   return title;
 }
@@ -2759,6 +2896,7 @@ function refreshNewsletterView(){
   if(next&&nextBody&&newsletterView(next))renderStoryBody(nextBody,next);
 }
 function refreshSocialEmbeds(){
+  socialMetadata.clear();
   const story=stories[0],body=Array.from(content.children).find(node=>node.classList?.contains('body'));
   if(story&&body&&body.querySelector?.('[data-social-embed="true"]')){
     const y=window.scrollY;
@@ -4236,6 +4374,17 @@ function renderStoryBody(body,story){
     const caption=document.createElement('span');caption.className='comic-alt';caption.textContent='Alt text: '+text;
     (image.closest('a')||image).after(caption);
   }
+  if(state.kind==='bluesky-post'&&/\[contains quote post or other embedded content\]/i.test(story.story_title||'')&&
+    !fragment.querySelector?.('[data-social-embed="true"][data-provider="bluesky"]')){
+    const dest=mediaDestination(base);
+    if(dest?.social?.provider==='bluesky'){
+      const cardData={...dest.social,url:dest.url,author:dest.social.author||socialProviders.bluesky.name,description:'',images:[],resolveEmbeddedOfParent:true};
+      const node=document.createElement(shouldExpandSocial('bluesky')?'figure':'a');
+      if(shouldExpandSocial('bluesky'))formatSocialCard(node,cardData);
+      else formatCompactSocialLink(node,cardData);
+      fragment.append(node);
+    }
+  }
   body.replaceChildren(fragment);
   if(fullTextButtons.has(body)){
     state.fullTextDisplayed=!story.textFailed&&Boolean(extractedText(state.html,story.story_content??''));
@@ -4314,6 +4463,7 @@ function refreshFeedTextViews(story){
   if(stories[0]===story){
     const node=Array.from(content.children).find(child=>child.className==='body');
     if(node&&bodyChanged(node,story)){pendingBody={story,node};flushPreparedBody();}
+    else if(node)hydrateVideoLinks(node);
   }
   const next=stories[1],nextBody=Array.from(nextContent.children).find(child=>child.className==='body');
   if(!next||!nextBody||String(next.story_feed_id)!==String(story.story_feed_id))return;
