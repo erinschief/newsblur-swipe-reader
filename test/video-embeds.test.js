@@ -89,6 +89,19 @@ async function createAppContext({fetchImpl,expandSocialEmbed=()=>true,linkPeekKe
     hydrate:container=>{
       context.__testBody=container;
       vm.runInContext('hydrateVideoLinks(__testBody)',context);
+    },
+    renderStory:(story,feedMap={})=>{
+      context.__testStory=story;
+      context.__testFeeds=feedMap;
+      return vm.runInContext(`(()=>{
+        feeds={...feeds,...__testFeeds};
+        const content=document.getElementById('cardContent');
+        const body=document.createElement('div');
+        body.className='body';
+        content.replaceChildren(body);
+        renderStoryBody(body,__testStory);
+        return body;
+      })()`,context);
     }
   };
 }
@@ -699,14 +712,14 @@ test('play button vs no play button works across Instagram, X/Twitter, Threads, 
       if(url.includes('IgPhoto2')){
         return {ok:true,json:async()=>({url:'https://www.instagram.com/p/IgPhoto2/',type:'article',description:'Still',image:'https://scontent.cdninstagram.com/v/still.jpg'})};
       }
-      if(url.includes('111111')){
-        return {ok:true,json:async()=>({url:'https://x.com/user/status/111111',description:'X vid',image:'https://pbs.twimg.com/ext_tw_video_thumb/111111/pu/img/frame.jpg'})};
+      if(url.includes('api.fxtwitter.com/status/111111')){
+        return {ok:true,json:async()=>({code:200,tweet:{url:'https://x.com/user/status/111111',id:'111111',text:'X vid',author:{name:'User',screen_name:'user'},media:{all:[{type:'video',thumbnail_url:'https://pbs.twimg.com/ext_tw_video_thumb/111111/pu/img/frame.jpg'}]}}})};
       }
-      if(url.includes('222222')){
-        return {ok:true,json:async()=>({url:'https://x.com/user/status/222222',description:'X gif',image:'https://pbs.twimg.com/tweet_video_thumb/abc.jpg'})};
+      if(url.includes('api.fxtwitter.com/status/222222')){
+        return {ok:true,json:async()=>({code:200,tweet:{url:'https://x.com/user/status/222222',id:'222222',text:'X gif',author:{name:'User',screen_name:'user'},media:{all:[{type:'gif',thumbnail_url:'https://pbs.twimg.com/tweet_video_thumb/abc.jpg'}]}}})};
       }
-      if(url.includes('333333')){
-        return {ok:true,json:async()=>({url:'https://x.com/user/status/333333',description:'X photo',image:'https://pbs.twimg.com/media/photo.jpg'})};
+      if(url.includes('api.fxtwitter.com/status/333333')){
+        return {ok:true,json:async()=>({code:200,tweet:{url:'https://x.com/user/status/333333',id:'333333',text:'X photo',author:{name:'User',screen_name:'user'},media:{all:[{type:'photo',url:'https://pbs.twimg.com/media/photo.jpg'}]}}})};
       }
       if(url.includes('ThreadsVid')){
         return {ok:true,json:async()=>({url:'https://www.threads.net/@u/post/ThreadsVid',type:'video',description:'Threads clip',image:'https://scontent.cdninstagram.com/t/clip.jpg'})};
@@ -1057,4 +1070,156 @@ test('cleanArticleControls removes repetitive Flickr and syndicated "posted a ph
     <p><img src="https://example.com/moon.jpg" alt="Moon"></p>
   `,'https://example.com/article');
   assert.match(editorial.textContent,/Yesterday NASA Johnson posted a photo of the moon\./);
+});
+
+test('inline X embeds render quoted tweets from FxTwitter without a LinkPeek key and fall back to LinkPeek when FxTwitter fails',async()=>{
+  const requests=[];
+  const app=await createAppContext({
+    fetchImpl:async url=>{
+      requests.push(url);
+      return {
+        ok:true,
+        json:async()=>({
+          code:200,
+          tweet:{
+            url:'https://x.com/outer/status/777111',
+            id:'777111',
+            text:'Look at this chart.',
+            author:{name:'Outer Author',screen_name:'outer'},
+            media:{all:[]},
+            quote:{
+              url:'https://x.com/quoted/status/888222',
+              id:'888222',
+              text:'Original post with chart image.',
+              author:{name:'Quoted Author',screen_name:'quoted'},
+              media:{all:[{type:'photo',url:'https://pbs.twimg.com/media/quoted-chart.jpg',altText:'Chart'}]}
+            }
+          }
+        })
+      };
+    }
+  });
+  const body=app.cleanHtml('<blockquote class="twitter-tweet"><p>Look at this chart.</p><a href="https://x.com/outer/status/777111">Dec 15, 2026</a></blockquote>');
+  app.hydrate(body);
+  await flush();
+
+  assert.deepEqual(requests,['https://api.fxtwitter.com/status/777111']);
+  const card=body.querySelector('.post-social-card[data-provider="twitter"]');
+  assert.equal(card.querySelector('.post-social-footer .post-social-author').textContent,'Outer Author (@outer)');
+  assert.equal(card.querySelector('.post-social-footer .post-social-description').textContent,'Look at this chart.');
+  const quote=card.querySelector('.post-social-quote');
+  assert.ok(quote,'quoted tweet box is rendered underneath outer footer');
+  assert.equal(card.querySelector('.post-social-footer').nextElementSibling,quote);
+  assert.equal(quote.querySelector('.post-social-quote-author').textContent,'Quoted Author (@quoted)');
+  assert.equal(quote.querySelector('.post-social-quote-text').textContent,'Original post with chart image.');
+  assert.equal(quote.querySelector('.post-social-quote-author').getAttribute('href'),'https://x.com/quoted/status/888222');
+  assert.equal(quote.querySelector('.post-social-image')?.getAttribute('src'),'https://pbs.twimg.com/media/quoted-chart.jpg');
+
+  // When FxTwitter fails and a LinkPeek key exists, falls back to LinkPeek without forwarding empty/null rate headers
+  const fbRequests=[];
+  const fbApp=await createAppContext({
+    linkPeekKey:'lp_fallback',
+    fetchImpl:async url=>{
+      fbRequests.push(url);
+      if(url.includes('api.fxtwitter.com'))return {ok:false,status:503};
+      return {
+        ok:true,
+        headers:new Map([['X-RateLimit-Limit','100'],['X-RateLimit-Remaining',''],['X-RateLimit-Reset','1799999999']]),
+        json:async()=>({url:'https://x.com/user/status/444555',description:'Fallback tweet text',image:'https://pbs.twimg.com/media/fb.jpg'})
+      };
+    }
+  });
+  fbApp.run('settings.recordLinkPeekUsage=(entry)=>{globalThis.__fbUsage=(globalThis.__fbUsage||[]);globalThis.__fbUsage.push(entry);};');
+  const fbBody=fbApp.cleanHtml('<blockquote class="twitter-tweet"><a href="https://x.com/user/status/444555">https://x.com/user/status/444555</a></blockquote>');
+  fbApp.hydrate(fbBody);
+  await flush();
+  assert.equal(fbRequests.length,2);
+  assert.match(fbRequests[0],/api\.fxtwitter\.com\/status\/444555/);
+  assert.match(fbRequests[1],/linkpeek-api\.linkpeek\.workers\.dev\/v1\/preview/);
+  assert.equal(fbBody.querySelector('.post-social-description').textContent,'Fallback tweet text');
+  assert.equal(fbBody.querySelector('.post-social-image')?.getAttribute('src'),'https://pbs.twimg.com/media/fb.jpg');
+  const fbUsage=JSON.parse(fbApp.run('JSON.stringify(globalThis.__fbUsage)'));
+  assert.deepEqual(fbUsage,[{increment:true},{limit:'100',reset:'1799999999'}]);
+});
+
+test('direct X RSS quote-reply stories append quoted tweet card underneath and Bluesky quote embeds nest .post-social-quote',async()=>{
+  const requests=[];
+  const app=await createAppContext({
+    fetchImpl:async url=>{
+      requests.push(url);
+      if(url.includes('api.fxtwitter.com/status/555999')){
+        return {
+          ok:true,
+          json:async()=>({
+            code:200,
+            tweet:{
+              url:'https://x.com/replyauthor/status/555999',
+              id:'555999',
+              text:'Reply commentary',
+              author:{name:'Reply Author',screen_name:'replyauthor'},
+              quote:{
+                url:'https://x.com/orig/status/123000',
+                id:'123000',
+                text:'Quoted source tweet.',
+                author:{name:'Original Account',screen_name:'orig'},
+                media:{all:[{type:'photo',url:'https://pbs.twimg.com/media/source-pic.jpg'}]}
+              }
+            }
+          })
+        };
+      }
+      return {
+        ok:true,
+        json:async()=>({
+          thread:{
+            post:{
+              uri:'at://did:plc:parent2/app.bsky.feed.post/3outer',
+              author:{handle:'outer.bsky.social',displayName:'Outer'},
+              record:{text:'Outer Bluesky commentary'},
+              embed:{
+                images:[{fullsize:'https://cdn.bsky.app/img/outer.jpg',alt:'Outer image'}],
+                record:{
+                  uri:'at://did:plc:quoted2/app.bsky.feed.post/3inner',
+                  author:{handle:'inner.bsky.social',displayName:'Inner'},
+                  value:{text:'Inner quoted Bluesky post'},
+                  embeds:[{images:[{fullsize:'https://cdn.bsky.app/img/inner.jpg',alt:'Inner image'}]}]
+                }
+              }
+            }
+          }
+        })
+      };
+    }
+  });
+
+  const xStory={
+    story_hash:'1:555999',
+    story_feed_id:'1',
+    story_permalink:'https://x.com/replyauthor/status/555999',
+    story_content:'<p>Reply commentary from RSS</p>'
+  };
+  const storyBody=app.renderStory(xStory);
+  await flush();
+  assert.equal(requests.length,1);
+  const quotedCard=storyBody.querySelector('.post-social-card[data-provider="twitter"][data-quoted-tweet="true"]');
+  assert.ok(quotedCard,'direct X RSS quote reply appends quoted tweet card below body');
+  assert.equal(quotedCard.querySelector('.post-social-author').textContent,'Original Account (@orig)');
+  assert.equal(quotedCard.querySelector('.post-social-description').textContent,'Quoted source tweet.');
+  assert.equal(quotedCard.querySelector('.post-social-image')?.getAttribute('src'),'https://pbs.twimg.com/media/source-pic.jpg');
+  // Re-hydrating does not append a duplicate quoted tweet card
+  app.hydrate(storyBody);
+  await flush();
+  assert.equal(storyBody.querySelectorAll('.post-social-card[data-quoted-tweet="true"]').length,1);
+
+  const bskyBody=app.cleanHtml('<blockquote class="bluesky-embed" data-bluesky-uri="at://did:plc:parent2/app.bsky.feed.post/3outer"></blockquote>');
+  app.hydrate(bskyBody);
+  await flush();
+  const bskyCard=bskyBody.querySelector('.post-social-card[data-provider="bluesky"]');
+  assert.equal(bskyCard.querySelector('.post-social-footer .post-social-description').textContent,'Outer Bluesky commentary');
+  assert.equal(bskyCard.querySelector('.post-social-media .post-social-image')?.getAttribute('src'),'https://cdn.bsky.app/img/outer.jpg');
+  const bskyQuote=bskyCard.querySelector('.post-social-quote');
+  assert.ok(bskyQuote,'inline Bluesky post populates nested .post-social-quote');
+  assert.equal(bskyQuote.querySelector('.post-social-quote-author').textContent,'Inner (@inner.bsky.social)');
+  assert.equal(bskyQuote.querySelector('.post-social-quote-text').textContent,'Inner quoted Bluesky post');
+  assert.equal(bskyQuote.querySelector('.post-social-image')?.getAttribute('src'),'https://cdn.bsky.app/img/inner.jpg');
 });

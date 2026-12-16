@@ -7,7 +7,7 @@ const VERSION_PATTERN=/^v[\d.]+$/;
 const ISO_DATE_PATTERN=/^\d{4}-\d{2}-\d{2}$/;
 const SW_VERSION_LINE=/const VERSION='fieldnotes-shell-[^']+';/;
 const VERSION_NOTE_TAG=/<p id="versionNote" class="settings-release">[\s\S]*?<\/p>/;
-const BUILD_TIME_TAG=/<p>Built <time datetime="[^"]*">[\s\S]*?<\/time><\/p>/;
+const BUILD_TIME_TAG=/<p id="lastUpdatedNote">Last updated <time id="lastUpdatedTime" datetime="[^"]*">[\s\S]*?<\/time><\/p>/;
 const BUILD_DATE_FORMAT=new Intl.DateTimeFormat('en-US',{month:'long',day:'numeric',year:'numeric',timeZone:'UTC'});
 
 export function escapeHtml(text){
@@ -57,7 +57,7 @@ export function stampIndexHtml(source,{version,summary,buildDate}){
   const note=`${escapeHtml(normalizedVersion)} · ${escapeHtml(normalizedSummary)}`;
   return source
     .replace(VERSION_NOTE_TAG,`<p id="versionNote" class="settings-release">${note}</p>`)
-    .replace(BUILD_TIME_TAG,`<p>Built <time datetime="${buildDate}">${escapeHtml(formattedDate)}</time></p>`);
+    .replace(BUILD_TIME_TAG,`<p id="lastUpdatedNote">Last updated <time id="lastUpdatedTime" datetime="${buildDate}">${escapeHtml(formattedDate)}</time></p>`);
 }
 
 function readGit(rootDir,args){

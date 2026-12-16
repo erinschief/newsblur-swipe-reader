@@ -33,7 +33,7 @@ export function restoreUndoQueue(record,current,consumed){
   return {stories:appendUnread(previous,[record.story,...current],restoredConsumed,deferred),consumed:restoredConsumed,deferred};
 }
 
-export function createUndoToast({button,title,subtitle,region,onUndo,placement='bottom',actionLabel='tap to undo',onError=()=>{},canUndo=()=>true,onIdle=()=>{},reducedMotion=()=>false,now=Date.now,schedule=setTimeout,unschedule=clearTimeout}){
+export function createUndoToast({button,title,subtitle,region,onUndo,onDismiss=()=>{},placement='bottom',actionLabel='tap to undo',onError=()=>{},canUndo=()=>true,onIdle=()=>{},reducedMotion=()=>false,now=Date.now,schedule=setTimeout,unschedule=clearTimeout}){
   let record=null,deadline=0,timer=null,animation=null,working=false,generation=0;
   function cancelAnimations(){
     animation?.cancel?.();animation=null;
@@ -43,10 +43,12 @@ export function createUndoToast({button,title,subtitle,region,onUndo,placement='
     generation++;if(timer!==null)unschedule(timer);timer=null;cancelAnimations();record=null;button.hidden=true;button.disabled=false;
     if(notify)onIdle();
   }
-  function dismiss(force=false){
+  function dismiss(force=false,notifyDismiss=true){
     if(!record||(working&&!force))return;
+    const dismissed=record;
     if(timer!==null)unschedule(timer);timer=null;record=null;button.disabled=false;
     cancelAnimations();
+    if(notifyDismiss&&dismissed)onDismiss(dismissed);
     if(reducedMotion()||!button.animate||region?.visibilityState==='hidden'){button.hidden=true;onIdle();return;}
     const current=++generation,exit=animateUndoToastExit(button,false,placement);
     if(!exit){button.hidden=true;onIdle();return;}
@@ -64,12 +66,12 @@ export function createUndoToast({button,title,subtitle,region,onUndo,placement='
     expire();if(!record||working||!canUndo())return;
     const current=record;working=true;if(timer!==null)unschedule(timer);timer=null;
     button.disabled=true;title.textContent='Undoing…';subtitle.textContent='Please wait';button.setAttribute('aria-label','Undoing last action');
-    try{await onUndo(current);if(record===current)dismiss(true);}
+    try{await onUndo(current);if(record===current)dismiss(true,false);}
     catch(error){if(record===current){label();arm();}onError(error);}
     finally{working=false;button.disabled=false;onIdle();}
   };
   region?.addEventListener?.('visibilitychange',expire);
-  return {show(value){clear(false);record=value;label();button.hidden=false;animation=animateUndoToast(button,reducedMotion(),placement);arm();},clear:notify=>clear(notify!==false),expire,get active(){return Boolean(record)||working;}};
+  return {show(value){const previous=record;clear(false);record=value;label();button.hidden=false;animation=animateUndoToast(button,reducedMotion(),placement);arm();if(previous)onDismiss(previous);},clear:notify=>clear(notify!==false),expire,get active(){return Boolean(record)||working;}};
 }
 
 // Pending writes are memory-only and scoped to the current account. Reads of the

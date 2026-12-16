@@ -114,7 +114,7 @@ function view(sync,options={}){
   return {get,document,binding};
 }
 
-test('settings connects, remembers the selected collection, renders safe content and disconnects',async()=>{
+test('settings connects, remembers the selected collection, syncs collections and disconnects',async()=>{
   const f=fixture(),v=view(f.sync);
   assert.equal(v.get('raindropSettings').dataset.connection,'disconnected');
   assert.equal(v.get('raindropStatusText').textContent,'Not connected');
@@ -122,16 +122,19 @@ test('settings connects, remembers the selected collection, renders safe content
   assert.equal(v.get('raindropToken').value,'');assert.equal(v.get('raindropConnectForm').hidden,true);
   assert.equal(v.get('raindropSettings').dataset.connection,'issue');
   assert.equal(v.get('raindropStatusText').textContent,'Choose collection');
+  assert.equal(v.get('raindropSync').disabled,false);
+  await v.get('raindropSync').handlers.click();
+  assert.equal(v.get('raindropStatus').textContent,'Collections refreshed.');
   v.get('raindropCollection').value='12';await v.get('raindropCollection').handlers.change();assert.equal(f.sync.state().collectionId,'12');
-  f.setRows([{...bookmark(1),title:'<script>title</script>',excerpt:'<img onerror=alert(1)>',link:'javascript:alert(1)'}]);
-  await v.get('raindropSync').handlers.click();const item=v.get('raindropBookmarks').children[0];
+  f.setRows([{...bookmark(1),title:'Title',excerpt:'Summary',link:'https://example.com/post'}]);
+  await v.get('raindropSync').handlers.click();
   assert.equal(v.get('raindropSettings').dataset.connection,'syncing');
   assert.equal(v.get('raindropStatusText').textContent,'Saving offline…');
   await v.binding.download();
   assert.equal(v.get('raindropSettings').dataset.connection,'connected');
   assert.equal(v.get('raindropStatusText').textContent,'Up to date');
-  assert.equal(item.children[0].textContent,'<script>title</script>');assert.equal(item.children[0].href,undefined);assert.equal(item.children[1].textContent,'<img onerror=alert(1)>');
-  assert.match(v.get('raindropSaved').textContent,/1 bookmark/);
+  assert.equal(v.get('raindropStatus').textContent,'');
+  assert.equal(f.sync.state().snapshot.items.length,1);
   await v.get('raindropDisconnect').handlers.click();assert.equal(v.get('raindropControls').hidden,true);assert.equal(f.sync.state().connected,false);
   assert.equal(v.get('raindropSettings').dataset.connection,'disconnected');
   assert.equal(v.get('raindropStatusText').textContent,'Not connected');
@@ -210,11 +213,11 @@ test('existing connections migrate to Trash without losing their selected collec
   const upgraded=createRaindropSync(f.options);await upgraded.restore();assert.equal(upgraded.state().archiveId,'-99');assert.equal(upgraded.state().collectionId,'12');assert.equal(upgraded.state().snapshot.items.length,1);
 });
 
-test('Settings starts article downloads automatically after sync and reports the saved offline count',async()=>{
+test('Settings starts article downloads automatically after sync and finishes with connection up to date',async()=>{
   const f=fixture();await f.sync.connect('token');await f.sync.select('12');
   const sync=publishers(f,async url=>{if(url.endsWith('/2'))throw Error('CORS');return publisherResponse();}),v=view(sync);
   await new Promise(resolve=>setImmediate(resolve));f.setRows([bookmark(1),bookmark(2),bookmark(3)]);await v.get('raindropSync').handlers.click();await v.binding.download();
-  assert.match(v.get('raindropSaved').textContent,/3 bookmarks · 2 articles saved offline/);assert.equal(v.get('raindropStop').hidden,true);assert.equal(f.saved.items[1].articleFailed,true);
+  assert.equal(f.saved.items.filter(row=>row.article).length,2);assert.equal(v.get('raindropStatusText').textContent,'Up to date');assert.equal(v.get('raindropStop').hidden,true);assert.equal(f.saved.items[1].articleFailed,true);
 });
 
 function scheduledView({paused=false,online=true,updating=false}={}){

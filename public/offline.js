@@ -119,7 +119,8 @@ export function createOfflineLibrary({limit=OFFLINE_LIMIT,backend=indexedLibrary
       return {
         total:estimateStorage([...state.stories,...state.holds.map(item=>item.story),...checkpoint],imageSizes),
         oldest50:estimateStorage(state.stories.slice(0,50),imageSizes),
-        oldest100:estimateStorage(state.stories.slice(0,100),imageSizes)
+        oldest100:estimateStorage(state.stories.slice(0,100),imageSizes),
+        oldest1000:estimateStorage(state.stories.slice(0,1000),imageSizes)
       };
     },
 
