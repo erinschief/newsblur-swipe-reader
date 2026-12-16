@@ -1028,3 +1028,31 @@ test('hydrated social quotes are persisted in localStorage and render offline wi
   assert.equal(liveBody2.querySelector('.post-social-quote-text').textContent,'Cached quote https://example.com/cached');
   assert.equal(liveBody2.querySelector('.post-social-inline-link').getAttribute('href'),'https://example.com/cached');
 });
+
+test('cleanArticleControls removes repetitive Flickr and syndicated "posted a photo:" prefixes without harming editorial prose',async()=>{
+  const app=await createAppContext({fetchImpl:async()=>({ok:false})});
+
+  // Standard Flickr RSS block prefix
+  const flickr=app.cleanHtml(`
+    <p><a href="https://www.flickr.com/people/nasa2explore/">NASA Johnson</a> posted a photo:</p>
+    <p><a href="https://www.flickr.com/photos/nasa2explore/55682365356/" title="Launch"><img src="https://live.staticflickr.com/65535/55682365356_b79b5fc0b8_b.jpg" alt="Launch"></a></p>
+    <p>Liftoff from Kennedy Space Center.</p>
+  `,'https://www.flickr.com/photos/nasa2explore/55682365356/');
+  assert.doesNotMatch(flickr.textContent,/posted a photo:/i);
+  assert.ok(flickr.querySelector('img'));
+  assert.match(flickr.textContent,/Liftoff from Kennedy Space Center/);
+
+  // Inline prefix before <br><img>
+  const inline=app.cleanHtml(`
+    <p><a href="https://example.com/u/jane">Jane Doe</a> shared 3 photos:<br><img src="https://example.com/1.jpg" alt="One"></p>
+  `,'https://example.com/post/1');
+  assert.doesNotMatch(inline.textContent,/shared 3 photos:/i);
+  assert.ok(inline.querySelector('img'));
+
+  // Editorial sentence mentioning "posted a photo" is preserved
+  const editorial=app.cleanHtml(`
+    <p>Yesterday NASA Johnson posted a photo of the moon.</p>
+    <p><img src="https://example.com/moon.jpg" alt="Moon"></p>
+  `,'https://example.com/article');
+  assert.match(editorial.textContent,/Yesterday NASA Johnson posted a photo of the moon\./);
+});
