@@ -214,7 +214,34 @@ async function downloadOffline(){
   try{await Promise.all([0,1].map(async()=>{while(index<pool.length&&!appUpdating&&navigator.onLine&&!demo&&limit===offline.limit){const story=pool[index++];if(story.offlineReady||consumed.has(story.story_hash))continue;await prepare(story);}}));await offline.commit();}
   catch(error){updateOfflineStatus();}finally{offlineDownloading=false;window.dispatchEvent(new Event('fieldnotes:idle'));if(offlineDownloadAgain){offlineDownloadAgain=false;queueMicrotask(downloadOffline);}}
 }
-async function flushOfflineWrites(){if(offline.pending)await offline.flush(async(action,hash)=>{await api(action,{hash});if(action==='read')consumed.add(hash);else consumed.delete(hash);});}
+let writeFlushTimer=null,writeFlushDelay=0;
+function scheduleWriteFlushRetry(){
+  if(writeFlushTimer!==null||demo||!offline.enabled||!offline.pending||!auth.hasSession())return;
+  writeFlushDelay=Math.min(60000,writeFlushDelay?writeFlushDelay*2:2000);
+  writeFlushTimer=setTimeout(()=>{writeFlushTimer=null;flushPendingWrites();},writeFlushDelay);
+}
+async function flushOfflineWrites(){
+  if(!offline.pending)return;
+  try{
+    // A request that hangs while the network changes must not wedge the queue.
+    await offline.flush(async(action,hash)=>{await api(action,{hash},(typeof AbortSignal!=='undefined'&&AbortSignal.timeout?{signal:AbortSignal.timeout(15000)}:{}));if(action==='read')consumed.add(hash);else consumed.delete(hash);});
+    writeFlushDelay=0;
+  }catch(error){scheduleWriteFlushRetry();throw error;}
+}
+// Saves reads and undos queued offline as soon as the connection is back. This
+// runs independently of sync() so a hung or busy sync can never hold them back.
+async function flushPendingWrites(){
+  if(demo||appUpdating||!navigator.onLine||!offline.enabled||!offline.pending||!auth.hasSession())return false;
+  const queued=offline.pending;
+  try{await flushOfflineWrites();}catch{return false;}
+  if(queued&&!offline.pending){
+    if(issue.startsWith('Offline'))issue='';
+    updateConnection();
+    readerStatus('Back online · saved offline changes to NewsBlur.',true);
+    if(!syncing&&!busy&&!gestureActive)sync();
+  }
+  return true;
+}
 function stopOfflineScan(){offlineScan?.abort();offlineScan=null;}
 async function fillOffline({previous=[],startPage=1,revision=unreadRevision}={}){
   if(!offline.enabled||!offline.limit||offlineScan||appUpdating||demo||!navigator.onLine)return;
@@ -266,7 +293,7 @@ const unreadWrites=createUnreadWrites({send:async hash=>{if(readWrites.active)aw
   onError:error=>{noteIssue(new Error('Undo is applied on this device, but NewsBlur has not saved it: '+error.message+' Retry in Settings.'));readerStatus(issue);},
   onChange:()=>{if(!unreadWrites.active&&status.textContent==='Action undone · syncing with NewsBlur…')readerStatus('Action undone · saved to NewsBlur.',true);updateConnection();window.dispatchEvent(new Event('fieldnotes:idle'));if(!unreadWrites.active&&!readWrites.active&&!demo&&!busy)sync();}
 });
-function retryUnread(){if(!readWrites.active&&!unreadWrites.active&&!unfollowWrites.active)return sync();return Promise.all([readWrites.retry(),unreadWrites.retry(),unfollowWrites.retry()]);}
+function retryUnread(){flushPendingWrites().catch(()=>{});if(!readWrites.active&&!unreadWrites.active&&!unfollowWrites.active)return sync();return Promise.all([readWrites.retry(),unreadWrites.retry(),unfollowWrites.retry()]);}
 let pendingUnfollow=null;
 const unfollowWrites=(()=>{
   const entries=new Map();
@@ -5291,7 +5318,7 @@ async function sync({continuation=null,opening=false,reorder=false}={}){
         if(selected==='all'||!offlineScan)downloadOffline();
       }
       return true;
-    }catch(error){if(v===version){scanningMore=false;openingShuffle=false;noteIssue(error);readerStatus(issue);}return false;}
+    }catch(error){if(v===version){scanningMore=false;openingShuffle=false;if(!(controller.signal.aborted&&!navigator.onLine)){noteIssue(error);readerStatus(issue);}}return false;}
     finally{
       articleRequests.delete(controller);
       if(syncController===controller){
@@ -6279,12 +6306,12 @@ returnTidy=bindReturnTidy({page:window,document,
 });
 playColdTidy();
 function refreshPublicationLabels(){for(const time of document.querySelectorAll?.('.meta time[datetime]')||[])time.textContent=publicationLabel({story_date:time.dateTime});}
-function foreground(){if(document.visibilityState==='hidden'){scheduleTextRetry();return;}updateConnection();retryVisibleText();hydrateVisibleVideoLinks();refreshPublicationLabels();if(isRaindropScope())refreshNewsBlurPicker();else if(auth.hasSession()&&!demo&&Date.now()-lastSync>15000){if(navigator.onLine)openingShuffle=true;retryUnread();}}
+function foreground(){if(document.visibilityState==='hidden'){scheduleTextRetry();return;}updateConnection();retryVisibleText();hydrateVisibleVideoLinks();refreshPublicationLabels();if(isRaindropScope())refreshNewsBlurPicker();else if(auth.hasSession()&&!demo){flushPendingWrites().catch(()=>{});}if(!isRaindropScope()&&auth.hasSession()&&!demo&&Date.now()-lastSync>15000){if(navigator.onLine)openingShuffle=true;retryUnread();}}
 document.addEventListener('visibilitychange',foreground);
 window.addEventListener('pageshow',event=>{if(event.persisted)foreground();});
 navigator.serviceWorker?.addEventListener('controllerchange',()=>syncOfflineImages());
-window.addEventListener('online',()=>{retryVisibleText();hydrateVisibleVideoLinks();if(isRaindropScope())refreshNewsBlurPicker();else if(auth.hasSession()&&!demo)retryUnread();});
-window.addEventListener('offline',()=>{openingShuffle=false;scheduleTextRetry();stopOfflineScan();updateOfflineStatus();if(auth.hasSession()){issue='Offline · unread sync will retry when the connection returns.';updateConnection();}});
+window.addEventListener('online',()=>{retryVisibleText();hydrateVisibleVideoLinks();if(isRaindropScope())refreshNewsBlurPicker();else if(auth.hasSession()&&!demo){flushPendingWrites().catch(()=>{});retryUnread();}});
+window.addEventListener('offline',()=>{openingShuffle=false;try{syncController?.abort();}catch{}scheduleTextRetry();stopOfflineScan();updateOfflineStatus();if(auth.hasSession()){issue='Offline · unread sync will retry when the connection returns.';updateConnection();}});
 setInterval(()=>{if(document.visibilityState==='hidden')return;refreshPublicationLabels();if(isRaindropScope())refreshNewsBlurPicker();else if(auth.hasSession()&&!demo)retryUnread();},120000);
 
 if('ResizeObserver'in window)new ResizeObserver(()=>{
