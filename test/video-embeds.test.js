@@ -1023,6 +1023,8 @@ test('hydrated social quotes are persisted in localStorage and render offline wi
   });
   const liveBody2=app2.cleanHtml('<blockquote class="twitter-tweet"><a href="https://x.com/alice/status/9001">https://x.com/alice/status/9001</a></blockquote>');
   app2.hydrate(liveBody2);
+  // Cached quote is applied synchronously before any microtask flush (no pop-in on card load)
+  assert.equal(liveBody2.querySelector('.post-social-quote-text').textContent,'Cached quote https://example.com/cached');
   await flush();
   assert.equal(fetches,1);
   assert.equal(liveBody2.querySelector('.post-social-quote-text').textContent,'Cached quote https://example.com/cached');
