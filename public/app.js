@@ -3319,9 +3319,41 @@ function removeSameSiteSyndicationFooter(body,base,feedUrls=[]){
   }
   if(sameSite)tail.remove?.();
 }
+const postedMediaPrefix=/^.{1,100}\s+(?:posted|shared|uploaded|added)\s+(?:a\s+new\s+|a\s+|an\s+|\d+\s+)?(?:photo|photos|image|images|picture|pictures|video|videos)\s*:\s*$/i;
+function removePostedMediaPrefix(body){
+  if(!body?.querySelector?.('img,video,figure,iframe,.post-video-link,.post-social-card'))return;
+  const firstMeaningful=parent=>Array.from(parent.childNodes||[]).find(node=>
+    (node.nodeType===3&&node.textContent.trim())||
+    (node.nodeType===1&&(node.textContent.trim()||node.matches?.('img,video,figure,iframe')||node.querySelector?.('img,video,figure,iframe'))));
+  let node=firstMeaningful(body);
+  while(node?.nodeType===1&&/^(?:DIV|SECTION|ARTICLE|HEADER)$/i.test(node.tagName)&&!node.querySelector?.('img,video,figure,iframe')&&!postedMediaPrefix.test(node.textContent.replace(/\s+/g,' ').trim())){
+    node=firstMeaningful(node);
+  }
+  if(!node)return;
+  if(node.nodeType===1&&!node.querySelector?.('img,video,figure,iframe')){
+    if(postedMediaPrefix.test(node.textContent.replace(/\s+/g,' ').trim()))node.remove();
+    return;
+  }
+  if(node.nodeType===1){
+    const prefixNodes=[];
+    let prefixText='';
+    for(const child of Array.from(node.childNodes||[])){
+      if(child.nodeType===1&&(child.tagName==='BR'||child.matches?.('img,video,figure,iframe')||child.querySelector?.('img,video,figure,iframe'))){
+        if(postedMediaPrefix.test(prefixText.replace(/\s+/g,' ').trim())){
+          for(const item of prefixNodes)item.remove();
+          if(child.tagName==='BR')child.remove();
+        }
+        break;
+      }
+      prefixNodes.push(child);
+      prefixText+=child.textContent||'';
+    }
+  }
+}
 function cleanArticleControls(doc,base,newsletter,authors=[],feedUrls=sourceFeedUrls.get(doc)||[]){
   const body=doc.body;
   for(const node of body.querySelectorAll?.(cookieControls)||[])node.remove();
+  removePostedMediaPrefix(body);
   const materialSingleIcons=/^(?:language|place|phone|call|email|mail|schedule|event|link|public|web|directions|restaurant|store|home|info|search|share|bookmark|star|favorite|map|navigation|payments|ticket)$/;
   const hasLeadingText=(node,block)=>{
     for(let cur=node;cur&&cur!==block;cur=cur.parentElement){
