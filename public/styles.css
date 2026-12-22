@@ -1407,8 +1407,31 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
 .app-header {
   touch-action:manipulation;
 }
+#debugOpenDialog {
+  padding:0;
+}
+.debug-dialog-inner {
+  position:relative;
+  padding:24px 28px 28px;
+}
+.debug-dialog-header {
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:12px;
+}
+.debug-dialog-header h2 {
+  margin-bottom:10px;
+}
+.debug-close-button {
+  margin:-8px -10px 0 0;
+  font-size:20px;
+  line-height:1;
+  color:var(--muted);
+  flex:none;
+}
 .debug-current-hash {
-  margin:12px 0 14px;
+  margin:12px 0 16px;
   padding:10px 12px;
   border:1px solid var(--line);
   border-radius:10px;
@@ -1433,10 +1456,8 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   font:13.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
   word-break:break-all;
 }
-.debug-open-actions {
-  display:flex;
-  flex-wrap:wrap;
-  gap:8px;
-  margin-top:8px;
+#debugPasteAndOpen {
+  width:100%;
 }
+#debugOpenStatus:empty { display:none; }
 
