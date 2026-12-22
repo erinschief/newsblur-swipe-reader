@@ -1383,6 +1383,23 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter,secureI
     }
     const chosen=sources.find(item=>/mp4/i.test(item.type)||/\.mp4(?:$|[?#])/i.test(item.src))||sources[0];
     if(!chosen)return;
+    const renderInline=settings?.inlineVideos?settings.inlineVideos()!==false:true;
+    if(!renderInline){
+      const link=document.createElement('a');
+      link.className='article-video-link';
+      link.href=chosen.src;
+      link.target='_self';
+      link.rel='noopener noreferrer';
+      link.textContent='View embedded video';
+      if(parent.tagName==='P'||parent.tagName==='LI'){
+        parent.append(link);
+      }else{
+        const p=document.createElement('p');
+        p.append(link);
+        parent.append(p);
+      }
+      return;
+    }
     const videoEl=document.createElement('video');
     videoEl.className='article-video';
     videoEl.controls=true;
@@ -2454,7 +2471,7 @@ function formatVideoLink(link,{provider='youtube',videoId,hash,title,channel,pos
   link.className='post-video-link';
   link.dataset.provider=provider;
   const isMusic=mediaKind==='music'||['apple-music','spotify','soundcloud','bandcamp'].includes(provider);
-  if(isMusic)link.dataset.mediaKind='music';
+  link.dataset.mediaKind=isMusic?'music':'video';
   const preview=document.createElement('span');preview.className='post-video-image';preview.setAttribute('aria-hidden','true');
   preview.innerHTML=videoBadges[provider]||videoBadges.youtube;
   const thumbnail=document.createElement('img');thumbnail.className=isMusic?'post-video-thumbnail post-music-thumbnail':'post-video-thumbnail';thumbnail.alt='';
@@ -2466,6 +2483,7 @@ function formatVideoLink(link,{provider='youtube',videoId,hash,title,channel,pos
   else thumbnail.hidden=true;
   preview.prepend(thumbnail);
   const details=document.createElement('span');
+  details.className='post-video-details';
   const titleLine=document.createElement('span'),channelLine=document.createElement('span');
   titleLine.className='post-video-title';titleLine.textContent=title;
   channelLine.className='post-video-channel';channelLine.textContent=channel||mediaProviderNames[provider]||'YouTube';

@@ -857,6 +857,31 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   gap:12px;
   padding:8px;
 }
+.body .post-video-link[data-media-kind="video"] {
+  display:block;
+  padding:0;
+  overflow:hidden;
+}
+.body .post-video-link[data-media-kind="video"] .post-video-image {
+  display:block;
+  width:100%;
+  aspect-ratio:16/9;
+  border-radius:0;
+}
+.body .post-video-link[data-media-kind="video"] .post-video-play {
+  inset-inline-end:8px;
+  inset-block-end:8px;
+  width:28px;
+  height:28px;
+}
+.body .post-video-link[data-media-kind="video"] .post-video-play svg {
+  width:16px;
+  height:16px;
+}
+.body .post-video-link[data-media-kind="video"] .post-video-details {
+  display:block;
+  padding:10px 12px 12px;
+}
 .body .post-video-link[data-media-kind="music"] {
   grid-template-columns:72px minmax(0,1fr);
 }

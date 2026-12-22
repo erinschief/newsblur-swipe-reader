@@ -18,7 +18,7 @@ import * as articleReader from '../public/article-reader.js';
 import * as selLink from '../public/selection-link.js';
 import {parseDocument} from '../public/vendor/defuddle.js';
 
-async function createVideoTestApp(){
+async function createVideoTestApp({inlineVideos=true}={}){
   const liveDoc=parseDocument('<!doctype html><html><body></body></html>','https://reader.example/');
   const nodes=new Map();
   const get=id=>{
@@ -47,7 +47,7 @@ async function createVideoTestApp(){
     api:()=>new Promise(()=>{}),
     configureAuth:()=>{},
     createAuth:()=>({hasSession:()=>false}),
-    initSettings:()=>({arrowDirection:()=>'swipe',expandSocialEmbed:()=>true,linkPeekKey:()=>'',spotifyCredentials:()=>({clientId:'',clientSecret:''}),favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}}),
+    initSettings:()=>({arrowDirection:()=>'swipe',inlineVideos:()=>inlineVideos,expandSocialEmbed:()=>true,linkPeekKey:()=>'',spotifyCredentials:()=>({clientId:'',clientSecret:''}),favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}}),
     window:page,document:docProxy,navigator:{onLine:true},location:{href:'https://reader.example/',assign:()=>{}},
     localStorage:storage,sessionStorage:storage,matchMedia:()=>({matches:false,addEventListener:()=>{}}),
     DOMParser:class{parseFromString(m){return parseDocument('<!doctype html><html><body>'+(m||'')+'</body></html>','https://reader.example/');}},
@@ -63,7 +63,7 @@ async function createVideoTestApp(){
 }
 
 test('embedded <video> renders inline without unsupported fallback text and loads lazily only when activated',async()=>{
-  const {context,liveDoc}=await createVideoTestApp();
+  const {context}=await createVideoTestApp({inlineVideos:true});
   context.__html=`<p>Brand reel:</p><video poster="https://cdn.example/poster.jpg" loop muted><source src="https://cdn.example/aws.mp4" type="video/mp4">Your browser does not support the video tag.</video>`;
   const body=vm.runInContext(`(()=>{
     const n=document.createElement('div');n.className='body';
@@ -92,6 +92,21 @@ test('embedded <video> renders inline without unsupported fallback text and load
   assert.equal(reloaded,true);
   assert.equal(vid.getAttribute('src'),null);
   assert.equal(vid.preload,'none');
+});
+
+test('when Render inline videos setting is off, embedded <video> becomes a View embedded video link',async()=>{
+  const {context}=await createVideoTestApp({inlineVideos:false});
+  context.__html=`<p>Brand reel:</p><video><source src="https://cdn.example/aws.mp4" type="video/mp4">Unsupported</video>`;
+  const body=vm.runInContext(`(()=>{
+    const n=document.createElement('div');n.className='body';
+    n.append(clean(__html,'https://www.underconsideration.com/brandnew/archives/test.php'));
+    return n;
+  })()`,context);
+  assert.equal(body.querySelector('video'),null);
+  const link=body.querySelector('a.article-video-link');
+  assert.ok(link);
+  assert.equal(link.textContent,'View embedded video');
+  assert.equal(link.href,'https://cdn.example/aws.mp4');
 });
 
 test('CSP in public/index.html and server.js allows HTTPS media-src for inline videos',async()=>{
