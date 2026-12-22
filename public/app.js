@@ -6382,8 +6382,8 @@ if(brand){
   });
   for(const type of ['pointerup','pointercancel','lostpointercapture'])brand.addEventListener(type,cancelBrandHold);
   brand.addEventListener('contextmenu',event=>event.preventDefault());
-  const debugDialog=$('debugOpenDialog'),debugForm=$('debugOpenForm'),debugInput=$('debugOpenInput'),debugStatus=$('debugOpenStatus'),debugSubmit=$('debugOpenSubmit'),debugClose=$('debugOpenClose');
-  const debugCurrentHashRow=$('debugCurrentHashRow'),debugCurrentHashValue=$('debugCurrentHashValue'),debugCopyHash=$('debugCopyHash'),debugPasteInput=$('debugPasteInput');
+  const debugDialog=$('debugOpenDialog'),debugStatus=$('debugOpenStatus'),debugPasteAndOpen=$('debugPasteAndOpen'),debugClose=$('debugOpenClose');
+  const debugCurrentHashRow=$('debugCurrentHashRow'),debugCurrentHashValue=$('debugCurrentHashValue'),debugCopyHash=$('debugCopyHash');
   const appHeader=document.querySelector?.('.app-header');
   function currentNewsBlurStoryHash(story=stories[0]){
     const candidate=String(story?.debugOriginalHash||story?.story_hash||'').trim();
@@ -6425,7 +6425,7 @@ if(brand){
   }
   async function loadDebugSource(raw){
     const input=String(raw||'').trim();
-    if(!input)throw new Error('Paste a NewsBlur story hash, URL, or HTML.');
+    if(!input)throw new Error('Clipboard is empty. Copy a NewsBlur story hash, URL, or HTML first.');
     if(/^\d+:[\w-]+$/.test(input)){
       const storyData=await api('story?'+new URLSearchParams({hash:input,include_read:'true'})).catch(()=>null);
       const found=storyData?.stories?.[0];
@@ -6455,7 +6455,7 @@ if(brand){
       injectDebugStory({title:extracted?.title||'Pasted HTML',body:extracted?.content||input,publisher:'Pasted HTML'});
       return;
     }
-    throw new Error('Enter a NewsBlur story hash (1234:abcd), https:// URL, or HTML.');
+    throw new Error('Clipboard does not contain a NewsBlur story hash (1234:abcd), https:// URL, or HTML.');
   }
   function openDebugArticleTrigger(){
     if(!debugDialog)return;
@@ -6471,42 +6471,35 @@ if(brand){
         await navigator.clipboard.writeText(hash);
         if(debugStatus)debugStatus.textContent='Copied story hash '+hash+'.';
       }catch{
-        if(debugInput)debugInput.value=hash;
-        if(debugStatus)debugStatus.textContent='Could not access clipboard automatically; hash placed in the box below.';
+        if(debugStatus)debugStatus.textContent='Could not access clipboard automatically.';
       }
     };
   }
-  if(debugPasteInput&&debugInput){
-    debugPasteInput.onclick=async()=>{
-      try{
-        const text=(await navigator.clipboard.readText()).trim();
-        if(!text){if(debugStatus)debugStatus.textContent='Clipboard is empty.';return;}
-        debugInput.value=text;
-        if(debugStatus)debugStatus.textContent='';
-        debugInput.focus?.();
-      }catch{
-        if(debugStatus)debugStatus.textContent='Could not read clipboard. Paste directly into the box.';
-      }
-    };
-  }
-  if(debugClose&&debugDialog)debugClose.onclick=()=>debugDialog.close?.();
-  if(debugForm&&debugDialog){
-    debugForm.onsubmit=async event=>{
-      event.preventDefault();
-      if(debugSubmit)debugSubmit.disabled=true;
+  if(debugPasteAndOpen&&debugDialog){
+    debugPasteAndOpen.onclick=async()=>{
+      debugPasteAndOpen.disabled=true;
       if(debugStatus)debugStatus.textContent='Loading…';
       try{
-        await loadDebugSource(debugInput?.value||'');
-        if(debugInput)debugInput.value='';
+        let text='';
+        try{
+          text=(await navigator.clipboard.readText()).trim();
+        }catch{
+          throw new Error('Could not read clipboard. Allow paste access and try again.');
+        }
+        await loadDebugSource(text);
         if(debugStatus)debugStatus.textContent='';
         debugDialog.close?.();
       }catch(error){
         if(debugStatus)debugStatus.textContent=error?.message||'Could not load article.';
       }finally{
-        if(debugSubmit)debugSubmit.disabled=false;
+        debugPasteAndOpen.disabled=false;
       }
     };
   }
+  if(debugClose&&debugDialog)debugClose.onclick=()=>debugDialog.close?.();
+  debugDialog?.addEventListener?.('click',event=>{
+    if(event.target===debugDialog)debugDialog.close?.();
+  });
   let headerTapAt=0;
   appHeader?.addEventListener?.('click',event=>{
     if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
