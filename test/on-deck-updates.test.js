@@ -292,3 +292,19 @@ test('video embeds set data-expanded only in expanded mode and stay compact othe
   assert.equal(compactCard.dataset.expanded,undefined);
 });
 
+test('cleanHtml trims leading empty paragraphs, breaks, and blank lines in GitHub-style pre/release content',async()=>{
+  const app=await createAppContext();
+  const releaseBody=app.cleanHtml('<p>&nbsp;</p><br><h2>What\'s Changed</h2><ul><li>Fix</li></ul>','https://github.com/cli/cli/releases/tag/v2.108.0');
+  assert.equal(releaseBody.firstChild.tagName,'H2');
+  assert.equal(releaseBody.firstChild.textContent,"What's Changed");
+
+  const commitBody=app.cleanHtml('\n  <pre><code>\n\nMerge pull request #73\n\nBody</code></pre>','https://github.com/erinschief/newsblur-swipe-reader/commit/dfa1e9a');
+  assert.equal(commitBody.firstChild.tagName,'PRE');
+  assert.equal(commitBody.firstChild.textContent,'Merge pull request #73\n\nBody');
+
+  const leadingBrBody=app.cleanHtml('<p><br>First real line</p>','https://github.com/example/repo/releases/tag/v1.0.0');
+  assert.equal(leadingBrBody.firstChild.tagName,'P');
+  assert.equal(leadingBrBody.firstChild.innerHTML,'First real line');
+});
+
+
