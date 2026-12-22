@@ -40,7 +40,10 @@ export function requestFor(path,body){
     const query=new URLSearchParams({story_hash:local.searchParams.get('hash')||''});
     if(operation==='text'&&local.searchParams.get('force')==='true')query.set('force','true');
     remote='/rss_feeds/'+(operation==='text'?'original_text':'original_story')+'?'+query;
-  }else if(operation==='story')remote='/reader/river_stories?'+new URLSearchParams({h:local.searchParams.get('hash')||'',read_filter:'unread',include_hidden:'false',order:'oldest'});
+  }else if(operation==='story'){
+    const all=local.searchParams.get('include_read')==='true';
+    remote='/reader/river_stories?'+new URLSearchParams({h:local.searchParams.get('hash')||'',read_filter:all?'all':'unread',include_hidden:all?'true':'false',order:'oldest'});
+  }
   else if(operation==='classifiers'){
     const feed=local.searchParams.get('feed')||'';
     if(!/^[1-9]\d*$/.test(feed))throw new Error('This feed cannot be trained.');

@@ -1404,3 +1404,39 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   border-radius:var(--article-radius);
   background:var(--field);
 }
+.app-header {
+  touch-action:manipulation;
+}
+.debug-current-hash {
+  margin:12px 0 14px;
+  padding:10px 12px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:color-mix(in srgb,var(--ink) 4%,var(--paper));
+}
+.debug-current-hash[hidden] { display:none; }
+.debug-current-hash-label {
+  display:block;
+  font-size:11px;
+  letter-spacing:.06em;
+  text-transform:uppercase;
+  color:var(--muted);
+  margin-bottom:4px;
+}
+.debug-current-hash-controls {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.debug-current-hash-controls code {
+  font:13.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+  word-break:break-all;
+}
+.debug-open-actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-top:8px;
+}
+

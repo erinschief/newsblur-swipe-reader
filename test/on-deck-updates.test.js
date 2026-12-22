@@ -307,4 +307,17 @@ test('cleanHtml trims leading empty paragraphs, breaks, and blank lines in GitHu
   assert.equal(leadingBrBody.firstChild.innerHTML,'First real line');
 });
 
+test('newsblur requestFor supports include_read=true when re-opening a NewsBlur story by hash',async()=>{
+  const {requestFor}=await import('../public/newsblur.js');
+  const readReq=requestFor('story?hash=9894556:0c1dad&include_read=true');
+  assert.match(readReq.url,/h=9894556%3A0c1dad/);
+  assert.match(readReq.url,/read_filter=all/);
+  assert.match(readReq.url,/include_hidden=true/);
+
+  const unreadReq=requestFor('story?hash=9894556:0c1dad');
+  assert.match(unreadReq.url,/read_filter=unread/);
+  assert.match(unreadReq.url,/include_hidden=false/);
+});
+
+
 
