@@ -148,10 +148,10 @@ test('Vimeo embeds render a YouTube-style callout card with the Vimeo logo badge
   assert.equal(vimeoThumb.hidden,true);
   const vimeoSvg=vimeo.querySelector('.post-video-play svg');
   assert.equal(vimeoSvg.getAttribute('viewBox'),'0 0 24 24');
-  assert.match(vimeoSvg.querySelector('path').getAttribute('d'),/^M23\.977/);
+  assert.match(vimeoSvg.querySelector('path').getAttribute('d'),/^M22\.5/);
 
   assert.equal(youtube.dataset.provider,'youtube');
-  assert.equal(youtube.querySelector('.post-video-play svg').getAttribute('viewBox'),'0 0 10 10');
+  assert.equal(youtube.querySelector('.post-video-play svg').getAttribute('viewBox'),'0 0 24 24');
   assert.equal(youtube.querySelector('.post-video-thumbnail').getAttribute('src'),'https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg');
 });
 
@@ -291,7 +291,7 @@ test('Instagram album embeds render full-width swipeable carousel with only desc
 
   const footer=card.querySelector('.post-social-footer');
   assert.equal(footer.getAttribute('href'),'https://www.instagram.com/p/C8abc123/');
-  assert.equal(card.querySelector('.post-social-author').textContent,'Jane Doe (@hikerjane)');
+  assert.equal(card.querySelector('.post-social-author').textContent,'Jane Doe@hikerjane');
   assert.equal(card.querySelector('.post-social-description').textContent,'Morning light over Mount Rainier.');
   assert.doesNotMatch(card.textContent,/likes|comments|Great shot|View this post/i);
 });
@@ -365,7 +365,7 @@ test('Bluesky embeds hydrate live post text, author, and swipeable photo albums 
   // Bluesky rendered expanded with hydrated 2-image swipeable carousel
   const bsky=body.querySelector('.post-social-card[data-provider="bluesky"]');
   assert.ok(bsky);
-  assert.equal(bsky.querySelector('.post-social-author').textContent,'Cranksy (@cranksy.bsky.social)');
+  assert.equal(bsky.querySelector('.post-social-author').textContent,'Cranksy@cranksy.bsky.social');
   assert.equal(bsky.querySelector('.post-social-description').textContent,'Scroll Bluesky with the Playdate crank!');
   assert.equal(bsky.querySelector('.post-social-media').dataset.carousel,'true');
   assert.equal(bsky.querySelector('.post-social-media').dataset.swipeIgnore,'true');
@@ -378,7 +378,7 @@ test('Bluesky embeds hydrate live post text, author, and swipeable photo albums 
   const compactIg=body.querySelector('.post-video-link[data-provider="instagram"]');
   assert.ok(compactIg);
   assert.equal(compactIg.querySelector('.post-video-title').textContent,'Compact Instagram caption');
-  assert.equal(compactIg.querySelector('.post-video-channel').textContent,'Jane Doe (@hikerjane)');
+  assert.equal(compactIg.querySelector('.post-video-channel').textContent,'Jane Doe@hikerjane');
 
   // Compact Bluesky embed also hydrates thumbnail, description, and author
   const compact=await createAppContext({fetchImpl:mockFetch,expandSocialEmbed:{bluesky:false}});
@@ -390,7 +390,7 @@ test('Bluesky embeds hydrate live post text, author, and swipeable photo albums 
   assert.equal(compactBsky.querySelector('.post-video-thumbnail').getAttribute('src'),'https://cdn.bsky.app/img/feed_fullsize/slide1.jpg');
   assert.equal(compactBsky.querySelector('.post-video-thumbnail').hidden,false);
   assert.equal(compactBsky.querySelector('.post-video-title').textContent,'Scroll Bluesky with the Playdate crank!');
-  assert.equal(compactBsky.querySelector('.post-video-channel').textContent,'Cranksy (@cranksy.bsky.social)');
+  assert.equal(compactBsky.querySelector('.post-video-channel').textContent,'Cranksy@cranksy.bsky.social');
 });
 
 test('bindSwipe ignores horizontal drags starting inside data-swipe-ignore album carousels',()=>{
@@ -564,7 +564,7 @@ test('Bluesky embeds work after class stripping, with [image or embed], URL-enco
   const cards=[...body.querySelectorAll('.post-social-card[data-provider="bluesky"]')];
   assert.equal(cards.length,3);
 
-  assert.equal(cards[0].querySelector('.post-social-author').textContent,'Cranksy (@cranksy.bsky.social)');
+  assert.equal(cards[0].querySelector('.post-social-author').textContent,'Cranksy@cranksy.bsky.social');
   assert.equal(cards[0].querySelector('.post-social-description').textContent,'Playing with Cranksy on Playdate!');
   assert.equal(cards[0].querySelector('.post-social-footer').getAttribute('href'),'https://bsky.app/profile/did:plc:cranksy123/post/3lbxyz123');
 
@@ -802,7 +802,7 @@ test('Bluesky quote-reply posts (recordWithMedia#view) show both reply image and
   assert.equal(card.querySelector(':scope > .post-social-media .post-social-image').getAttribute('src'),'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:xav3/bafkreiegh7qlvauqj5c56bfqutwd3jezifssbskfs7bsu6d7jq6qyf5k6u');
   const quote=card.querySelector('.post-social-quote');
   assert.ok(quote);
-  assert.equal(quote.querySelector('.post-social-quote-author').textContent,'Scissors (@scissors.myatproto.social)');
+  assert.equal(quote.querySelector('.post-social-quote-author').textContent,'Scissors@scissors.myatproto.social');
   assert.equal(quote.querySelector('.post-social-quote-text').textContent,'excuse me what are we doing example.com/mac');
   assert.equal(quote.querySelector('.post-social-inline-link').getAttribute('href'),'https://example.com/mac-and-cheese');
   assert.equal(quote.querySelector('.post-social-image').getAttribute('src'),'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:pfuwnava4i7xpbx6khgyflyv/bafkreiejtzyzfgt5kyjy5aenr7n346zmchyrikne3uvyowiigya5ftxpt4');
@@ -873,13 +873,13 @@ test('Twitter/X iframe embeds hydrate full tweet + quoted tweet via FxTwitter an
   app.hydrate(body);
   await flush();
   assert.equal(calls.filter(u=>u.includes('api.fxtwitter.com/status/2001')).length,2);
-  assert.equal(cards[0].querySelector('.post-social-author').textContent,'Alice (@alice)');
+  assert.equal(cards[0].querySelector('.post-social-author').textContent,'Alice@alice');
   assert.equal(cards[0].querySelector('.post-social-description').textContent,'Look at this reply clip');
   assert.equal(cards[0].querySelector('.post-social-footer').getAttribute('href'),'https://x.com/alice/status/2001');
   assert.equal(cards[0].querySelector(':scope > .post-social-media .post-social-slide').dataset.media,'video');
   const quote=cards[0].querySelector('.post-social-quote');
   assert.ok(quote);
-  assert.equal(quote.querySelector('.post-social-quote-author').textContent,'Bob (@bob)');
+  assert.equal(quote.querySelector('.post-social-quote-author').textContent,'Bob@bob');
   assert.equal(quote.querySelector('.post-social-quote-text').textContent,'Original quoted tweet https://example.com/story.');
   assert.equal(quote.querySelector('.post-social-inline-link').getAttribute('href'),'https://example.com/story');
   assert.equal(quote.querySelector('.post-social-image').getAttribute('src'),'https://pbs.twimg.com/media/bobphoto.jpg');
@@ -942,7 +942,7 @@ test('Bluesky RSS quote replies convert [contains quote post] into an embedded p
 
   assert.equal(requests.length,1);
   assert.match(requests[0],/getPostThread\?uri=.*discontinuedfoods/);
-  assert.equal(card.querySelector('.post-social-author').textContent,'Retro Snacks (@retro.bsky.social)');
+  assert.equal(card.querySelector('.post-social-author').textContent,'Retro Snacks@retro.bsky.social');
   assert.equal(card.querySelector('.post-social-description').textContent,'Original soda can from 1998.');
   const img=card.querySelector('.post-social-image');
   assert.equal(img?.getAttribute('src'),'https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:quoted99/soda.jpeg');
@@ -1105,12 +1105,12 @@ test('inline X embeds render quoted tweets from FxTwitter without a LinkPeek key
 
   assert.deepEqual(requests,['https://api.fxtwitter.com/status/777111']);
   const card=body.querySelector('.post-social-card[data-provider="twitter"]');
-  assert.equal(card.querySelector('.post-social-footer .post-social-author').textContent,'Outer Author (@outer)');
+  assert.equal(card.querySelector('.post-social-footer .post-social-author').textContent,'Outer Author@outer');
   assert.equal(card.querySelector('.post-social-footer .post-social-description').textContent,'Look at this chart.');
   const quote=card.querySelector('.post-social-quote');
   assert.ok(quote,'quoted tweet box is rendered underneath outer footer');
   assert.equal(card.querySelector('.post-social-footer').nextElementSibling,quote);
-  assert.equal(quote.querySelector('.post-social-quote-author').textContent,'Quoted Author (@quoted)');
+  assert.equal(quote.querySelector('.post-social-quote-author').textContent,'Quoted Author@quoted');
   assert.equal(quote.querySelector('.post-social-quote-text').textContent,'Original post with chart image.');
   assert.equal(quote.querySelector('.post-social-quote-author').getAttribute('href'),'https://x.com/quoted/status/888222');
   assert.equal(quote.querySelector('.post-social-image')?.getAttribute('src'),'https://pbs.twimg.com/media/quoted-chart.jpg');
@@ -1203,7 +1203,7 @@ test('direct X RSS quote-reply stories append quoted tweet card underneath and B
   assert.equal(requests.length,1);
   const quotedCard=storyBody.querySelector('.post-social-card[data-provider="twitter"][data-quoted-tweet="true"]');
   assert.ok(quotedCard,'direct X RSS quote reply appends quoted tweet card below body');
-  assert.equal(quotedCard.querySelector('.post-social-author').textContent,'Original Account (@orig)');
+  assert.equal(quotedCard.querySelector('.post-social-author').textContent,'Original Account@orig');
   assert.equal(quotedCard.querySelector('.post-social-description').textContent,'Quoted source tweet.');
   assert.equal(quotedCard.querySelector('.post-social-image')?.getAttribute('src'),'https://pbs.twimg.com/media/source-pic.jpg');
   // Re-hydrating does not append a duplicate quoted tweet card
@@ -1219,7 +1219,7 @@ test('direct X RSS quote-reply stories append quoted tweet card underneath and B
   assert.equal(bskyCard.querySelector('.post-social-media .post-social-image')?.getAttribute('src'),'https://cdn.bsky.app/img/outer.jpg');
   const bskyQuote=bskyCard.querySelector('.post-social-quote');
   assert.ok(bskyQuote,'inline Bluesky post populates nested .post-social-quote');
-  assert.equal(bskyQuote.querySelector('.post-social-quote-author').textContent,'Inner (@inner.bsky.social)');
+  assert.equal(bskyQuote.querySelector('.post-social-quote-author').textContent,'Inner@inner.bsky.social');
   assert.equal(bskyQuote.querySelector('.post-social-quote-text').textContent,'Inner quoted Bluesky post');
   assert.equal(bskyQuote.querySelector('.post-social-image')?.getAttribute('src'),'https://cdn.bsky.app/img/inner.jpg');
 });

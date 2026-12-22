@@ -26,14 +26,26 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
   }
   const stride=()=>(size.width||400)+browseGap;
   const itemInfo=source=>{
-    const url=source?.currentSrc||source?.getAttribute?.('src')||'';
-    return url?{source,url,alt:source.alt||''}:null;
+    const inlineUrl=source?.currentSrc||source?.getAttribute?.('src')||'';
+    const highRes=source?.dataset?.viewerSrc||source?.getAttribute?.('data-viewer-src')||'';
+    const url=highRes||inlineUrl;
+    return url?{source,url,fallbackUrl:inlineUrl&&inlineUrl!==url?inlineUrl:'',alt:source.alt||''}:null;
   };
   function measure(){
     const {width,height}=dialog.getBoundingClientRect();
     const fit=image.naturalWidth&&image.naturalHeight?
       Math.min(width/image.naturalWidth,height/image.naturalHeight):1;
     size={width,height,fittedWidth:image.naturalWidth*fit||width,fittedHeight:image.naturalHeight*fit||height};
+  }
+  function aspectZoomFactor(){
+    if(!size.width||!size.height||!size.fittedWidth||!size.fittedHeight)return 1;
+    return Math.max(1,size.width/size.fittedWidth,size.height/size.fittedHeight);
+  }
+  function effectiveMaxZoom(){
+    return Math.max(maxZoom,Math.ceil(aspectZoomFactor()*5));
+  }
+  function doubleTapZoom(){
+    return Math.min(effectiveMaxZoom(),Math.max(3.5,aspectZoomFactor()*1.15));
   }
   function constrain(next){
     const maxX=Math.max(0,(size.fittedWidth*next.zoom-size.width)/2);
@@ -116,12 +128,14 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
     if(dialog.open)dialog.close();
     cleanup();
   }
+  let currentFallbackUrl='';
   function showItem(nextIndex){
     const item=gallery[nextIndex];
     if(!item)return false;
     hideNeighbor();
     index=nextIndex;
     image.alt=item.alt;
+    currentFallbackUrl=item.fallbackUrl||'';
     image.src=item.url;
     pose={x:0,y:0,zoom:1,rotation:0};
     image.style.transition='none';
@@ -130,6 +144,13 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
     measure();
     return true;
   }
+  image.addEventListener?.('error',()=>{
+    const fallback=currentFallbackUrl;
+    if(fallback&&image.src!==fallback){
+      currentFallbackUrl='';
+      image.src=fallback;
+    }
+  });
   function open(source,{keyboard=false,items=[]}={}){
     if(dialog.open||!dialog.showModal)return false;
     const current=itemInfo(source);
@@ -249,7 +270,7 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
   }
   function handleTap(at,doubleTap){
     if(doubleTap){
-      const zoom=pose.zoom>1?1:3.5;
+      const zoom=pose.zoom>1?1:doubleTapZoom();
       setPose(zoomFrom(pose,zoom,at),true);
       return;
     }
@@ -285,7 +306,7 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
     const at=point(event);pointers.set(event.pointerId,at);
     if(pinch){
       const [a,b]=pointers.values();
-      const zoom=clamp(pinch.base.zoom*distance(a,b)/pinch.distance,1,maxZoom);
+      const zoom=clamp(pinch.base.zoom*distance(a,b)/pinch.distance,1,effectiveMaxZoom());
       setPose(zoomFrom(pinch.base,zoom,pinch.origin,midpoint(a,b)));
       return;
     }
@@ -305,7 +326,7 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
     }
     if(!gesture.moved)return;
     if(gesture.doubleTap){
-      const zoom=clamp(gesture.base.zoom*2**(dy/zoomDoubleDistance),1,maxZoom);
+      const zoom=clamp(gesture.base.zoom*2**(dy/zoomDoubleDistance),1,effectiveMaxZoom());
       setPose(zoomFrom(gesture.base,zoom,gesture.start));
     }else if(gesture.base.zoom>1){
       setPose(constrain({...gesture.base,x:gesture.base.x+dx,y:gesture.base.y+dy}));
