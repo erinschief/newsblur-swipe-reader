@@ -18,7 +18,7 @@ import * as articleReader from '../public/article-reader.js';
 import * as selLink from '../public/selection-link.js';
 import {parseDocument} from '../public/vendor/defuddle.js';
 
-async function createAppContext({fetchImpl=async()=>{throw Error('unexpected fetch');},spotifyCredentials={clientId:'',clientSecret:''}}={}){
+async function createAppContext({fetchImpl=async()=>{throw Error('unexpected fetch');},spotifyCredentials={clientId:'',clientSecret:''},expandSocialEmbed=()=>true}={}){
   const liveDoc=parseDocument('<!doctype html><html><body></body></html>','https://reader.example/');
   const nodes=new Map();
   const get=id=>{
@@ -50,7 +50,7 @@ async function createAppContext({fetchImpl=async()=>{throw Error('unexpected fet
     api:()=>new Promise(()=>{}),
     configureAuth:()=>{},
     createAuth:()=>({hasSession:()=>false}),
-    initSettings:()=>({arrowDirection:()=>'swipe',expandSocialEmbed:()=>true,linkPeekKey:()=>'',spotifyCredentials:()=>spotifyCredentials,favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}}),
+    initSettings:()=>({arrowDirection:()=>'swipe',expandSocialEmbed,linkPeekKey:()=>'',spotifyCredentials:()=>spotifyCredentials,favoriteFolder:()=>'',updateFavoriteFolders:()=>{},connection:()=>{}}),
     window:page,
     document:docProxy,
     navigator:{onLine:true},
@@ -275,3 +275,20 @@ test('Raindrop settings displays offline saved, pending, and failed counts in ex
   assert.equal(el.hidden,false);
   assert.equal(el.textContent,'2 of 4 saved offline · 1 pending · 1 failed');
 });
+
+test('video embeds set data-expanded only in expanded mode and stay compact otherwise',async()=>{
+  const app=await createAppContext();
+  const expandedBody=app.cleanHtml('<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe>');
+  const expandedCard=expandedBody.querySelector('.post-video-link[data-provider="youtube"]');
+  assert.ok(expandedCard);
+  assert.equal(expandedCard.dataset.mediaKind,'video');
+  assert.equal(expandedCard.dataset.expanded,'true');
+
+  const compactApp=await createAppContext({expandSocialEmbed:()=>false});
+  const compactBody=compactApp.cleanHtml('<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe>');
+  const compactCard=compactBody.querySelector('.post-video-link[data-provider="youtube"]');
+  assert.ok(compactCard);
+  assert.equal(compactCard.dataset.mediaKind,'video');
+  assert.equal(compactCard.dataset.expanded,undefined);
+});
+

@@ -2472,6 +2472,8 @@ function formatVideoLink(link,{provider='youtube',videoId,hash,title,channel,pos
   link.dataset.provider=provider;
   const isMusic=mediaKind==='music'||['apple-music','spotify','soundcloud','bandcamp'].includes(provider);
   link.dataset.mediaKind=isMusic?'music':'video';
+  if(!isMusic&&shouldExpandSocial(provider))link.dataset.expanded='true';
+  else delete link.dataset.expanded;
   const preview=document.createElement('span');preview.className='post-video-image';preview.setAttribute('aria-hidden','true');
   preview.innerHTML=videoBadges[provider]||videoBadges.youtube;
   const thumbnail=document.createElement('img');thumbnail.className=isMusic?'post-video-thumbnail post-music-thumbnail':'post-video-thumbnail';thumbnail.alt='';
