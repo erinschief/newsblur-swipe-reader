@@ -1369,3 +1369,12 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   color:var(--muted);
   margin:8px 0 4px;
 }
+.body video.article-video {
+  display:block;
+  width:100%;
+  max-width:100%;
+  height:auto;
+  margin:0 0 22px;
+  border-radius:var(--article-radius);
+  background:var(--field);
+}

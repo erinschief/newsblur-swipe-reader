@@ -1373,6 +1373,31 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter,secureI
   if(section)appendSectionDivider(parent);
   let el=parent,isDataTable=false;
   let customFootnoteLabel=null;
+  if(node.tagName==='VIDEO'){
+    const sources=[];
+    const directSrc=webUrl(node.getAttribute('src'),base);
+    if(directSrc?.protocol==='https:')sources.push({src:directSrc.href,type:node.getAttribute('type')||''});
+    for(const child of node.querySelectorAll?.('source[src]')||[]){
+      const srcUrl=webUrl(child.getAttribute('src'),base);
+      if(srcUrl?.protocol==='https:')sources.push({src:srcUrl.href,type:child.getAttribute('type')||''});
+    }
+    const chosen=sources.find(item=>/mp4/i.test(item.type)||/\.mp4(?:$|[?#])/i.test(item.src))||sources[0];
+    if(!chosen)return;
+    const videoEl=document.createElement('video');
+    videoEl.className='article-video';
+    videoEl.controls=true;
+    videoEl.playsInline=true;
+    videoEl.setAttribute('playsinline','');
+    videoEl.preload='none';
+    if(node.hasAttribute('loop'))videoEl.loop=true;
+    if(node.hasAttribute('muted')||node.hasAttribute('autoplay'))videoEl.muted=true;
+    const posterUrl=webUrl(node.getAttribute('poster'),base);
+    if(posterUrl?.protocol==='https:')videoEl.poster=posterUrl.href;
+    (videoEl.dataset ||= {}).videoSrc=chosen.src;
+    if(chosen.type)videoEl.dataset.videoType=chosen.type;
+    parent.append(videoEl);
+    return;
+  }
   const video=sourceVideoLinks.get(node),postLink=sourcePostLinks.get(node),social=sourceSocialCards.get(node);
   if(source&&newsletter!=='html'&&isImageCaption(node)){
     el=document.createElement('span');el.className='article-caption';parent.append(el);
@@ -5193,6 +5218,7 @@ function renderStoryBody(body,story){
       fragment.append(node);
     }
   }
+  deactivateInlineVideos(body);
   body.replaceChildren(fragment);
   if(fullTextButtons.has(body)){
     state.fullTextDisplayed=!story.textFailed&&Boolean(extractedText(state.html,story.story_content??''));
@@ -5200,9 +5226,29 @@ function renderStoryBody(body,story){
   }
   renderedBodies.set(body,state);updateReadingTime(body);if(story.source==='raindrop'){const note=body.parentElement?.querySelector('.raindrop-reader-note');if(note)note.textContent=raindropReaderMessage(story);}
   updateFullTextButton(body);
-  if(content.contains(body))hydrateVideoLinks(body);
-  else if(nextContent.contains(body))hydrateSocialEmbeds(body,{prefetch:true});
-  else hydrateSocialEmbeds(body,{cachedOnly:true});
+  if(content.contains(body)){activateInlineVideos(body);hydrateVideoLinks(body);}
+  else if(nextContent.contains(body)){activateInlineVideos(body);hydrateSocialEmbeds(body,{prefetch:true});}
+  else{deactivateInlineVideos(body);hydrateSocialEmbeds(body,{cachedOnly:true});}
+}
+function activateInlineVideos(root){
+  for(const video of root?.querySelectorAll?.('video.article-video[data-video-src]')||[]){
+    const src=video.dataset?.videoSrc;
+    if(!src)continue;
+    if(video.getAttribute('src')!==src){
+      video.preload='metadata';
+      video.setAttribute('src',src);
+    }
+  }
+}
+function deactivateInlineVideos(root){
+  for(const video of root?.querySelectorAll?.('video.article-video')||[]){
+    try{video.pause?.();}catch{}
+    if(video.hasAttribute?.('src')){
+      video.removeAttribute('src');
+      video.preload='none';
+      try{video.load?.();}catch{}
+    }
+  }
 }
 function fillStoryByline(meta,byline,story){
   const feed=feeds[story.story_feed_id]||{},author=articleAuthor(story,feed);
