@@ -233,7 +233,7 @@ test('un-inlined feed covers absent from the archived article content or repeate
     const thumb=Array.from(content.children).find(n=>n.className==='thumbnail');
     return JSON.stringify([Boolean(thumb?.hidden),articleCover(stories[0])??null,stories[0].coverVerified,stories[0].rejectedCovers]);
   })()`);
-  assert.equal(checked,JSON.stringify([true,null,true,['www.dgriffinjones.com/assets/extraordinary-card.png']]));
+  assert.equal(checked,JSON.stringify([true,null,true,['dgriffinjones.com/assets/extraordinary-card.png']]));
 
   // Repeated non-inline cover across two stories in the same feed is suppressed synchronously.
   const repeated=r.run(`(()=>{
@@ -278,18 +278,19 @@ test('article cleanup removes flattened follow cards and standalone related list
   assert.equal(remaining,'The end of the article.|Unsubscribe|See More|A section of the story with its own prose.|See More');
 });
 
-test('the feed paste button previews the URL and offers native paste if clipboard access fails',async()=>{
+test('the feed paste button keeps the direct URL field hidden and populates from clipboard',async()=>{
   const r=await reader();
   const button=r.get('pasteFeedUrl'),entry=r.get('addFeedUrlEntry'),input=r.get('addFeedUrl');
   assert.equal(entry.hidden,true);
   assert.equal(r.get('addFeedSubmit').disabled,true);
   r.navigator.clipboard={readText:async()=>{throw Error('Clipboard permission denied');}};
   await button.onclick();
-  assert.equal(entry.hidden,false);
+  assert.equal(entry.hidden,true);
   assert.equal(input.value,'');
-  assert.match(r.get('addFeedStatus').textContent,/Paste command/);
+  assert.match(r.get('addFeedStatus').textContent,/Paste feed link/);
   r.navigator.clipboard.readText=async()=> '  example.com/feed  ';
   await button.onclick();
+  assert.equal(entry.hidden,true);
   assert.equal(input.value,'https://example.com/feed');
   assert.equal(r.get('addFeedSubmit').disabled,false);
   assert.equal(r.requests.length,1);

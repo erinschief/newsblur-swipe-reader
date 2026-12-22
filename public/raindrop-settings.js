@@ -30,6 +30,26 @@ export function bindRaindrop({document,storage,onIdle=()=>{},onChange=()=>{},onO
   }
   function renderSaved(state){
     $('raindropStop').hidden=job!=='sync'&&!state.downloading;
+    const summary=$('raindropOfflineCount');
+    if(summary){
+      const items=Array.isArray(state.snapshot?.items)?state.snapshot.items:[];
+      if(!state.connected||!state.snapshot){
+        summary.hidden=true;
+        summary.textContent='';
+      }else{
+        let saved=0,failed=0;
+        for(const item of items){
+          if(item?.article)saved++;
+          else if(item?.articleFailed)failed++;
+        }
+        const pending=Math.max(0,items.length-saved-failed);
+        const parts=[`${saved} of ${items.length} saved offline`];
+        if(pending>0)parts.push(`${pending} pending`);
+        if(failed>0)parts.push(`${failed} failed`);
+        summary.textContent=parts.join(' · ');
+        summary.hidden=false;
+      }
+    }
     updateConnection(state);
   }
   const isOnline=()=>(page?.navigator||globalThis.navigator)?.onLine!==false;

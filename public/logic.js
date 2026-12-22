@@ -161,12 +161,27 @@ export function articleImageKey(value){
       const legacy=url.pathname.match(/^\/(?:[^/]+\/)*(tumblr_[a-z\d]+(?:_r\d+)?)_\d+(\.[a-z\d]+)$/i);
       if(legacy)return 'tumblr:'+legacy[1]+legacy[2];
     }
+    // Unwrap Jetpack / WordPress.com proxy i0.wp.com/<host>/<path>.
+    let host=url.host.toLowerCase().replace(/^www\./,'');
+    let pathname=url.pathname;
+    if(/^i[0-3]\.wp\.com$/i.test(host)){
+      const unwrapped=pathname.match(/^\/([^/]+)(\/.*)$/);
+      if(unwrapped){
+        host=unwrapped[1].toLowerCase().replace(/^www\./,'');
+        pathname=unwrapped[2];
+      }
+    }
     // Match resized renditions while keeping IDs and other distinguishing query parameters.
-    for(const name of ['w','h','width','height','resize']){
+    for(const name of ['w','h','width','height','resize','fit','quality','q']){
       if(/^\d{1,5}(?:[x,]\d{1,5})?$/i.test(url.searchParams.get(name)||''))url.searchParams.delete(name);
     }
+    if(/^\d{2,5}w$/i.test(url.searchParams.get('format')||''))url.searchParams.delete('format');
+    if(url.searchParams.get('ssl')==='1')url.searchParams.delete('ssl');
     url.searchParams.sort();
-    return url.host+url.pathname.replace(/-\d{2,5}x\d{2,5}(?=\.(?:avif|gif|jpe?g|png|webp)$)/i,'')+url.search;
+    pathname=pathname
+      .replace(/\.(avif|gif|jpe?g|png)\.webp$/i,'.$1')
+      .replace(/(?:-\d{2,5}x\d{2,5}|-scaled)(?=\.(?:avif|gif|jpe?g|png|webp)$)/i,'');
+    return host+pathname+url.search;
   }catch{return '';}
 }
 
@@ -298,3 +313,14 @@ export function articleUrl(story,feed={}){
 }
 
 export function feedHomepage(feed={}){try{const url=new URL(feed.feed_link);return ['https:','http:'].includes(url.protocol)?url.href:'';}catch{return '';}}
+export function newsletterSenderAddress(story={},feed={}){
+  if(!isNewsletter(story,feed))return '';
+  const emailRe=/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+/i;
+  for(const raw of [feed.feed_address,story.story_authors,feed.feed_link]){
+    if(typeof raw!=='string'||!raw.trim())continue;
+    const stripped=raw.trim().replace(/^(?:https?:\/\/)?newsletter:/i,'').replace(/^mailto:/i,'');
+    const match=stripped.match(emailRe);
+    if(match)return match[0];
+  }
+  return '';
+}

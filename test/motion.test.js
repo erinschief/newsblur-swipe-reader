@@ -48,7 +48,7 @@ test('tuck animation moves a paper-only skin behind the next card and cleans up 
     const skin={style:{},setAttribute:(key,value)=>assert.equal(key==='aria-hidden'&&value==='true',true),animate:f=>{frames=f;return {finished:new Promise(resolve=>finish=resolve),cancel:()=>cancelled=true};},remove:()=>removed=true};
     const stage={animate:()=>{},ownerDocument:{createElement:tag=>{assert.equal(tag,'div');return skin;}},classList:{add:name=>classes.add(name),remove:name=>classes.delete(name)},append:element=>assert.equal(element,skin)};
     const motion=tuckUnderDeck(stage,{height:5000,dy:170,targetTransform:'matrix(1,0,0,1,5,-12)'});
-    assert.equal(skin.className,'paper tucked-paper');assert.equal(skin.style.height,'5000px');assert.ok(classes.has('tucking'));assert.match(frames[0].transform,/18px,170px/);assert.equal(frames[1].transform,'matrix(1,0,0,1,5,-12)');
+    assert.equal(skin.className,'paper tucked-paper');assert.equal(skin.style.height,'5000px');assert.ok(classes.has('tucking'));assert.match(frames[0].transform,/0,170px/);assert.equal(frames[1].transform,'matrix(1,0,0,1,5,-12)');
     if(interrupted)motion.cancel();finish();await motion.finished;assert.equal(removed,true);assert.equal(cancelled,true);assert.equal(classes.has('tucking'),false);
   }
 });

@@ -150,7 +150,7 @@ export function createOfflineLibrary({limit=OFFLINE_LIMIT,backend=indexedLibrary
     reconcile(stories,{feeds,folders,excluded=new Set(),complete=true}={}){
       if(!enabled)return;
       const old=new Map(state.stories.map(story=>[story.story_hash,story]));
-      state.feeds=Object.fromEntries(Object.entries(feeds).map(([id,feed])=>[id,{...Object.fromEntries(['feed_title','feed_link','active','nt','ps','ng'].filter(key=>feed[key]!==undefined).map(key=>[key,feed[key]])),is_newsletter:isNewsletter({},feed)}]));state.folders=folders;
+      state.feeds=Object.fromEntries(Object.entries(feeds).map(([id,feed])=>[id,{...Object.fromEntries(['feed_title','feed_link','feed_address','active','nt','ps','ng'].filter(key=>feed[key]!==undefined).map(key=>[key,feed[key]])),is_newsletter:isNewsletter({},feed)}]));state.folders=folders;
       const omitted=new Set([...excluded,...state.pending.filter(item=>item.action==='read').map(item=>item.hash)]);
       const candidates=complete?stories:[...state.stories,...stories];
       state.stories=oldestUnread(candidates,state.feeds,omitted,limit).map(story=>{

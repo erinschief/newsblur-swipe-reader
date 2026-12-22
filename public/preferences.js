@@ -23,7 +23,10 @@ export function preferences(value={}){
   const width=Number(value.width);
   const {expandSocial,socialEmbeds}=socialEmbedPreferences(value);
   const linkPeekKey=typeof value.linkPeekKey==='string'?value.linkPeekKey.trim().slice(0,512):'';
-  return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable',arrowDirection:value.arrowDirection==='spatial'?'spatial':'swipe',newsletterView:value.newsletterView==='plain'?'plain':'html',expandSocial,socialEmbeds,linkPeekKey,favoriteFirst:value.favoriteFirst===true,favoriteFolder:savedFolder(value.favoriteFolder)};
+  const spotifyClientId=typeof value.spotifyClientId==='string'?value.spotifyClientId.trim().slice(0,256):'';
+  const spotifyClientSecret=typeof value.spotifyClientSecret==='string'?value.spotifyClientSecret.trim().slice(0,256):'';
+  const inlineVideos=value.inlineVideos!==false;
+  return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable',arrowDirection:value.arrowDirection==='spatial'?'spatial':'swipe',newsletterView:value.newsletterView==='plain'?'plain':'html',inlineVideos,expandSocial,socialEmbeds,linkPeekKey,spotifyClientId,spotifyClientSecret,favoriteFirst:value.favoriteFirst===true,favoriteFolder:savedFolder(value.favoriteFolder)};
 }
 export function debugPreferences(value={}){return {tidyEveryReturn:value?.tidyEveryReturn===true};}
 const backupPrefix='ONDECK1:';
@@ -39,7 +42,7 @@ function readBackup(text){
   if(!data?.preferences||typeof data.debug?.tidyEveryReturn!=='boolean'||(data.offlineLimit!==undefined&&!offlineChoices.includes(data.offlineLimit))||
     typeof data.clientId!=='string'||data.clientId.length>512||/[\s<>]/.test(data.clientId))throw new Error(error);
   const prefs=preferences(data.preferences);
-  const addedPreferences=['newsletterView','expandSocial','socialEmbeds','linkPeekKey','favoriteFirst','favoriteFolder'];
+  const addedPreferences=['newsletterView','inlineVideos','expandSocial','socialEmbeds','linkPeekKey','spotifyClientId','spotifyClientSecret','favoriteFirst','favoriteFolder'];
   const sameValue=(key,a,b)=>key==='socialEmbeds'
     ?(b&&typeof b==='object'&&SOCIAL_NETWORKS.every(name=>a[name]===b[name]||(b[name]===undefined&&a[name]===prefs.expandSocial)))
     :a===b;
@@ -77,6 +80,9 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
     }
     const keyInput=$('linkPeekKey');
     if(keyInput)keyInput.value=prefs.linkPeekKey;
+    const spId=$('spotifyClientId'),spSecret=$('spotifyClientSecret');
+    if(spId)spId.value=prefs.spotifyClientId;
+    if(spSecret)spSecret.value=prefs.spotifyClientSecret;
   }
   function apply(){
     const theme=prefs.theme==='system'?(dark.matches?'dark':'light'):prefs.theme;
@@ -93,6 +99,7 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
     $('widthValue').textContent=prefs.width+'%';
     $('themeSummary').textContent=(prefs.palette==='lire'?'lire':'Green')+' · '+(prefs.theme==='system'?'System · ':'')+(theme==='dark'?'Dark':'Light');
     for(const key of readingKeys)$('pref-'+key).value=String(prefs[key]);
+    if($('inlineVideos'))$('inlineVideos').checked=prefs.inlineVideos;
     applySocialEmbeds();
   }
   function savePreferences(){
@@ -108,6 +115,10 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
   for(const key of readingKeys)$('pref-'+key).onchange=event=>{
     prefs=preferences({...prefs,[key]:event.target.value});apply();savePreferences();
     if(key==='newsletterView')onNewsletterViewChange();
+  };
+  if($('inlineVideos'))$('inlineVideos').onchange=event=>{
+    prefs=preferences({...prefs,inlineVideos:event.target.checked});
+    apply();savePreferences();onSocialDisplayChange();
   };
   if($('expandSocial'))$('expandSocial').onchange=event=>{
     const on=event.target.checked;
@@ -177,6 +188,25 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
     };
   }
   updateLinkPeekUsage();
+  function updateSpotifyApiStatus(){
+    const status=$('spotifyApiStatus');
+    if(!status)return;
+    const ready=Boolean(prefs.spotifyClientId&&prefs.spotifyClientSecret);
+    status.textContent=ready?'Spotify API connected · song previews will open the album instead of auto-playing.':'Add Client ID and Client Secret to open Spotify albums instead of auto-playing tracks.';
+  }
+  for(const [id,key] of [['spotifyClientId','spotifyClientId'],['spotifyClientSecret','spotifyClientSecret']]){
+    const input=$(id);
+    if(!input)continue;
+    input.value=prefs[key];
+    input.onchange=event=>{
+      prefs=preferences({...prefs,[key]:event.target.value});
+      input.value=prefs[key];
+      savePreferences();
+      updateSpotifyApiStatus();
+      onSocialDisplayChange();
+    };
+  }
+  updateSpotifyApiStatus();
   const favoriteSwitch=$('favoriteFirst'),favoritePicker=$('favoriteFolder');
   let folderOptions=[];
   const favoriteFolder=()=>prefs.favoriteFirst?prefs.favoriteFolder:'';
@@ -372,5 +402,6 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
     if(incomplete&&!issue&&!overdue)syncIndicatorTimer=setTimeout(()=>connection(status),remaining);
   }
   const expandSocialEmbed=provider=>typeof prefs.socialEmbeds[provider]==='boolean'?prefs.socialEmbeds[provider]:prefs.expandSocial;
-  return {open:openSettings,arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,expandSocial:()=>prefs.expandSocial,expandSocialEmbed,linkPeekKey:()=>prefs.linkPeekKey,recordLinkPeekUsage,updateLinkPeekUsage,favoriteFolder,updateFavoriteFolders,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
+  const spotifyCredentials=()=>({clientId:prefs.spotifyClientId,clientSecret:prefs.spotifyClientSecret});
+  return {open:openSettings,arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,inlineVideos:()=>prefs.inlineVideos,expandSocial:()=>prefs.expandSocial,expandSocialEmbed,linkPeekKey:()=>prefs.linkPeekKey,spotifyCredentials,recordLinkPeekUsage,updateLinkPeekUsage,favoriteFolder,updateFavoriteFolders,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
 }
