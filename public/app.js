@@ -1765,12 +1765,12 @@ function trimLeadingEmptyNodes(root){
   const first=root.firstChild;
   if(!first||first.nodeType!==1)return;
   if(/^(?:P|DIV|BLOCKQUOTE|H[1-6])$/.test(first.tagName)){
-    while(first.firstChild&&(first.firstChild.nodeType===3&&isBlankText(first.firstChild.textContent)||first.firstChild.nodeType===1&&first.firstChild.tagName==='BR')){
+    while(first.firstChild&&isEmptyLeadNode(first.firstChild)){
       first.firstChild.remove();
     }
   }else if(first.tagName==='PRE'){
     let target=first;
-    while(target.firstChild&&target.firstChild.nodeType===1&&target.firstChild.tagName==='CODE')target=target.firstChild;
+    while(target.firstChild&&target.firstChild.nodeType===1&&/^(?:CODE|SPAN)$/.test(target.firstChild.tagName))target=target.firstChild;
     if(target.firstChild?.nodeType===3){
       target.firstChild.textContent=target.firstChild.textContent.replace(/^(?:[ \t]*\r?\n)+/,'');
     }
@@ -5941,7 +5941,7 @@ async function act(action,releaseDx=0,motion={}){
         await shareRequest;
         departure=startDeparture();
       },
-      mark:async()=>{if(motion.localOnly)return;if(s.source==='raindrop'){if(!navigator.onLine)throw new Error('Connect to the internet to archive this bookmark. It was kept unread.');const archived=await raindropSettings.service.archive(s.raindropId);if(undo)undo.raindropArchive=archived;return;}if(!demo){if(!eligibleStory(s,feeds))throw new Error('This story is now hidden or its site is muted. It was kept unread.');if(!navigator.onLine){marking=true;await offline.markRead(s,{hold:5000,queueWrite:true});marking=false;return;}readWrites.add(s.story_hash);offline.markRead(s,{hold:5000}).catch(()=>{});}},
+      mark:async()=>{if(motion.localOnly||s.ephemeralDebug)return;if(s.source==='raindrop'){if(!navigator.onLine)throw new Error('Connect to the internet to archive this bookmark. It was kept unread.');const archived=await raindropSettings.service.archive(s.raindropId);if(undo)undo.raindropArchive=archived;return;}if(!demo){if(!eligibleStory(s,feeds))throw new Error('This story is now hidden or its site is muted. It was kept unread.');if(!navigator.onLine){marking=true;await offline.markRead(s,{hold:5000,queueWrite:true});marking=false;return;}readWrites.add(s.story_hash);offline.markRead(s,{hold:5000}).catch(()=>{});}},
       advance:async()=>{
         await departure.finished;departure.cancel();deckTurn++;consumed.add(s.story_hash);unreadRevision++;
         // The previous card's scroll reset can finish after the next card renders.
@@ -6253,7 +6253,7 @@ function checkpointReadingPosition({browserReturn=false}={}){
   if($('settings')?.open)return null;
   const story=stories[0];
   if(story?.source==='raindrop')return null;
-  if(!story||busy||dragging||navigationInProgress||returningHome||card.dataset.storyHash!==story.story_hash)return null;
+  if(!story||story.ephemeralDebug||busy||dragging||navigationInProgress||returningHome||card.dataset.storyHash!==story.story_hash)return null;
   if(resume?.hash&&resume.hash!==story.story_hash&&!resume.positionRestored)return null;
   const pending=pendingReadingScroll?.hash===story.story_hash;
   const scrollY=pending?Math.max(0,pendingReadingScroll.y):Math.max(0,window.scrollY);
@@ -6382,12 +6382,29 @@ if(brand){
   });
   for(const type of ['pointerup','pointercancel','lostpointercapture'])brand.addEventListener(type,cancelBrandHold);
   brand.addEventListener('contextmenu',event=>event.preventDefault());
-  let brandTapCount=0,brandTapAt=0,brandRefreshTimer=null;
   const debugDialog=$('debugOpenDialog'),debugForm=$('debugOpenForm'),debugInput=$('debugOpenInput'),debugStatus=$('debugOpenStatus'),debugSubmit=$('debugOpenSubmit'),debugClose=$('debugOpenClose');
-  function injectDebugStory({title,body,permalink='',author='',publisher='Debug Preview'}){
-    const hash='debug:'+Date.now();
-    const story={
-      story_hash:hash,
+  const debugCurrentHashRow=$('debugCurrentHashRow'),debugCurrentHashValue=$('debugCurrentHashValue'),debugCopyHash=$('debugCopyHash'),debugPasteInput=$('debugPasteInput');
+  const appHeader=document.querySelector?.('.app-header');
+  function currentNewsBlurStoryHash(story=stories[0]){
+    const candidate=String(story?.debugOriginalHash||story?.story_hash||'').trim();
+    return /^\d+:[\w-]+$/.test(candidate)?candidate:'';
+  }
+  function syncDebugCurrentHash(){
+    if(!debugCurrentHashRow||!debugCurrentHashValue)return;
+    const hash=currentNewsBlurStoryHash();
+    debugCurrentHashValue.textContent=hash;
+    debugCurrentHashRow.hidden=!hash;
+  }
+  function injectDebugStory({story:originalStory,title,body,permalink='',author='',publisher='Debug Preview'}){
+    const baseHash=originalStory?.story_hash?`debug:${originalStory.story_hash}:${Date.now()}`:'debug:'+Date.now();
+    const story=originalStory?{
+      ...originalStory,
+      story_hash:baseHash,
+      debugOriginalHash:originalStory.story_hash,
+      read_status:0,
+      ephemeralDebug:true
+    }:{
+      story_hash:baseHash,
       story_feed_id:'debug',
       story_title:title||'Untitled article',
       story_permalink:permalink,
@@ -6400,7 +6417,7 @@ if(brand){
       source:'raindrop',
       ephemeralDebug:true
     };
-    stories=[story,...stories.filter(s=>s.story_hash!==hash)];
+    stories=[story,...stories.filter(s=>s.story_hash!==baseHash)];
     previewStory=null;
     scrollReaderTo(0);
     render();
@@ -6408,28 +6425,29 @@ if(brand){
   }
   async function loadDebugSource(raw){
     const input=String(raw||'').trim();
-    if(!input)throw new Error('Paste a URL, NewsBlur story hash, or HTML.');
+    if(!input)throw new Error('Paste a NewsBlur story hash, URL, or HTML.');
+    if(/^\d+:[\w-]+$/.test(input)){
+      const storyData=await api('story?'+new URLSearchParams({hash:input,include_read:'true'})).catch(()=>null);
+      const found=storyData?.stories?.[0];
+      if(found){
+        if(!found.story_content){
+          const textData=await api('text?'+new URLSearchParams({hash:input})).catch(()=>null);
+          if(textData?.original_text)found.story_content=textData.original_text;
+        }
+        injectDebugStory({story:found});
+        return;
+      }
+      const textData=await api('text?'+new URLSearchParams({hash:input})).catch(()=>null);
+      if(textData?.original_text){
+        injectDebugStory({title:'NewsBlur '+input,body:textData.original_text,publisher:'NewsBlur'});
+        return;
+      }
+      throw new Error('Could not load NewsBlur story '+input+'.');
+    }
     if(/^https?:\/\//i.test(input)){
       const article=await fetchArticle(input);
       const host=publisherHost(webUrl(input))||'Web';
       injectDebugStory({title:article.title||host,body:article.content,permalink:article.url||input,author:article.byline||'',publisher:host});
-      return;
-    }
-    if(/^\d+:[\w-]+$/.test(input)){
-      const [storyData,textData]=await Promise.all([
-        api('story?'+new URLSearchParams({hash:input})).catch(()=>null),
-        api('text?'+new URLSearchParams({hash:input})).catch(()=>null)
-      ]);
-      const found=storyData?.stories?.[0];
-      const html=textData?.original_text||found?.story_content||'';
-      if(!html)throw new Error('Could not load NewsBlur story '+input+'.');
-      injectDebugStory({
-        title:found?.story_title||'NewsBlur '+input,
-        body:html,
-        permalink:found?.story_permalink||'',
-        author:found?.story_authors||'',
-        publisher:feeds[found?.story_feed_id]?.feed_title||'NewsBlur'
-      });
       return;
     }
     if(input.includes('<')){
@@ -6437,33 +6455,39 @@ if(brand){
       injectDebugStory({title:extracted?.title||'Pasted HTML',body:extracted?.content||input,publisher:'Pasted HTML'});
       return;
     }
-    throw new Error('Enter an https:// URL, NewsBlur story hash (1234:abcd), or HTML.');
+    throw new Error('Enter a NewsBlur story hash (1234:abcd), https:// URL, or HTML.');
   }
-  async function openDebugArticleTrigger(){
-    let clipUrl='';
-    try{
-      const clip=(await navigator.clipboard.readText()).trim();
-      if(/^https?:\/\/\S+$/i.test(clip))clipUrl=clip;
-    }catch{/* Clipboard unavailable — open dialog directly. */}
-    if(clipUrl){
-      readerStatus('Loading clipboard URL…',true);
+  function openDebugArticleTrigger(){
+    if(!debugDialog)return;
+    syncDebugCurrentHash();
+    if(debugStatus)debugStatus.textContent='';
+    if(!debugDialog.open)debugDialog.showModal?.();
+  }
+  if(debugCopyHash){
+    debugCopyHash.onclick=async()=>{
+      const hash=currentNewsBlurStoryHash();
+      if(!hash)return;
       try{
-        await loadDebugSource(clipUrl);
-        return;
-      }catch(error){
-        if(debugDialog&&debugInput){
-          debugInput.value=clipUrl;
-          if(debugStatus)debugStatus.textContent=(error?.message||'Could not fetch URL directly (site may block browser CORS).')+' You can also paste a NewsBlur story hash or raw HTML.';
-          if(!debugDialog.open)debugDialog.showModal?.();
-          return;
-        }
+        await navigator.clipboard.writeText(hash);
+        if(debugStatus)debugStatus.textContent='Copied story hash '+hash+'.';
+      }catch{
+        if(debugInput)debugInput.value=hash;
+        if(debugStatus)debugStatus.textContent='Could not access clipboard automatically; hash placed in the box below.';
       }
-    }
-    if(debugDialog){
-      if(debugInput&&!debugInput.value)debugInput.value='';
-      if(debugStatus)debugStatus.textContent='';
-      if(!debugDialog.open)debugDialog.showModal?.();
-    }
+    };
+  }
+  if(debugPasteInput&&debugInput){
+    debugPasteInput.onclick=async()=>{
+      try{
+        const text=(await navigator.clipboard.readText()).trim();
+        if(!text){if(debugStatus)debugStatus.textContent='Clipboard is empty.';return;}
+        debugInput.value=text;
+        if(debugStatus)debugStatus.textContent='';
+        debugInput.focus?.();
+      }catch{
+        if(debugStatus)debugStatus.textContent='Could not read clipboard. Paste directly into the box.';
+      }
+    };
   }
   if(debugClose&&debugDialog)debugClose.onclick=()=>debugDialog.close?.();
   if(debugForm&&debugDialog){
@@ -6483,27 +6507,22 @@ if(brand){
       }
     };
   }
+  let headerTapAt=0;
+  appHeader?.addEventListener?.('click',event=>{
+    if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+    if(event.target?.closest?.('button,a,input,select'))return;
+    const nowMs=Date.now();
+    if(event.detail>=2||(headerTapAt&&nowMs-headerTapAt<=450)){
+      headerTapAt=0;
+      event.preventDefault();
+      openDebugArticleTrigger();
+      return;
+    }
+    headerTapAt=nowMs;
+  });
   brand.addEventListener('click',event=>{
     if(brandHoldTriggered){brandHoldTriggered=false;event.preventDefault();return;}
     if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
-    if(typeof event.detail==='number'&&event.detail>=1){
-      const nowMs=Date.now();
-      brandTapCount=nowMs-brandTapAt<=420?brandTapCount+1:1;
-      brandTapAt=nowMs;
-      if(brandRefreshTimer){clearTimeout(brandRefreshTimer);brandRefreshTimer=null;}
-      if(brandTapCount>=3||event.detail>=3){
-        brandTapCount=0;
-        event.preventDefault();
-        openDebugArticleTrigger();
-        return;
-      }
-      brandRefreshTimer=setTimeout(()=>{
-        brandRefreshTimer=null;brandTapCount=0;
-        prepareBrandRefresh();
-        location.assign('./');
-      },280);
-      return;
-    }
     prepareBrandRefresh();
     location.assign('./');
   });
