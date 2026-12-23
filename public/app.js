@@ -1512,7 +1512,12 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter,secureI
             if(source&&isXkcdComicImage(url.href))comicAltText.set(el,[node.getAttribute('title')?.trim(),el.alt.trim()]);
             const directImage=linkUrl&&isDirectImageLink(linkUrl,url.href);
             const navigateLinkedImage=Boolean(outputAnchor&&linkUrl&&!directImage&&(newsletter||newsletterLinks||isClickRedirectUrl(linkUrl)));
-            if(source&&!navigateLinkedImage&&!isSocialIcon)makeArticleImage(el,Boolean(outputAnchor||linkedAnchor));
+            if(source&&!navigateLinkedImage&&!isSocialIcon){
+              makeArticleImage(el,Boolean(outputAnchor||linkedAnchor));
+              if(linkUrl&&!directImage&&newsletter!=='html'&&!el.classList.contains('article-image-small')){
+                (el.dataset ||= {}).imageLinkUrl=linkUrl.href;
+              }
+            }
           }
         }
       }catch{/* Leave malformed URLs inactive. */}
@@ -1524,47 +1529,73 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter,secureI
       else formatCompactSocialLink(el,social);
     }
     if(customFootnoteLabel!==null)el.append(document.createTextNode(customFootnoteLabel));
+    const isGifImage=el.tagName==='IMG'&&!el.classList.contains('article-image-small')&&newsletter!=='html'&&/\.gif(?:$|[?#])/i.test(el.getAttribute?.('src')||el.src||'');
+    const linkedImagePageUrl=el.tagName==='IMG'?el.dataset?.imageLinkUrl||'':'';
     if(isDataTable){
       const wrapper=document.createElement('div');
       wrapper.className='newsletter-table-scroll';
       (wrapper.dataset ||= {}).swipeIgnore='true';
       wrapper.append(el);
       parent.append(wrapper);
-    }else if(el.tagName==='IMG'&&!el.classList.contains('article-image-small')&&newsletter!=='html'&&/\.gif(?:$|[?#])/i.test(el.getAttribute?.('src')||el.src||'')){
+    }else if(isGifImage||linkedImagePageUrl){
       const frame=document.createElement('span');
-      frame.className='gif-frame';
-      const still=document.createElement('canvas');
-      still.className='gif-still';
-      still.setAttribute('aria-hidden','true');
-      const toggle=document.createElement('button');
-      toggle.type='button';
-      toggle.className='gif-toggle';
-      toggle.setAttribute('aria-label','Pause GIF');
-      toggle.setAttribute('aria-pressed','false');
-      (toggle.dataset ||= {}).swipeIgnore='true';
-      const pauseSvg='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
-      const playSvg='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></svg>';
-      toggle.innerHTML=pauseSvg;
-      toggle.addEventListener('click',event=>{
-        event.preventDefault();
-        event.stopPropagation();
-        const paused=frame.dataset.gifPaused==='true';
-        if(!paused){
-          const w=el.naturalWidth||el.clientWidth||300,h=el.naturalHeight||el.clientHeight||200;
-          still.width=w;still.height=h;
-          try{still.getContext?.('2d')?.drawImage(el,0,0,w,h);}catch{/* Ignore canvas errors in non-browser test DOMs. */}
-          frame.dataset.gifPaused='true';
-          toggle.setAttribute('aria-label','Play GIF');
-          toggle.setAttribute('aria-pressed','true');
-          toggle.innerHTML=playSvg;
-        }else{
-          delete frame.dataset.gifPaused;
-          toggle.setAttribute('aria-label','Pause GIF');
-          toggle.setAttribute('aria-pressed','false');
-          toggle.innerHTML=pauseSvg;
-        }
-      });
-      frame.append(el,still,toggle);
+      frame.className=isGifImage?'gif-frame image-overlay-frame':'image-overlay-frame';
+      const controls=document.createElement('span');
+      controls.className='image-overlay-controls';
+      frame.append(el);
+      if(isGifImage){
+        const still=document.createElement('canvas');
+        still.className='gif-still';
+        still.setAttribute('aria-hidden','true');
+        const toggle=document.createElement('button');
+        toggle.type='button';
+        toggle.className='gif-toggle';
+        toggle.setAttribute('aria-label','Pause GIF');
+        toggle.setAttribute('aria-pressed','false');
+        (toggle.dataset ||= {}).swipeIgnore='true';
+        const pauseSvg='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+        const playSvg='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></svg>';
+        toggle.innerHTML=pauseSvg;
+        toggle.addEventListener('click',event=>{
+          event.preventDefault();
+          event.stopPropagation();
+          const paused=frame.dataset.gifPaused==='true';
+          if(!paused){
+            const w=el.naturalWidth||el.clientWidth||300,h=el.naturalHeight||el.clientHeight||200;
+            still.width=w;still.height=h;
+            try{still.getContext?.('2d')?.drawImage(el,0,0,w,h);}catch{/* Ignore canvas errors in non-browser test DOMs. */}
+            frame.dataset.gifPaused='true';
+            toggle.setAttribute('aria-label','Play GIF');
+            toggle.setAttribute('aria-pressed','true');
+            toggle.innerHTML=playSvg;
+          }else{
+            delete frame.dataset.gifPaused;
+            toggle.setAttribute('aria-label','Pause GIF');
+            toggle.setAttribute('aria-pressed','false');
+            toggle.innerHTML=pauseSvg;
+          }
+        });
+        frame.append(still);
+        controls.append(toggle);
+      }
+      if(linkedImagePageUrl){
+        const linkButton=document.createElement('button');
+        linkButton.type='button';
+        linkButton.className='image-link-button';
+        const host=publisherHost(webUrl(linkedImagePageUrl));
+        linkButton.setAttribute('aria-label',host?'Open link on '+host:'Open embedded link');
+        linkButton.title=linkedImagePageUrl;
+        (linkButton.dataset ||= {}).imageLinkUrl=linkedImagePageUrl;
+        linkButton.dataset.swipeIgnore='true';
+        linkButton.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+        linkButton.addEventListener('click',event=>{
+          event.preventDefault();
+          event.stopPropagation();
+          followReaderUrl(linkedImagePageUrl);
+        });
+        controls.append(linkButton);
+      }
+      frame.append(controls);
       parent.append(frame);
     }else parent.append(el);
   }
@@ -6193,6 +6224,8 @@ function openArticleImage(image,keyboard=false){
   return Boolean(imageViewer.open(image,{keyboard,items:articleViewerImages()}));
 }
 function activateArticleTarget(target){
+  const imgLink=target?.closest?.('button.image-link-button[data-image-link-url]');
+  if(imgLink&&content.contains(imgLink))return followReaderUrl(imgLink.dataset.imageLinkUrl);
   return openArticleImage(target)||navigateReaderLink(target);
 }
 function isReaderLink(link){
@@ -6634,6 +6667,8 @@ document.addEventListener('click',event=>{
     }
     return;
   }
+  const imgLinkButton=event.target?.closest?.('button.image-link-button[data-image-link-url]');
+  if(imgLinkButton&&content.contains(imgLinkButton)){event.preventDefault();followReaderUrl(imgLinkButton.dataset.imageLinkUrl);return;}
   if(openArticleImage(event.target?.closest?.('img[data-viewer-image]'),event.detail===0)){event.preventDefault();return;}
   const link=event.target?.closest?.('a');
   if(isReaderLink(link)){event.preventDefault();navigateReaderLink(link);}

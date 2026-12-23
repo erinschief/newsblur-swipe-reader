@@ -363,6 +363,35 @@ test('API key settings show live confirmation states on paste and hide setup ste
   assert.equal(get('linkPeekSetupSteps').hidden,true);
 });
 
+test('linked article images show a bottom-right link button while keeping image viewer support',async()=>{
+  const app=await createAppContext();
+  const body=app.cleanHtml(`
+    <p><a href="https://example.com/destination"><img src="https://example.com/hero.jpg" width="600" height="400" alt="Hero"></a></p>
+    <p><a href="https://example.com/direct.jpg"><img src="https://example.com/direct.jpg" width="600" height="400" alt="Direct"></a></p>
+    <p><a href="https://example.com/gif-page"><img src="https://example.com/loop.gif" width="480" height="320" alt="Loop"></a></p>
+  `,'https://blog.example/post');
+
+  const heroImg=body.querySelector('img[alt="Hero"]');
+  assert.equal(heroImg.hasAttribute('data-viewer-image'),true);
+  const heroFrame=heroImg.closest('.image-overlay-frame');
+  assert.ok(heroFrame);
+  const heroLinkBtn=heroFrame.querySelector('button.image-link-button');
+  assert.ok(heroLinkBtn);
+  assert.equal(heroLinkBtn.dataset.imageLinkUrl,'https://example.com/destination');
+
+  const directImg=body.querySelector('img[alt="Direct"]');
+  assert.equal(directImg.hasAttribute('data-viewer-image'),true);
+  assert.equal(directImg.closest('.image-overlay-frame'),null);
+
+  const gifImg=body.querySelector('img[alt="Loop"]');
+  const gifFrame=gifImg.closest('.gif-frame.image-overlay-frame');
+  assert.ok(gifFrame);
+  assert.ok(gifFrame.querySelector('button.gif-toggle'));
+  assert.ok(gifFrame.querySelector('button.image-link-button'));
+  assert.equal(gifFrame.querySelector('button.image-link-button').dataset.imageLinkUrl,'https://example.com/gif-page');
+});
+
+
 
 
 
