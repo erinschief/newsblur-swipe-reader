@@ -181,26 +181,6 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
 
 .status-bar-backdrop { display: none; }
 
-/* iOS standalone uses a solid fixed surface at the screen edge for its status bar.
-   Keep that surface separate so the header still scrolls with the page. */
-@media (display-mode: standalone) {
-  @supports (-webkit-touch-callout: none) {
-    .status-bar-backdrop {
-      display: block;
-      position: fixed;
-      inset: 0 0 auto;
-      height: max(8px, env(safe-area-inset-top, 0px));
-      background-color: var(--paper);
-      pointer-events: none;
-      z-index: 51;
-    }
-    .app-header,.settings-header {
-      padding-top: calc(var(--header-top-padding) + env(safe-area-inset-top, 0px));
-      background-color: var(--paper);
-    }
-  }
-}
-
 .return-position-toast {
   top: calc(env(safe-area-inset-top, 0px) + 4px);
   bottom: auto;
