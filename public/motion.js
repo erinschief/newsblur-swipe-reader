@@ -127,9 +127,9 @@ export function tuckUnderDeck(stage,{height,dy=0,targetTransform,reducedMotion=f
   skin.className='paper tucked-paper';skin.setAttribute('aria-hidden','true');skin.style.height=height+'px';
   stage.classList.add('tucking');stage.append(skin);
   const animation=skin.animate([
-    {transform:`translate3d(0,${Math.max(140,dy)}px,0) rotate(0deg)`,opacity:1},
-    {transform:targetTransform,opacity:1}
-  ],{duration:320,easing:'cubic-bezier(.2,.75,.25,1)',fill:'forwards'});
+    {transform:`translate3d(0,${Math.max(140,dy)}px,0) rotate(0deg)`,opacity:.95},
+    {transform:targetTransform,opacity:0}
+  ],{duration:320,easing:'cubic-bezier(.22,.68,.28,1)',fill:'forwards'});
   const cancel=()=>{animation.cancel();skin.remove();stage.classList.remove('tucking');};
   return {finished:animation.finished.catch(()=>{}).finally(cancel),cancel};
 }
