@@ -274,7 +274,7 @@ test('connected account settings and Add Feed start collapsed while remaining se
 
   assert.match(settingsDialog,/id="newsBlurSettings"[^>]*data-connection="disconnected"/);
   assert.match(settingsDialog,/id="raindropSettings"[^>]*data-connection="disconnected"/);
-  assert.equal((settingsDialog.match(/class="account-status-dot"/g)||[]).length,2);
+  assert.equal((settingsDialog.match(/class="account-status-dot"/g)||[]).length,4);
   assert.match(settingsDialog,/<div class="add-feed-actions">[\s\S]*?id="findFeedLink"[\s\S]*?id="pasteFeedUrl"[\s\S]*?<\/div>/);
 
   const selects=settingsDialog.match(/<select\b[^>]*>/g)||[];
@@ -356,7 +356,7 @@ test('social embed toggles support universal and per-network expansion and migra
 
 test('Add Feed puts confirmation after rename at the bottom and LinkPeek counter tracks calls and UTC/reset limits',async()=>{
   const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
-  assert.match(html,/<details class="social-preview-key">\s*<summary>LinkPeek API<\/summary>/);
+  assert.match(html,/<details id="linkPeekApiDetails" class="social-preview-key"[^>]*>\s*<summary>[\s\S]*?LinkPeek API[\s\S]*?<\/summary>/);
   const addFeedSection=html.match(/<details id="addFeedSection"[\s\S]*?<\/details>/)?.[0]||'';
   const formEnd=addFeedSection.indexOf('</form>',addFeedSection.indexOf('id="addFeedForm"'));
   const renameEnd=addFeedSection.indexOf('</form>',addFeedSection.indexOf('id="renameAddedFeedForm"'));

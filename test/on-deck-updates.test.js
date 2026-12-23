@@ -319,5 +319,50 @@ test('newsblur requestFor supports include_read=true when re-opening a NewsBlur 
   assert.match(unreadReq.url,/include_hidden=false/);
 });
 
+test('API key settings show live confirmation states on paste and hide setup steps when connected',async()=>{
+  const els=new Map();
+  const get=id=>{
+    if(!els.has(id))els.set(id,{id,value:'',checked:false,disabled:false,hidden:false,textContent:'',dataset:{},style:{setProperty(){}},setAttribute(){},addEventListener(){},focus(){},select(){},show(){this.open=true;},showModal(){this.open=true;},classList:{toggle(){}},querySelector:()=>null});
+    return els.get(id);
+  };
+  const footer=get('readerActions');
+  footer.children=[get('share'),get('footerHint'),get('read')];
+  Object.defineProperty(footer,'firstElementChild',{get:()=>footer.children[0]});
+  footer.prepend=n=>{footer.children=[n,...footer.children.filter(c=>c!==n)];};
+  footer.append=n=>{footer.children=[...footer.children.filter(c=>c!==n),n];};
+  const store=new Map();
+  const storage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+  const context={
+    Date,setTimeout:()=>1,clearTimeout:()=>{},storage,navigator:{},
+    document:{getElementById:get,documentElement:{dataset:{},style:{setProperty(){}}},querySelector:()=>({setAttribute(){}}),addEventListener(){}},
+    matchMedia:()=>({matches:false,addEventListener(){}})
+  };
+  const source=(await readFile(new URL('../public/preferences.js',import.meta.url),'utf8')).replace(/^export /gm,'');
+  vm.runInNewContext(source+'\ninitSettings({storage,onRetry:()=>{}})',context);
+
+  assert.equal(get('spotifyApiDetails').dataset.connection,'disconnected');
+  assert.equal(get('spotifySetupSteps').hidden,false);
+  assert.equal(get('linkPeekApiDetails').dataset.connection,'disconnected');
+  assert.equal(get('linkPeekSetupSteps').hidden,false);
+
+  get('spotifyClientId').oninput({type:'input',target:{value:'cid_123'}});
+  assert.equal(get('spotifyApiDetails').dataset.connection,'partial');
+  assert.match(get('spotifyApiStatus').textContent,/Client ID saved/);
+  assert.equal(get('spotifySetupSteps').hidden,false);
+
+  get('spotifyClientSecret').oninput({type:'input',target:{value:'csec_456'}});
+  assert.equal(get('spotifyApiDetails').dataset.connection,'connected');
+  assert.equal(get('spotifyStatusText').textContent,'Connected');
+  assert.match(get('spotifyApiStatus').textContent,/Spotify API connected/);
+  assert.equal(get('spotifySetupSteps').hidden,true);
+
+  get('linkPeekKey').oninput({type:'input',target:{value:'lp_key_999'}});
+  assert.equal(get('linkPeekApiDetails').dataset.connection,'connected');
+  assert.equal(get('linkPeekStatusText').textContent,'Connected');
+  assert.match(get('linkPeekApiStatus').textContent,/saved and connected/i);
+  assert.equal(get('linkPeekSetupSteps').hidden,true);
+});
+
+
 
 
