@@ -5650,13 +5650,22 @@ function render(restored=null){
   checkpointReadingPosition();
   playColdTidy();
 }
+let paintedDeckTurn=-1;
 function applyDeck(){
   fitNewsletter(content.querySelector?.('.newsletter-email'));
   fitNewsletter(nextContent.querySelector?.('.newsletter-email'));
+  const turnChanged=paintedDeckTurn!==deckTurn;
+  paintedDeckTurn=deckTurn;
   deckPose=deckLayout(deckTurn);paperHeight=card.offsetHeight;
+  paper.style.transition='none';
   paper.style.transform=paperTransform(deckPose.top,paperHeight);
+  void paper.offsetWidth;
+  paper.style.transition='';
   renderNext();updateRefresh();stage.dataset.depth=String(isRefreshing()&&!card.dataset.storyHash?4:Math.min(stories.length,4));
-  stage.querySelectorAll('.back-paper').forEach((layer,index)=>{layer.style.transform=paperTransform(deckPose.back[index],paperHeight);});
+  const backLayers=stage.querySelectorAll('.back-paper');
+  if(!turnChanged)backLayers.forEach(layer=>{layer.style.transition='none';});
+  backLayers.forEach((layer,index)=>{layer.style.transform=paperTransform(deckPose.back[index],paperHeight);});
+  if(!turnChanged&&backLayers.length){void backLayers[0].offsetWidth;backLayers.forEach(layer=>{layer.style.transition='';});}
 }
 function loadSamples(){
   for(const [id,feed] of Object.entries(feeds))feed.nt=sample.filter(s=>s.story_feed_id===id&&!consumed.has(s.story_hash)).length;
