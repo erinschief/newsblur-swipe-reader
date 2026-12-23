@@ -4629,24 +4629,26 @@ function updateCompletionLabels(
   allTarget=scopeRead()?completionDestination('down'):null
 ){
   const spatial=settings.arrowDirection()==='spatial';
-  $('feedReadNote').textContent=target||allTarget?'':'No unread feeds remain.';
+  $('feedReadNote').textContent=target||allTarget?'':'No more unread stories.';
   $('allUnreadNote').textContent=allTarget?`${spatial?'↑':'↓'} All Unread`:'';
   $('nextFeedName').textContent=target?`${spatial?'↓':'↑'} ${target.title}`:'';
 }
 function updateCompletion(){
   const complete=scopeRead(),target=complete?(isRaindropScope()?completionDestination('up'):nextUnreadScope(rawFolders,feeds,selected)):null;
+  const allTarget=complete&&!isRaindropScope()?allUnreadTarget():null;
+  const allCleared=complete&&!target&&!allTarget;
   if(complete&&returnTidy?.active)returnTidy.cancel();
-  const feedReadEl=$('feedRead'),wasHidden=feedReadEl.hidden;
+  const feedReadEl=$('feedRead'),artEl=$('stackClearedArt'),wasAllCleared=Boolean(!feedReadEl.hidden&&artEl&&!artEl.hidden);
   stage.hidden=complete;feedReadEl.hidden=!complete;document.querySelector('footer').hidden=complete;status.hidden=complete;
-  if(complete&&wasHidden){
+  if(artEl)artEl.hidden=!allCleared;
+  if(allCleared&&!wasAllCleared){
     feedReadEl.classList.remove('stack-cleared-shown');
     void feedReadEl.offsetWidth;
-    requestAnimationFrame(()=>{if(!feedReadEl.hidden)feedReadEl.classList.add('stack-cleared-shown');});
-  }else if(!complete){
+    requestAnimationFrame(()=>{if(!feedReadEl.hidden&&(!artEl||!artEl.hidden))feedReadEl.classList.add('stack-cleared-shown');});
+  }else if(!allCleared){
     feedReadEl.classList.remove('stack-cleared-shown');
   }
   $('feedReadTitle').textContent='Stack cleared';
-  const allTarget=complete&&!isRaindropScope()?allUnreadTarget():null;
   updateCompletionLabels(target,allTarget);
   $('allUnreadButton').hidden=!allTarget;
   $('nextFeedButton').hidden=!target;
