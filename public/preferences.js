@@ -83,6 +83,8 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
     const spId=$('spotifyClientId'),spSecret=$('spotifyClientSecret');
     if(spId)spId.value=prefs.spotifyClientId;
     if(spSecret)spSecret.value=prefs.spotifyClientSecret;
+    updateLinkPeekUsage();
+    updateSpotifyApiStatus();
   }
   function apply(){
     const theme=prefs.theme==='system'?(dark.matches?'dark':'light'):prefs.theme;
@@ -154,9 +156,20 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
   }
   function updateLinkPeekUsage(){
     const usage=readLinkPeekUsage();
+    const keySet=Boolean(prefs.linkPeekKey);
+    const details=$('linkPeekApiDetails');
+    if(details)details.dataset.connection=keySet?'connected':'disconnected';
+    const summaryText=$('linkPeekStatusText');
+    if(summaryText)summaryText.textContent=keySet?'Connected':'Not connected';
+    const confirm=$('linkPeekApiStatus');
+    if(confirm){
+      confirm.dataset.state=keySet?'connected':'disconnected';
+      confirm.textContent=keySet?'✓ LinkPeek API key saved and connected.':'';
+    }
+    const steps=$('linkPeekSetupSteps');
+    if(steps)steps.hidden=keySet;
     const status=$('linkPeekUsage');
     if(status){
-      const keySet=Boolean(prefs.linkPeekKey);
       status.textContent=`API calls today: ${usage.used} / ${usage.limit} · GET /v1/preview (resets 00:00 UTC)`+(keySet?'':' · Add a key above to enable requests.');
     }
     return usage;
@@ -179,32 +192,53 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
   const linkPeekInput=$('linkPeekKey');
   if(linkPeekInput){
     linkPeekInput.value=prefs.linkPeekKey;
-    linkPeekInput.onchange=event=>{
-      prefs=preferences({...prefs,linkPeekKey:event.target.value});
-      linkPeekInput.value=prefs.linkPeekKey;
-      savePreferences();
+    const applyLinkPeekKey=event=>{
+      const next=preferences({...prefs,linkPeekKey:event.target.value});
+      const changed=next.linkPeekKey!==prefs.linkPeekKey;
+      prefs=next;
+      if(event.type==='change')linkPeekInput.value=prefs.linkPeekKey;
+      if(changed){savePreferences();onSocialDisplayChange();}
       updateLinkPeekUsage();
-      onSocialDisplayChange();
     };
+    linkPeekInput.oninput=applyLinkPeekKey;
+    linkPeekInput.onchange=applyLinkPeekKey;
   }
   updateLinkPeekUsage();
   function updateSpotifyApiStatus(){
+    const hasId=Boolean(prefs.spotifyClientId),hasSecret=Boolean(prefs.spotifyClientSecret);
+    const ready=hasId&&hasSecret;
+    const state=ready?'connected':(hasId||hasSecret)?'partial':'disconnected';
+    const details=$('spotifyApiDetails');
+    if(details)details.dataset.connection=state;
+    const summaryText=$('spotifyStatusText');
+    if(summaryText)summaryText.textContent=ready?'Connected':hasId?'Secret needed':hasSecret?'Client ID needed':'Not connected';
+    const steps=$('spotifySetupSteps');
+    if(steps)steps.hidden=ready;
     const status=$('spotifyApiStatus');
     if(!status)return;
-    const ready=Boolean(prefs.spotifyClientId&&prefs.spotifyClientSecret);
-    status.textContent=ready?'Spotify API connected · song previews will open the album instead of auto-playing.':'Add Client ID and Client Secret to open Spotify albums instead of auto-playing tracks.';
+    status.dataset.state=state;
+    status.textContent=ready
+      ?'✓ Spotify API connected · song previews will open the album instead of auto-playing.'
+      :hasId
+        ?'Client ID saved · now paste your Client Secret below to finish connecting.'
+        :hasSecret
+          ?'Client Secret saved · now paste your Client ID above to finish connecting.'
+          :'';
   }
   for(const [id,key] of [['spotifyClientId','spotifyClientId'],['spotifyClientSecret','spotifyClientSecret']]){
     const input=$(id);
     if(!input)continue;
     input.value=prefs[key];
-    input.onchange=event=>{
-      prefs=preferences({...prefs,[key]:event.target.value});
-      input.value=prefs[key];
-      savePreferences();
+    const applySpotifyField=event=>{
+      const next=preferences({...prefs,[key]:event.target.value});
+      const changed=next[key]!==prefs[key];
+      prefs=next;
+      if(event.type==='change')input.value=prefs[key];
+      if(changed){savePreferences();onSocialDisplayChange();}
       updateSpotifyApiStatus();
-      onSocialDisplayChange();
     };
+    input.oninput=applySpotifyField;
+    input.onchange=applySpotifyField;
   }
   updateSpotifyApiStatus();
   const favoriteSwitch=$('favoriteFirst'),favoritePicker=$('favoriteFolder');
