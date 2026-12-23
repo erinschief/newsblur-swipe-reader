@@ -1511,10 +1511,10 @@ function copyArticleNode(node,parent,base,source,descriptions,newsletter,secureI
             }
             if(source&&isXkcdComicImage(url.href))comicAltText.set(el,[node.getAttribute('title')?.trim(),el.alt.trim()]);
             const directImage=linkUrl&&isDirectImageLink(linkUrl,url.href);
-            const navigateLinkedImage=Boolean(outputAnchor&&linkUrl&&!directImage&&(newsletter||newsletterLinks||isClickRedirectUrl(linkUrl)));
-            if(source&&!navigateLinkedImage&&!isSocialIcon){
+            const hasPageLink=Boolean(linkUrl&&!directImage);
+            if(source&&!isSocialIcon&&!(secondary&&hasPageLink&&outputAnchor)){
               makeArticleImage(el,Boolean(outputAnchor||linkedAnchor));
-              if(linkUrl&&!directImage&&newsletter!=='html'&&!el.classList.contains('article-image-small')){
+              if(hasPageLink&&!secondary){
                 (el.dataset ||= {}).imageLinkUrl=linkUrl.href;
               }
             }
