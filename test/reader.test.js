@@ -371,7 +371,7 @@ async function createReaderCleanContext(){
       })()`,context);
     },
     activateTap(target){
-      const resolved=target.closest?.('img[data-viewer-image]')||target.closest?.('a');
+      const resolved=target.closest?.('button.image-link-button[data-image-link-url]')||target.closest?.('img[data-viewer-image]')||target.closest?.('a');
       context.__tapTarget=resolved;
       return vm.runInContext('activateArticleTarget(__tapTarget)',context);
     },
@@ -434,7 +434,7 @@ test('reader promotes lazy article images with referrerPolicy and falls back on 
   assert.equal(img.hidden,true);
 });
 
-test('HTML newsletters scroll data tables horizontally and make linked images navigate without opening viewer',async()=>{
+test('HTML newsletters scroll data tables horizontally and show corner link buttons on linked images while keeping image viewer support',async()=>{
   const r=await createReaderCleanContext();
   const out=r.clean(`
     <table width="100%"><tr><td><p>Intro text</p></td></tr></table>
@@ -459,11 +459,14 @@ test('HTML newsletters scroll data tables horizontally and make linked images na
 
   const imgs=[...out.querySelectorAll('img')];
   assert.equal(imgs.length,2);
-  assert.equal(imgs[0].hasAttribute('data-viewer-image'),false,'linked newsletter image navigates link instead of opening viewer');
-  assert.equal(imgs[1].hasAttribute('data-viewer-image'),true,'unlinked newsletter image still opens viewer');
+  assert.equal(imgs[0].hasAttribute('data-viewer-image'),true,'linked newsletter image opens viewer on image tap');
+  const bannerBtn=imgs[0].closest('.image-overlay-frame')?.querySelector('button.image-link-button');
+  assert.equal(bannerBtn?.dataset.imageLinkUrl,'https://newsletter.example/promo');
+  assert.equal(imgs[1].hasAttribute('data-viewer-image'),true,'unlinked newsletter image opens viewer');
+  assert.equal(imgs[1].closest('.image-overlay-frame'),null,'unlinked newsletter image has no link button');
 });
 
-test('newsletter linked images (NewsBlur, Substack/Beehiiv/emoji RSS, and click redirects) navigate links on tap while image self-links open viewer',async()=>{
+test('newsletter and RSS linked images open image viewer on image tap and navigate via the bottom-right link button',async()=>{
   const r=await createReaderCleanContext();
 
   // 1) Beehiiv RSS custom domain with tracking redirect + direct image self-link
@@ -479,17 +482,25 @@ test('newsletter linked images (NewsBlur, Substack/Beehiiv/emoji RSS, and click 
     `
   },{10:{feed_title:'Morning Brief',feed_address:'https://rss.beehiiv.com/feeds/xyz.xml'}});
   const sponsorImg=beehiivBody.querySelector('img[alt="Sponsor"]');
+  const sponsorBtn=sponsorImg.closest('.image-overlay-frame')?.querySelector('button.image-link-button');
   const directChartImg=beehiivBody.querySelector('img[alt="Chart"]');
-  assert.equal(sponsorImg.hasAttribute('data-viewer-image'),false);
+  assert.equal(sponsorImg.hasAttribute('data-viewer-image'),true);
+  assert.equal(sponsorBtn?.dataset.imageLinkUrl,'https://link.mail.beehiiv.com/ss/c/abc123/sponsor');
   assert.equal(directChartImg.hasAttribute('data-viewer-image'),true);
+  assert.equal(directChartImg.closest('.image-overlay-frame'),null);
 
   assert.equal(r.activateTap(sponsorImg),true);
+  assert.equal(r.imageViewer.open,true,'tapping linked newsletter image opens image viewer');
+  assert.deepEqual(r.navigations,[]);
+
+  r.resetNavigation();
+  assert.equal(r.activateTap(sponsorBtn),true);
   assert.deepEqual(r.navigations,['https://link.mail.beehiiv.com/ss/c/abc123/sponsor']);
   assert.equal(Boolean(r.imageViewer.open),false);
 
   r.resetNavigation();
   assert.equal(r.activateTap(directChartImg),true);
-  assert.equal(r.imageViewer.open,true,'direct image self-link still opens image viewer');
+  assert.equal(r.imageViewer.open,true,'direct image self-link opens image viewer');
 
   // 2) Emoji-tagged RSS newsletter + Substackcdn image self-link vs Substack redirect link
   r.resetNavigation();
@@ -505,15 +516,18 @@ test('newsletter linked images (NewsBlur, Substack/Beehiiv/emoji RSS, and click 
     `
   },{11:{feed_title:'Design Notes 📧'}});
   const promoImg=emojiFeedBody.querySelector('img[alt="Read promo"]');
+  const promoBtn=promoImg.closest('.image-overlay-frame')?.querySelector('button.image-link-button');
   const substackCdnImg=emojiFeedBody.querySelector('img[alt="Diagram"]');
-  assert.equal(promoImg.hasAttribute('data-viewer-image'),false);
+  assert.equal(promoImg.hasAttribute('data-viewer-image'),true);
+  assert.equal(promoBtn?.dataset.imageLinkUrl,'https://substack.com/redirect/2/eyJ...');
   assert.equal(substackCdnImg.hasAttribute('data-viewer-image'),true);
+  assert.equal(substackCdnImg.closest('.image-overlay-frame'),null);
 
-  assert.equal(r.activateTap(promoImg),true);
+  assert.equal(r.activateTap(promoBtn),true);
   assert.deepEqual(r.navigations,['https://substack.com/redirect/2/eyJ...']);
   assert.equal(Boolean(r.imageViewer.open),false);
 
-  // 3) Regular non-newsletter article still opens image viewer for normal destination links, but navigates click redirects
+  // 3) Regular non-newsletter article opens image viewer on image tap and navigates via corner link button
   r.resetNavigation();
   r.navigations.length=0;
   const regularBody=r.renderStory({
@@ -527,9 +541,13 @@ test('newsletter linked images (NewsBlur, Substack/Beehiiv/emoji RSS, and click 
     `
   },{12:{feed_title:'Tech Blog'}});
   const trackedImg=regularBody.querySelector('img[alt="Tracked link"]');
+  const trackedBtn=trackedImg.closest('.image-overlay-frame')?.querySelector('button.image-link-button');
   const galleryImg=regularBody.querySelector('img[alt="Gallery"]');
-  assert.equal(trackedImg.hasAttribute('data-viewer-image'),false);
+  const galleryBtn=galleryImg.closest('.image-overlay-frame')?.querySelector('button.image-link-button');
+  assert.equal(trackedImg.hasAttribute('data-viewer-image'),true);
+  assert.equal(trackedBtn?.dataset.imageLinkUrl,'https://clicks.sender.example/ls/click?upn=abc');
   assert.equal(galleryImg.hasAttribute('data-viewer-image'),true);
-  assert.equal(r.activateTap(trackedImg),true);
+  assert.equal(galleryBtn?.dataset.imageLinkUrl,'https://blog.example/gallery/photo-1');
+  assert.equal(r.activateTap(trackedBtn),true);
   assert.deepEqual(r.navigations,['https://clicks.sender.example/ls/click?upn=abc']);
 });
