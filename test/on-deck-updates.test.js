@@ -356,12 +356,25 @@ test('API key settings show live confirmation states on paste and hide setup ste
   assert.equal(get('spotifyStatusText').textContent,'Connected');
   assert.match(get('spotifyApiStatus').textContent,/Spotify API connected/);
   assert.equal(get('spotifySetupSteps').hidden,true);
+  assert.equal(get('spotifyFields').hidden,true);
+  assert.equal(get('spotifyEdit').hidden,false);
+  get('spotifyEdit').onclick();
+  assert.equal(get('spotifyFields').hidden,false);
+  assert.equal(get('spotifyEdit').textContent,'Done');
+  get('spotifyEdit').onclick();
+  assert.equal(get('spotifyFields').hidden,true);
 
   get('linkPeekKey').oninput({type:'input',target:{value:'lp_key_999'}});
   assert.equal(get('linkPeekApiDetails').dataset.connection,'connected');
   assert.equal(get('linkPeekStatusText').textContent,'Connected');
   assert.match(get('linkPeekApiStatus').textContent,/saved and connected/i);
   assert.equal(get('linkPeekSetupSteps').hidden,true);
+  assert.equal(get('linkPeekFields').hidden,true);
+  assert.equal(get('linkPeekEdit').hidden,false);
+  get('linkPeekEdit').onclick();
+  assert.equal(get('linkPeekFields').hidden,false);
+  get('linkPeekEdit').onclick();
+  assert.equal(get('linkPeekFields').hidden,true);
 });
 
 test('linked article images show a bottom-right link button while keeping image viewer support',async()=>{

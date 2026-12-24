@@ -1166,9 +1166,16 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
 .social-preview-key[data-connection=disconnected] .account-status-dot { background:var(--line); }
 .social-preview-key[data-connection=partial] .account-status-dot { background:#e6b334; }
 .social-preview-key[data-connection=connected] .account-status-dot { background:#3f9a5d; }
-.social-preview-key > input {
+.social-preview-key > input,.api-key-fields input {
   width:100%;
   margin-top:4px;
+}
+.api-key-fields[hidden] { display:none; }
+.api-edit-button {
+  min-height:36px;
+  padding:6px 14px;
+  margin:4px 0 8px;
+  font-size:13px;
 }
 .api-key-confirmation {
   margin:8px 0 4px;

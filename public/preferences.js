@@ -164,9 +164,11 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
     }catch{}
     return {day:today,used:0,limit:defaultLinkPeekLimit};
   }
+  let linkPeekEditing=false,spotifyEditing=false;
   function updateLinkPeekUsage(){
     const usage=readLinkPeekUsage();
     const keySet=Boolean(prefs.linkPeekKey);
+    if(!keySet)linkPeekEditing=false;
     const details=$('linkPeekApiDetails');
     if(details)details.dataset.connection=keySet?'connected':'disconnected';
     const summaryText=$('linkPeekStatusText');
@@ -175,6 +177,13 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
     if(confirm){
       confirm.dataset.state=keySet?'connected':'disconnected';
       confirm.textContent=keySet?'✓ LinkPeek API key saved and connected.':'';
+    }
+    const fields=$('linkPeekFields');
+    if(fields)fields.hidden=keySet&&!linkPeekEditing;
+    const editBtn=$('linkPeekEdit');
+    if(editBtn){
+      editBtn.hidden=!keySet;
+      editBtn.textContent=linkPeekEditing?'Done':'Edit connection';
     }
     const steps=$('linkPeekSetupSteps');
     if(steps)steps.hidden=keySet;
@@ -199,7 +208,14 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
     try{storage.setItem(linkPeekUsageKey,JSON.stringify(usage));}catch{}
     return updateLinkPeekUsage();
   }
-  const linkPeekInput=$('linkPeekKey');
+  const linkPeekInput=$('linkPeekKey'),linkPeekEditBtn=$('linkPeekEdit');
+  if(linkPeekEditBtn){
+    linkPeekEditBtn.onclick=()=>{
+      linkPeekEditing=!linkPeekEditing;
+      updateLinkPeekUsage();
+      if(linkPeekEditing)linkPeekInput?.focus?.();
+    };
+  }
   if(linkPeekInput){
     linkPeekInput.value=prefs.linkPeekKey;
     const applyLinkPeekKey=event=>{
@@ -207,6 +223,8 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
       const changed=next.linkPeekKey!==prefs.linkPeekKey;
       prefs=next;
       if(event.type==='change')linkPeekInput.value=prefs.linkPeekKey;
+      if(event.type==='input'&&event.inputType&&event.inputType!=='insertFromPaste'&&prefs.linkPeekKey)linkPeekEditing=true;
+      else if(event.type==='change'&&prefs.linkPeekKey)linkPeekEditing=false;
       if(changed){savePreferences();onSocialDisplayChange();}
       updateLinkPeekUsage();
     };
@@ -217,11 +235,19 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
   function updateSpotifyApiStatus(){
     const hasId=Boolean(prefs.spotifyClientId),hasSecret=Boolean(prefs.spotifyClientSecret);
     const ready=hasId&&hasSecret;
+    if(!ready)spotifyEditing=false;
     const state=ready?'connected':(hasId||hasSecret)?'partial':'disconnected';
     const details=$('spotifyApiDetails');
     if(details)details.dataset.connection=state;
     const summaryText=$('spotifyStatusText');
     if(summaryText)summaryText.textContent=ready?'Connected':hasId?'Secret needed':hasSecret?'Client ID needed':'Not connected';
+    const fields=$('spotifyFields');
+    if(fields)fields.hidden=ready&&!spotifyEditing;
+    const editBtn=$('spotifyEdit');
+    if(editBtn){
+      editBtn.hidden=!ready;
+      editBtn.textContent=spotifyEditing?'Done':'Edit connection';
+    }
     const steps=$('spotifySetupSteps');
     if(steps)steps.hidden=ready;
     const status=$('spotifyApiStatus');
@@ -235,6 +261,14 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
           ?'Client Secret saved · now paste your Client ID above to finish connecting.'
           :'';
   }
+  const spotifyEditBtn=$('spotifyEdit');
+  if(spotifyEditBtn){
+    spotifyEditBtn.onclick=()=>{
+      spotifyEditing=!spotifyEditing;
+      updateSpotifyApiStatus();
+      if(spotifyEditing)$('spotifyClientId')?.focus?.();
+    };
+  }
   for(const [id,key] of [['spotifyClientId','spotifyClientId'],['spotifyClientSecret','spotifyClientSecret']]){
     const input=$(id);
     if(!input)continue;
@@ -244,6 +278,8 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
       const changed=next[key]!==prefs[key];
       prefs=next;
       if(event.type==='change')input.value=prefs[key];
+      if(event.type==='input'&&event.inputType&&event.inputType!=='insertFromPaste'&&prefs.spotifyClientId&&prefs.spotifyClientSecret)spotifyEditing=true;
+      else if(event.type==='change'&&prefs.spotifyClientId&&prefs.spotifyClientSecret)spotifyEditing=false;
       if(changed){savePreferences();onSocialDisplayChange();}
       updateSpotifyApiStatus();
     };
@@ -347,6 +383,7 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
     }
   });
   $('settings')?.addEventListener?.('close',()=>{
+    if(linkPeekEditing||spotifyEditing){linkPeekEditing=false;spotifyEditing=false;updateLinkPeekUsage();updateSpotifyApiStatus();}
     if(cogOpenTimer!==null){clearTimeout(cogOpenTimer);cogOpenTimer=null;}
     if(typeof window!=='undefined')window.scrollTo?.(0,settingsBackgroundScrollY);
     const closeCog=()=>setCogOpen(false);
