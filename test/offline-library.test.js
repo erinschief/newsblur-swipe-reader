@@ -115,3 +115,53 @@ test('newsletter identity and sender address survive offline reload',async()=>{
  const s=setup();s.library.reconcile([story(1)],{feeds:{1:{feed_title:'Newsletter',active:true,nt:1,feed_address:'newsletter:123:sender@example.test'}},folders:[]});await s.library.commit();
  const reopened=await s.make().load();assert.equal(reopened.feeds['1'].is_newsletter,true);assert.equal(reopened.feeds['1'].feed_address,'newsletter:123:sender@example.test');
 });
+
+test('hydrate, reconcile, and insert-enabled updateStory preserve cover, lead, and publisher headline metadata while invalidating edited stories',async()=>{
+ const s=setup();
+ const prepared=story(1,{
+  story_permalink:'https://blog.example/post-1',
+  body:'<p>Full extracted body</p>',
+  offlineReady:true,
+  coverVerified:true,
+  rejectedCovers:['blog.example/seo.png'],
+  leadImage:'https://blog.example/hero.jpg',
+  leadImageVerified:true,
+  leadImageChecked:true,
+  publisherHeadline:{url:'https://target.example/story',title:'Target'},
+  publisherHeadlineChecked:true,
+  offlineImages:['https://blog.example/hero.jpg']
+ });
+ s.library.updateStory(prepared,{insert:true});
+ assert.equal(s.library.count,1,'insert:true caches prepared stories not yet reconciled');
+ assert.equal(s.library.get('1:1')?.coverVerified,true);
+
+ // Incoming fresh API object with identical feed content is hydrated with all cached metadata.
+ const [hydrated]=s.library.hydrate([story(1,{story_permalink:'https://blog.example/post-1'})]);
+ assert.equal(hydrated.body,'<p>Full extracted body</p>');
+ assert.equal(hydrated.offlineReady,true);
+ assert.equal(hydrated.coverVerified,true);
+ assert.deepEqual(hydrated.rejectedCovers,['blog.example/seo.png']);
+ assert.equal(hydrated.leadImage,'https://blog.example/hero.jpg');
+ assert.equal(hydrated.leadImageChecked,true);
+ assert.deepEqual(hydrated.publisherHeadline,{url:'https://target.example/story',title:'Target'});
+ assert.equal(hydrated.publisherHeadlineChecked,true);
+
+ // Reconcile also preserves coverVerified/rejectedCovers even when offlineReady is false.
+ s.library.updateStory(story(2,{story_permalink:'https://blog.example/post-2',coverVerified:true,rejectedCovers:['blog.example/banner.png'],offlineReady:false}),{insert:true});
+ s.library.reconcile([story(1,{story_permalink:'https://blog.example/post-1'}),story(2,{story_permalink:'https://blog.example/post-2'})],{feeds,folders:[]});
+ const two=s.library.get('1:2');
+ assert.equal(two.coverVerified,true);
+ assert.deepEqual(two.rejectedCovers,['blog.example/banner.png']);
+
+ // Changed feed content invalidates cached full text and cover verification.
+ const [stale]=s.library.hydrate([story(1,{story_permalink:'https://blog.example/post-1',story_content:'Updated feed body'})]);
+ assert.equal(stale.body,undefined);
+ assert.equal(stale.coverVerified,undefined);
+ assert.equal(stale.publisherHeadlineChecked,undefined);
+
+ // A story pending read is never re-inserted by updateStory({insert:true}).
+ await s.library.markRead(story(2),{queueWrite:true});
+ s.library.updateStory(story(2,{body:'Late prepare',offlineReady:true}),{insert:true});
+ assert.equal(s.library.list().some(item=>item.story_hash==='1:2'),false);
+});
+
