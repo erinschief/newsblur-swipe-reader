@@ -300,6 +300,7 @@
   <p id="offlineStatus" role="status">Preparing on-device article storage…</p>
   <p id="offlineStorage">Estimated article storage: 0 B</p>
   <dl id="offlineStorageBreakdown" class="offline-storage-breakdown" hidden><div id="offlineStorage50Row"><dt>Oldest 50</dt><dd id="offlineStorage50"></dd></div><div id="offlineStorage100Row" hidden><dt>Oldest 100</dt><dd id="offlineStorage100"></dd></div><div id="offlineStorage1000Row" hidden><dt>Oldest 1,000</dt><dd id="offlineStorage1000"></dd></div></dl>
+  <dl id="accountStorageBreakdown" class="offline-storage-breakdown"><div id="debugNewsBlurRow"><dt>NewsBlur</dt><dd id="debugNewsBlurStats">Not connected</dd></div><div id="debugInstapaperRow"><dt>Instapaper</dt><dd id="debugInstapaperStats">Not connected</dd></div><div id="debugRaindropRow"><dt>Raindrop.io</dt><dd id="debugRaindropStats">Not connected</dd></div></dl>
   <p id="offlineStorageNote" hidden>Some cached image sizes are unavailable to the browser and are excluded from these estimates.</p>
   <p>Downloads continue while On Deck is open. Read changes sync when you reconnect.</p>
 </section>
@@ -309,7 +310,7 @@
   <button id="restoreBackup" type="button">Paste &amp; restore backup</button>
   <div id="backupCodeEntry" hidden>
     <label for="settingsBackup">Backup code</label>
-    <textarea id="settingsBackup" rows="3" maxlength="4096" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <textarea id="settingsBackup" rows="3" maxlength="8192" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
     <button id="restorePastedBackup" type="button" disabled>Restore backup</button>
   </div>
   <p id="backupStatus" role="status"></p>

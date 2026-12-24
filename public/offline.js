@@ -55,6 +55,19 @@ function estimateStorage(stories,imageSizes){
   }
   return {bytes,unknownImages};
 }
+export function estimateSnapshotBytes(snapshot){
+  if(!snapshot)return 0;
+  return recordBytes(snapshot);
+}
+export function formatDownloadSuccess({saved=0,failed=0,total=0}={}){
+  const attempted=saved+failed;
+  if(attempted>0){
+    const pct=Math.round((saved/attempted)*100);
+    return `${pct}% (${saved}/${attempted})`;
+  }
+  if(total>0)return `Pending (0/${total})`;
+  return '—';
+}
 export async function cachedImageSizes(sizes=new Map(),storage=globalThis.caches){
   if(!storage)return new Map();
   const cache=await storage.open('fieldnotes-article-images-v1');

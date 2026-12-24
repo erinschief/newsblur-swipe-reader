@@ -1,6 +1,6 @@
 import {bindTraining} from './training.js';
 import {bindImageViewer} from './image-viewer.js';
-import {createOfflineLibrary,collectOfflineWindow,OFFLINE_LIMIT,offlineLimit,cachedImageSizes} from './offline.js';
+import {createOfflineLibrary,collectOfflineWindow,OFFLINE_LIMIT,offlineLimit,cachedImageSizes,estimateSnapshotBytes,formatDownloadSuccess} from './offline.js';
 import {api,configureAuth} from './newsblur.js';
 import {createAuth} from './auth.js';
 import {bindRaindrop} from './raindrop-settings.js';
@@ -116,10 +116,33 @@ function storageAmount(bytes){
   const [scale,unit]=bytes>=1000000000?[1000000000,'GB']:bytes>=1000000?[1000000,'MB']:bytes>=1000?[1000,'KB']:[1,'B'];
   return (bytes/scale).toLocaleString(undefined,{maximumFractionDigits:1})+' '+unit;
 }
+function bookmarkAccountStats(state){
+  if(!state?.connected)return {bytes:0,label:'Not connected'};
+  if(!state.snapshot)return {bytes:0,label:'0 B · Not synced'};
+  const items=Array.isArray(state.snapshot.items)?state.snapshot.items:[];
+  const bytes=estimateSnapshotBytes(state.snapshot);
+  let saved=0,failed=0;
+  for(const item of items){
+    if(item?.article?.content)saved++;
+    else if(item?.articleFailed)failed++;
+  }
+  return {bytes,label:`${storageAmount(bytes)} · ${formatDownloadSuccess({saved,failed,total:items.length})}`};
+}
 function showOfflineStorage(){
   const {total,oldest50,oldest100,oldest1000}=offline.storageUsage(imageSizes);
   const count=offline.count,show50=count>=50,show100=count>=100,show1000=count>=1000;
-  $('offlineStorage').textContent='Estimated article storage: '+storageAmount(total.bytes);
+  const ip=bookmarkAccountStats(instapaperState());
+  const rd=bookmarkAccountStats(raindropState());
+  const nbList=offline.list();
+  let nbSaved=0,nbFailed=0;
+  for(const story of nbList){
+    if(story?.offlineReady)nbSaved++;
+    else if(story?.textFailed)nbFailed++;
+  }
+  const nbLabel=!auth.hasSession()&&!nbList.length
+    ?'Not connected'
+    :`${storageAmount(total.bytes)} · ${formatDownloadSuccess({saved:nbSaved,failed:nbFailed,total:nbList.length})}`;
+  $('offlineStorage').textContent='Estimated article storage: '+storageAmount(total.bytes+ip.bytes+rd.bytes);
   $('offlineStorageBreakdown').hidden=!show50;
   $('offlineStorage50Row').hidden=!show50;
   $('offlineStorage50').textContent=storageAmount(oldest50.bytes);
@@ -127,6 +150,9 @@ function showOfflineStorage(){
   $('offlineStorage100').textContent=storageAmount(oldest100.bytes);
   $('offlineStorage1000Row').hidden=!show1000;
   $('offlineStorage1000').textContent=storageAmount(oldest1000.bytes);
+  if($('debugNewsBlurStats'))$('debugNewsBlurStats').textContent=nbLabel;
+  if($('debugInstapaperStats'))$('debugInstapaperStats').textContent=ip.label;
+  if($('debugRaindropStats'))$('debugRaindropStats').textContent=rd.label;
   $('offlineStorageNote').hidden=!total.unknownImages;
 }
 function updateOfflineStorage(){
@@ -4523,6 +4549,7 @@ function onRaindropChanged(state,{articles=false}={}){
     if(!busy&&!gestureActive){const current=stories[0]?.story_hash,byline=stories[0]?.publisher,title=stories[0]?.story_title;stories=rdStories();const pinned=stories.find(story=>story.story_hash===current);if(pinned)stories=[pinned,...stories.filter(story=>story!==pinned)];if(card.dataset.storyHash!==stories[0]?.story_hash||byline!==stories[0]?.publisher||title!==stories[0]?.story_title)render();else if(stories[0]){watchPreparedBody(stories[0]);renderNext();}}
   }
   if(!articles)options();if(isRaindropScope())updateRefresh();
+  if($('settings')?.open)showOfflineStorage();
 }
 function onInstapaperChanged(state,{articles=false}={}){
   if(!instapaperRestored){
@@ -4537,6 +4564,7 @@ function onInstapaperChanged(state,{articles=false}={}){
   if(!articles)options();
   if(isInstapaperScope())updateRefresh();
   else if(scopeRead())updateCompletion();
+  if($('settings')?.open)showOfflineStorage();
 }
 async function chooseRaindropScope(scope){
   const state=raindropState();if(!raindropScopes(state).some(row=>row.value===scope))return;
