@@ -253,10 +253,13 @@
   <p id="socialEmbedsHelp">Expanded embeds show full-width media and post text. Turn off any network to show compact cards like links and videos.</p>
   <details id="linkPeekApiDetails" class="social-preview-key" data-connection="disconnected">
     <summary><span class="api-summary-name">LinkPeek API</span><span class="account-status"><span id="linkPeekStatusText" class="account-status-text">Not connected</span><span class="account-status-dot" aria-hidden="true"></span></span></summary>
-    <label for="linkPeekKey">LinkPeek API key</label>
-    <input id="linkPeekKey" type="password" maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your free LinkPeek key">
+    <div id="linkPeekFields" class="api-key-fields">
+      <label for="linkPeekKey">LinkPeek API key</label>
+      <input id="linkPeekKey" type="password" maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your free LinkPeek key">
+    </div>
     <p id="linkPeekApiStatus" class="api-key-confirmation" role="status"></p>
     <p id="linkPeekUsage" class="linkpeek-usage" role="status"></p>
+    <button id="linkPeekEdit" class="api-edit-button" type="button" hidden>Edit connection</button>
     <div id="linkPeekSetupSteps" class="api-setup-steps">
       <p>How to get a free key (100 calls/day, email-only):</p>
       <ol>
@@ -268,11 +271,14 @@
   </details>
   <details id="spotifyApiDetails" class="social-preview-key" data-connection="disconnected">
     <summary><span class="api-summary-name">Spotify API</span><span class="account-status"><span id="spotifyStatusText" class="account-status-text">Not connected</span><span class="account-status-dot" aria-hidden="true"></span></span></summary>
-    <label for="spotifyClientId">Spotify Client ID</label>
-    <input id="spotifyClientId" type="text" maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your Spotify Client ID">
-    <label for="spotifyClientSecret">Spotify Client Secret</label>
-    <input id="spotifyClientSecret" type="password" maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your Spotify Client Secret">
+    <div id="spotifyFields" class="api-key-fields">
+      <label for="spotifyClientId">Spotify Client ID</label>
+      <input id="spotifyClientId" type="text" maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your Spotify Client ID">
+      <label for="spotifyClientSecret">Spotify Client Secret</label>
+      <input id="spotifyClientSecret" type="password" maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your Spotify Client Secret">
+    </div>
     <p id="spotifyApiStatus" class="api-key-confirmation" role="status"></p>
+    <button id="spotifyEdit" class="api-edit-button" type="button" hidden>Edit connection</button>
     <div id="spotifySetupSteps" class="api-setup-steps">
       <p>How to get your free Spotify Developer credentials:</p>
       <ol>
