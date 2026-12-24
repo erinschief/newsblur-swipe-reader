@@ -5,8 +5,32 @@ export function offlineLimit(value){
   if(value==='all'||value===Infinity)return Infinity;
   return ['0','50','100'].includes(String(value))?Number(value):OFFLINE_LIMIT;
 }
-const fields=['story_hash','id','is_newsletter','story_feed_id','story_title','story_authors','story_tags','publisher','story_date','story_timestamp','story_permalink','story_content','body','image_urls','leadImage','leadImageVerified','coverVerified','rejectedCovers','secure_image_urls','intelligence','score','read_status','textFailed','linkedTextChecked','offlineReady','offlineImages'];
+const fields=['story_hash','id','is_newsletter','story_feed_id','story_title','story_authors','story_tags','publisher','story_date','story_timestamp','story_permalink','story_content','body','image_urls','leadImage','leadImageVerified','leadImageChecked','coverVerified','rejectedCovers','publisherHeadline','publisherHeadlineChecked','secure_image_urls','intelligence','score','read_status','textFailed','linkedTextChecked','offlineReady','offlineImages'];
+const preparedMeta=['coverVerified','rejectedCovers','publisherHeadline','publisherHeadlineChecked'];
 export function savedStory(story){return Object.fromEntries(fields.filter(key=>story[key]!==undefined).map(key=>[key,story[key]]));}
+function mergeCached(story,cached,{preserveBody=true}={}){
+  if(!cached||cached===story||cached.story_content!==story.story_content||cached.story_permalink!==story.story_permalink)return story;
+  const merged={...story};
+  for(const key of preparedMeta){
+    if(merged[key]===undefined&&cached[key]!==undefined)merged[key]=cached[key];
+  }
+  if(merged.rejectedCovers&&cached.rejectedCovers){
+    merged.rejectedCovers=[...new Set([...cached.rejectedCovers,...merged.rejectedCovers])];
+  }
+  if(!merged.leadImageChecked){
+    if(merged.leadImage===undefined&&cached.leadImage!==undefined)merged.leadImage=cached.leadImage;
+    if(merged.leadImageVerified===undefined&&cached.leadImageVerified!==undefined)merged.leadImageVerified=cached.leadImageVerified;
+    if(cached.leadImageChecked!==undefined)merged.leadImageChecked=cached.leadImageChecked;
+  }
+  if(cached.offlineReady&&((preserveBody&&!merged.offlineReady)||merged.body===undefined)){
+    merged.body=cached.body;
+    merged.offlineReady=true;
+    if(merged.offlineImages===undefined&&cached.offlineImages!==undefined)merged.offlineImages=cached.offlineImages;
+    if(merged.linkedTextChecked===undefined&&cached.linkedTextChecked!==undefined)merged.linkedTextChecked=cached.linkedTextChecked;
+    merged.textFailed=false;
+  }
+  return merged;
+}
 export function oldestUnread(stories,feeds,excluded=new Set(),limit=OFFLINE_LIMIT){
   if(!limit)return [];
   const unique=new Map();for(const story of stories)if(story?.story_hash&&!excluded.has(story.story_hash)&&Number(story.read_status)!==1&&eligibleStory(story,feeds))unique.set(story.story_hash,story);
@@ -140,6 +164,17 @@ export function createOfflineLibrary({limit=OFFLINE_LIMIT,backend=indexedLibrary
     get limit(){return limit;},get enabled(){return enabled;},get writing(){return Boolean(flushing);},get saving(){return saves>0||timer!==null;},get pending(){return state.pending.length;},get error(){return error;},
     get ready(){return state.stories.filter(story=>story.offlineReady).length;},get count(){return state.stories.length;},
     list:()=>state.stories.slice(),data:()=>state,commit,
+    get(hash){
+      if(!enabled||!hash)return null;
+      return state.stories.find(item=>item.story_hash===hash)||state.holds.find(item=>item.story.story_hash===hash)?.story||null;
+    },
+    hydrate(stories){
+      if(!enabled||!Array.isArray(stories)||!stories.length)return stories;
+      const byHash=new Map();
+      for(const item of state.holds)byHash.set(item.story.story_hash,item.story);
+      for(const item of state.stories)byHash.set(item.story_hash,item);
+      return stories.map(story=>mergeCached(story,byHash.get(story?.story_hash)));
+    },
     load(){
       if(!enabled)return Promise.resolve(null);
       if(loadTask)return loadTask;
@@ -169,7 +204,7 @@ export function createOfflineLibrary({limit=OFFLINE_LIMIT,backend=indexedLibrary
       state.stories=oldestUnread(candidates,state.feeds,omitted,limit).map(story=>{
         const cached=old.get(story.story_hash);
         if(cached===story)return cached;
-        return savedStory(cached?.offlineReady&&cached.story_content===story.story_content&&cached.story_permalink===story.story_permalink?{...story,body:cached.body,leadImage:cached.leadImage,leadImageVerified:cached.leadImageVerified,coverVerified:cached.coverVerified,rejectedCovers:cached.rejectedCovers,offlineReady:true,offlineImages:cached.offlineImages,linkedTextChecked:cached.linkedTextChecked,textFailed:false}:story);
+        return savedStory(mergeCached(story,cached));
       });
       if(complete)state.verifiedAt=now();
       later();return state.stories;
@@ -184,7 +219,22 @@ export function createOfflineLibrary({limit=OFFLINE_LIMIT,backend=indexedLibrary
       const remaining=state.stories.filter(story=>!feedIds.has(String(story.story_feed_id))||unreadHashes.has(story.story_hash));
       if(remaining.length!==state.stories.length){state.stories=remaining;later();}
     },
-    updateStory(story){const index=state.stories.findIndex(item=>item.story_hash===story.story_hash);if(index<0){const held=state.holds.find(item=>item.story.story_hash===story.story_hash);if(held){held.story=savedStory(story);later();}return;}if(state.stories[index].story_content!==story.story_content)return;state.stories[index]=savedStory(story);later();},
+    updateStory(story,{insert=false}={}){
+      if(!enabled||!story?.story_hash)return;
+      const index=state.stories.findIndex(item=>item.story_hash===story.story_hash);
+      if(index<0){
+        const held=state.holds.find(item=>item.story.story_hash===story.story_hash);
+        if(held){held.story=savedStory(mergeCached(story,held.story,{preserveBody:false}));later();return;}
+        if(insert&&limit&&Number(story.read_status)!==1&&!state.pending.some(item=>item.hash===story.story_hash&&item.action==='read')&&eligibleStory(story,state.feeds)){
+          const next=oldestUnread([savedStory(story),...state.stories],state.feeds,new Set(),limit);
+          if(next.some(item=>item.story_hash===story.story_hash)){state.stories=next;later();}
+        }
+        return;
+      }
+      if(state.stories[index].story_content!==story.story_content)return;
+      state.stories[index]=savedStory(mergeCached(story,state.stories[index],{preserveBody:false}));
+      later();
+    },
     async markRead(story,{hold=5000,queueWrite=false}={}){
       if(!enabled){if(queueWrite)throw Error('Offline storage is unavailable. Reconnect before marking this story read.');return;}
       const prevStories=state.stories,prevHolds=state.holds.slice(),prevPending=state.pending,prevSerial=state.serial;

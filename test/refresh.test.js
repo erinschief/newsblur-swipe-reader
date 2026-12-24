@@ -2916,4 +2916,205 @@ test('Debug section reports per-account download sizes and success rates for New
   assert.match(r.get('debugRaindropStats').textContent,/\d+(?:\.\d+)? (?:B|KB|MB) · 50% \(1\/2\)/);
 });
 
+test('enabling full-text mode upgrades previously cached feed stories, hydrates across scopes without refetching, and renders offline',async()=>{
+  const data=new Map();
+  const storage={getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
+  const summary='<p>Short feed summary.</p>';
+  const a={...story('A'),story_timestamp:100,story_content:summary,body:summary,offlineReady:true};
+  const b={...story('B'),story_timestamp:200,story_content:summary,body:summary,offlineReady:true};
+  const c={...story('C'),story_timestamp:300,story_content:summary,body:summary,offlineReady:true};
+  const backend=offlineBackendFor([a,b,c]);
+  const r=await reader({offlineBackend:backend,deviceStorage:storage});
+  await flush();
+  r.requests[0].resolve(metadata(3));await flush();
+  r.requests[1].resolve({stories:[story('A'),story('B'),story('C')].map((item,i)=>({...item,story_timestamp:(i+1)*100,story_content:summary})),has_more:false});
+  await flush();
+  const fullTextButton=r.get('cardContent').children.find(node=>node.className==='meta')
+    .children.find(node=>node.className==='train-story-control').children.at(-1);
+  const toggle=fullTextButton.onclick();
+  await flush();
+  const reqA=r.requests.find(req=>req.path==='text?hash=A&force=true');
+  assert.ok(reqA,'manual toggle fetches full text for current story');
+  reqA.resolve({original_text:'<p>Complete full text for story A with rich paragraphs.</p>'});
+  await toggle;await flush();
+  // Enabling full-text mode should trigger background download for B and C even though they were previously offlineReady with feed summaries.
+  const reqB=r.requests.find(req=>req.path==='text?hash=B');
+  const reqC=r.requests.find(req=>req.path==='text?hash=C');
+  assert.ok(reqB,'next story B should automatically download full text');
+  assert.ok(reqC,'queued story C should also download full text in background');
+  reqB.resolve({original_text:'<p>Complete full text for story B.</p>'});
+  reqC.resolve({original_text:'<p>Complete full text for story C.</p>'});
+  await flush();
+  await r.run('offline.commit()');
+  assert.match(backend.saved.stories.find(s=>s.story_hash==='B').body,/Complete full text for story B/);
+  assert.match(backend.saved.stories.find(s=>s.story_hash==='C').body,/Complete full text for story C/);
+
+  // Switching to single-feed scope and syncing must hydrate cached full text without refetching.
+  r.get('picker').value='feed:1';
+  r.get('picker').onchange();
+  await flush();
+  const scopeBefore=r.requests.length;
+  const scopeStories=r.requests.findLast(req=>req.path.startsWith('stories?'));
+  scopeStories.resolve({stories:[{...story('A'),story_timestamp:100,story_content:summary},{...story('B'),story_timestamp:200,story_content:summary},{...story('C'),story_timestamp:300,story_content:summary}],has_more:false});
+  const scopeFeeds=r.requests.findLast(req=>req.path==='feeds');
+  if(scopeFeeds)scopeFeeds.resolve(metadata(3));
+  await flush();
+  assert.equal(r.requests.slice(scopeBefore).some(req=>req.path.startsWith('text?')),false,'cached full text must not be refetched after scope switch');
+  assert.match(r.run('storyBodyHtml(stories[0])'),/Complete full text for story A/);
+  assert.match(r.run('storyBodyHtml(stories[1])'),/Complete full text for story B/);
+
+  // Reopening offline displays the saved full text immediately with zero network calls.
+  data.delete('fieldnotes.readingPosition');
+  const offlineReader=await reader({offlineBackend:backend,online:false,deviceStorage:storage});
+  await flush();
+  assert.equal(offlineReader.requests.length,0);
+  assert.match(offlineReader.run('storyBodyHtml(stories[0])'),/Complete full text for story A/);
+  assert.match(offlineReader.run('storyBodyHtml(stories[1])'),/Complete full text for story B/);
+});
+
+test('non-expanded feed SEO header image is scraped in background and on deck, saved to offline/checkpoint, and stays gone offline or on reload',async()=>{
+  const RealDOMParser=class{parseFromString(html){return parseDocument(html,'https://blog.example/post');}};
+  const banner1='https://blog.example/assets/seo-card-1.png';
+  const banner2='https://blog.example/assets/seo-card-2.png';
+  const makePost=(hash,ts,banner)=>({
+    story_hash:hash,story_feed_id:'1',story_title:'Post '+hash,
+    story_permalink:`https://blog.example/post-${hash}`,story_timestamp:ts,read_status:0,
+    story_content:'<p>This is a complete non-expanded RSS article with no inline images. '.repeat(4)+'</p>',
+    image_urls:[banner]
+  });
+  const pageHtml=banner=>`<!doctype html><html><head><meta property="og:image" content="${banner}"></head><body><header><a href="/"><img src="${banner}"></a></header><main><article><p>This is a complete non-expanded RSS article with no inline images. Enough text for content check.</p></article></main></body></html>`;
+  const data=new Map();
+  const storage={getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
+  let pinned=null;
+  const backend=offlineBackendFor([]);
+  backend.saveReadingStory=async value=>{pinned=structuredClone(value);};
+  backend.loadReadingStory=async()=>structuredClone(pinned);
+
+  const r=await reader({offlineBackend:backend,deviceStorage:storage,DOMParser:RealDOMParser});
+  await flush();
+  r.requests[0].resolve(metadata(2));await flush();
+  r.requests[1].resolve({stories:[makePost('1',100,banner1),makePost('2',200,banner2)],has_more:false});
+  await flush();
+
+  // Both the active card (1) and the next card on deck (2) verify their SEO covers.
+  const page1=r.requests.find(req=>req.path==='article-page?hash=1');
+  const page2=r.requests.find(req=>req.path==='article-page?hash=2');
+  assert.ok(page1,'active story checks SEO cover');
+  assert.ok(page2,'next story on deck pre-verifies SEO cover before swipe');
+  page1.resolve(pageHtml(banner1));
+  page2.resolve(pageHtml(banner2));
+  await flush();
+  await r.run('offline.commit()');
+
+  assert.equal(r.run('stories[0].coverVerified'),true);
+  assert.equal(r.run('stories[1].coverVerified'),true);
+  assert.deepEqual(JSON.parse(r.run('JSON.stringify(stories[0].offlineImages)')),[],'rejected SEO cover is removed from offlineImages');
+  assert.deepEqual(JSON.parse(r.run('JSON.stringify(stories[1].offlineImages)')),[],'next story rejected SEO cover is removed from offlineImages');
+  assert.equal(pinned?.story?.coverVerified??pinned?.coverVerified,true,'readingStory checkpoint is updated once SEO cover is scraped');
+  assert.equal(r.run('Array.from(nextContent.children).find(n=>n.className==="thumbnail")?.hidden'),true,'next card on deck hides rejected SEO cover before user swipes');
+
+  // Reopen offline: neither story renders a thumbnail and zero requests are made.
+  const offlineReader=await reader({offlineBackend:backend,online:false,deviceStorage:storage,DOMParser:RealDOMParser});
+  await flush();
+  assert.equal(offlineReader.requests.length,0);
+  assert.equal(offlineReader.run('Array.from(content.children).some(n=>n.className==="thumbnail")'),false,'cached rejected SEO cover never flashes on reload offline');
+  assert.equal(offlineReader.run('Array.from(nextContent.children).some(n=>n.className==="thumbnail")'),false,'next card also renders without SEO cover offline');
+
+  // Reopen online and sync fresh stories from NewsBlur: hydrated cache prevents any repeat article-page fetch.
+  const onlineReader=await reader({offlineBackend:backend,online:true,deviceStorage:storage,DOMParser:RealDOMParser});
+  await flush();
+  onlineReader.requests[0].resolve(metadata(2));await flush();
+  onlineReader.requests[1].resolve({stories:[makePost('1',100,banner1),makePost('2',200,banner2)],has_more:false});
+  await flush();
+  assert.equal(onlineReader.requests.some(req=>req.path.startsWith('article-page?')),false,'verified SEO covers are never refetched after sync');
+  assert.equal(onlineReader.run('Array.from(content.children).some(n=>n.className==="thumbnail")'),false);
+});
+
+test('unverified SEO cover degrades safely offline and scrapes once back online',async()=>{
+  const RealDOMParser=class{parseFromString(html){return parseDocument(html,'https://blog.example/offline-post');}};
+  const banner='https://blog.example/assets/seo-offline.png';
+  const unverified={
+    story_hash:'1:off',story_feed_id:'1',story_title:'Offline Post',
+    story_permalink:'https://blog.example/offline-post',story_timestamp:100,read_status:0,
+    story_content:'<p>Offline readable body text without inline images. '.repeat(4)+'</p>',
+    body:'<p>Offline readable body text without inline images. '.repeat(4)+'</p>',
+    offlineReady:true,image_urls:[banner]
+  };
+  const backend=offlineBackendFor([unverified]);
+  const r=await reader({offlineBackend:backend,online:false,DOMParser:RealDOMParser});
+  await flush();
+  assert.equal(r.requests.length,0,'offline viewer makes no network calls');
+  assert.equal(r.run('stories[0].coverVerified'),undefined,'offline open must not falsely mark cover verified');
+  assert.equal(r.run('Array.from(content.children).find(n=>n.className==="thumbnail")?.hidden'),false,'unverified cover still displays offline when source is unreachable');
+
+  // Going back online triggers verification and strips the SEO banner.
+  r.navigator.onLine=true;
+  r.run("window.dispatchEvent(new Event('online'))");
+  await flush();
+  const pageReq=r.requests.find(req=>req.path==='article-page?hash=1%3Aoff');
+  assert.ok(pageReq,'reconnecting verifies previously unverified SEO cover');
+  pageReq.resolve(`<!doctype html><html><head><meta property="og:image" content="${banner}"></head><body><header><a href="/"><img src="${banner}"></a></header><main><article><p>Offline readable body text without inline images. Long enough paragraph to confirm page content.</p></article></main></body></html>`);
+  await flush();
+  assert.equal(r.run('stories[0].coverVerified'),true);
+  assert.equal(r.run('Array.from(content.children).find(n=>n.className==="thumbnail")?.hidden'),true);
+});
+
+test('full-text archive fallback reuses article-page HTML to verify and strip SEO covers in a single request',async()=>{
+  const RealDOMParser=class{parseFromString(html){return parseDocument(html,'https://blog.example/full-post');}};
+  const data=new Map([['fieldnotes.fullTextFeeds','{"1":"full"}']]);
+  const storage={getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
+  const banner='https://blog.example/assets/seo-full.png';
+  const item={
+    story_hash:'1:full',story_feed_id:'1',story_title:'Full Post',
+    story_permalink:'https://blog.example/full-post',story_timestamp:100,read_status:0,
+    story_content:'<p>Short teaser.</p>',
+    image_urls:[banner]
+  };
+  const backend=offlineBackendFor([]);
+  const r=await reader({offlineBackend:backend,deviceStorage:storage,DOMParser:RealDOMParser});
+  await flush();
+  r.requests[0].resolve(metadata(1));await flush();
+  r.requests[1].resolve({stories:[item],has_more:false});await flush();
+  const textReq=r.requests.find(req=>req.path==='text?hash=1%3Afull');
+  assert.ok(textReq);
+  textReq.resolve({failed:true});await flush();
+  const pageReqs=r.requests.filter(req=>req.path==='article-page?hash=1%3Afull');
+  assert.equal(pageReqs.length,1,'fallback should make one article-page request');
+  pageReqs[0].resolve(`<!doctype html><html><head><meta property="og:image" content="${banner}"></head><body><header><a href="/"><img src="${banner}"></a></header><main><article><p>${'Expanded publisher paragraph content. '.repeat(12)}</p></article></main></body></html>`);
+  await flush();
+  assert.equal(r.requests.filter(req=>req.path==='article-page?hash=1%3Afull').length,1,'cover verification must reuse the archive HTML instead of refetching article-page');
+  assert.match(r.run('stories[0].body'),/Expanded publisher paragraph content/);
+  assert.equal(r.run('stories[0].coverVerified'),true);
+  assert.deepEqual(JSON.parse(r.run('JSON.stringify(stories[0].rejectedCovers)')),['blog.example/assets/seo-full.png']);
+});
+
+test('persisted publisherHeadline and leadImageChecked render offline and skip repeat article-page fetches on reload',async()=>{
+  const RealDOMParser=class{parseFromString(html){return parseDocument(html,'https://512pixels.net/2026/12/post/');}};
+  const source='https://512pixels.net/2026/12/post/',destination='https://hypercritical.co/2026/11/23/post/';
+  const linkItem={
+    story_hash:'1:ph',story_feed_id:'1',id:source,story_title:'Jetty Pro',story_permalink:source,story_timestamp:100,read_status:0,
+    story_content:'<p>Commentary:</p><blockquote>Quotation from target.</blockquote>'
+  };
+  const account={feeds:{1:{feed_title:'512 Pixels',feed_link:'https://512pixels.net/',active:true,nt:1}},folders:[{Blogs:[1]}]};
+  const backend=offlineBackendFor([]);
+  const r=await reader({offlineBackend:backend,DOMParser:RealDOMParser});
+  await flush();
+  r.requests[0].resolve(account);await flush();
+  r.requests[1].resolve({stories:[linkItem],has_more:false});await flush();
+  const pageReq=r.requests.find(req=>req.path==='article-page?hash=1%3Aph');
+  assert.ok(pageReq);
+  pageReq.resolve(`<!doctype html><html><body><h1><a href="${destination}">Jetty Pro ⇢</a></h1><article><p>Commentary</p></article></body></html>`);
+  await flush();
+  await r.run('offline.commit()');
+  assert.deepEqual(backend.saved.stories[0].publisherHeadline,{url:destination,title:'Jetty Pro'});
+  assert.equal(backend.saved.stories[0].publisherHeadlineChecked,true);
+
+  // Reopen offline: renders the saved publisher headline immediately with zero network requests.
+  const offlineReader=await reader({offlineBackend:backend,online:false,DOMParser:RealDOMParser});
+  await flush();
+  assert.equal(offlineReader.requests.length,0);
+  assert.deepEqual(JSON.parse(offlineReader.run('JSON.stringify(storyBodyState(stories[0]).headline)')),{url:destination,title:'Jetty Pro'});
+});
+
+
 
