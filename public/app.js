@@ -400,7 +400,7 @@ function commitPendingUnfollow(record=pendingUnfollow){
 }
 const settings=initSettings({storage:deviceStorage,onRetry:retryUnread,onOpen:updateOfflineStorage,onArrowDirectionChange:updateCompletionLabels,
   onNewsletterViewChange:refreshNewsletterView,onSocialDisplayChange:refreshSocialEmbeds,onFavoriteFolderChange:changeFavoriteReadingOrder,
-  backup:{auth,getOfflineLimit:()=>'all',setOfflineLimit:()=>true}});
+  backup:{auth,getOfflineLimit:()=>'all',setOfflineLimit:()=>true,getInstapaper:()=>instapaperSettings.exportBackup?.()||null,restoreInstapaper:data=>instapaperSettings.restoreBackup?.(data)}});
 bindNativePickerHold($('favoriteFolder'));
 const training=bindTraining({document,request:api,canSave:()=>!demo&&auth.hasSession(),onSaved:refreshTrainedFeed,
   reducedMotion:()=>matchMedia('(prefers-reduced-motion: reduce)').matches});

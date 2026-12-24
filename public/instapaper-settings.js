@@ -164,6 +164,20 @@ export function bindInstapaper({
     service:sync,
     refresh:render,
     download,
+    exportBackup:()=>sync.exportBackup?.()||null,
+    restoreBackup(data){
+      if(!data?.relayUrl||!data?.token)return Promise.resolve(false);
+      relayField.value=data.relayUrl;
+      tokenField.value=data.token;
+      if(job||!isOnline())return Promise.resolve(false);
+      return run('connect',async progress=>{
+        await sync.connect(data.relayUrl,data.token);
+        if(data.folderId&&data.folderId!=='home'&&sync.state().folders.some(row=>String(row.id)===String(data.folderId))){
+          await sync.select(data.folderId);
+        }
+        await sync.sync(progress);
+      },'Connected and synced from backup.');
+    },
     get working(){return Boolean(job);},
     get syncing(){return Boolean(job)||sync.state().downloading;}
   };

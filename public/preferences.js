@@ -35,19 +35,29 @@ const syncGraceMs=15*60*1000;
 
 function readBackup(text){
   const code=text.trim();
-  if(!code.startsWith(backupPrefix)||code.length>4096)throw new Error('Paste a complete On Deck settings backup.');
+  if(!code.startsWith(backupPrefix)||code.length>8192)throw new Error('Paste a complete On Deck settings backup.');
   let data;
   try{data=JSON.parse(code.slice(backupPrefix.length));}catch{throw new Error('Paste a complete On Deck settings backup.');}
   const error='This backup contains invalid On Deck settings.';
   if(!data?.preferences||typeof data.debug?.tidyEveryReturn!=='boolean'||(data.offlineLimit!==undefined&&!offlineChoices.includes(data.offlineLimit))||
     typeof data.clientId!=='string'||data.clientId.length>512||/[\s<>]/.test(data.clientId))throw new Error(error);
+  let instapaper=null;
+  if(data.instapaper!==undefined&&data.instapaper!==null){
+    if(typeof data.instapaper!=='object'||Array.isArray(data.instapaper))throw new Error(error);
+    const relayUrl=typeof data.instapaper.relayUrl==='string'?data.instapaper.relayUrl.trim():'';
+    const token=typeof data.instapaper.token==='string'?data.instapaper.token.trim():'';
+    const folderId=data.instapaper.folderId===undefined?'home':String(data.instapaper.folderId);
+    const validFolder=folderId==='home'||(Number.isSafeInteger(Number(folderId))&&Number(folderId)>0);
+    if(!relayUrl||relayUrl.length>512||!token||token.length>4096||/[^\x21-\x7e]/.test(token)||!validFolder)throw new Error(error);
+    instapaper={relayUrl,token,folderId};
+  }
   const prefs=preferences(data.preferences);
   const addedPreferences=['newsletterView','inlineVideos','expandSocial','socialEmbeds','linkPeekKey','spotifyClientId','spotifyClientSecret','favoriteFirst','favoriteFolder'];
   const sameValue=(key,a,b)=>key==='socialEmbeds'
     ?(b&&typeof b==='object'&&SOCIAL_NETWORKS.every(name=>a[name]===b[name]||(b[name]===undefined&&a[name]===prefs.expandSocial)))
     :a===b;
   if(Object.keys(prefs).some(key=>!sameValue(key,prefs[key],data.preferences[key])&&!(addedPreferences.includes(key)&&data.preferences[key]===undefined)))throw new Error(error);
-  return {prefs,debug:debugPreferences(data.debug),offlineLimit:data.offlineLimit||'all',clientId:data.clientId};
+  return {prefs,debug:debugPreferences(data.debug),offlineLimit:data.offlineLimit||'all',clientId:data.clientId,instapaper};
 }
 
 export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChange=()=>{},onNewsletterViewChange=()=>{},onSocialDisplayChange=()=>{},onFavoriteFolderChange=()=>{},backup}){
@@ -354,7 +364,7 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
   $('closeSettings').onclick=()=>$('settings').close();
   $('retrySync').onclick=onRetry;
   if(backup){
-    const {auth,getOfflineLimit,setOfflineLimit}=backup;
+    const {auth,getOfflineLimit,setOfflineLimit,getInstapaper,restoreInstapaper}=backup;
     const entry=$('backupCodeEntry'),field=$('settingsBackup'),status=$('backupStatus');
     const copy=$('copyBackup'),paste=$('restoreBackup'),restore=$('restorePastedBackup');
     function hideBackupCode(){entry.hidden=true;field.value='';restore.disabled=true;}
@@ -365,8 +375,9 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
     }
     field.oninput=()=>{restore.disabled=!field.value.trim();status.textContent='';};
     copy.onclick=async()=>{
-      // Construct from explicit preferences and the public ID, never from a storage dump.
-      const code=backupPrefix+JSON.stringify({preferences:prefs,debug,offlineLimit:getOfflineLimit(),clientId:auth.getClientId()});
+      // Construct from explicit preferences, public client ID, and optional Instapaper settings.
+      const instapaper=getInstapaper?.()||null;
+      const code=backupPrefix+JSON.stringify({preferences:prefs,debug,offlineLimit:getOfflineLimit(),clientId:auth.getClientId(),...(instapaper?{instapaper}:{})});
       copy.disabled=paste.disabled=true;
       try{await navigator.clipboard.writeText(code);hideBackupCode();status.textContent='Settings backup copied.';}
       catch{
@@ -389,10 +400,12 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
       if(previousFavorite!==favoriteFolder())onFavoriteFolderChange();
       debug=imported.debug;$('debugTidyReturns').checked=debug.tidyEveryReturn;
       const preferencesSaved=savePreferences(),debugSaved=saveDebug(),offlineSaved=setOfflineLimit(imported.offlineLimit);
+      if(imported.instapaper&&restoreInstapaper)restoreInstapaper(imported.instapaper);
       hideBackupCode();
       const messages=[preferencesSaved&&debugSaved&&offlineSaved?'Settings restored.':'Settings applied. Some changes could only be saved for this session.'];
       if(otherClient)messages.push('Disconnect the current NewsBlur account before restoring a different client ID.');
       else if(imported.clientId&&!auth.hasSession())messages.push('Your client ID is ready in Connect NewsBlur.');
+      if(imported.instapaper&&restoreInstapaper)messages.push('Instapaper settings restored.');
       status.textContent=messages.join(' ');
     }
     paste.onclick=async()=>{

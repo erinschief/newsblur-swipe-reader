@@ -259,6 +259,9 @@ export function createInstapaperSync({storage,cache=createInstapaperCache(),fetc
 
   return {
     state,cancel,article,downloadArticles,
+    exportBackup(){
+      return saved?{relayUrl:saved.relayUrl,token:saved.token,folderId:saved.folderId||'home'}:null;
+    },
     async removeLocal(id){
       if(!saved)throw new Error('Connect Instapaper first.');
       const item=snapshot?.items.find(row=>row.id===id);
