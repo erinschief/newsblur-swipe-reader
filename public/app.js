@@ -4366,10 +4366,22 @@ if(newsletterSenderPill){
     event.stopPropagation();
     const sender=newsletterSenderValue;
     if(!sender)return;
+    const before=newsletterSenderPill.getBoundingClientRect();
+    const centerX=before.width>0?before.left+before.width/2:null;
     const copied=await copySelectionText(sender);
     if(!copied){readerStatus('Could not copy sender address.',true);return;}
     newsletterSenderPill.classList.add('is-copied');
     if(newsletterSenderLabel)newsletterSenderLabel.textContent='Copied';
+    if(centerX!==null){
+      const viewport=window.visualViewport;
+      const bounds={
+        left:(viewport?.offsetLeft||0)+12,
+        right:(viewport?.offsetLeft||0)+(viewport?.width||window.innerWidth)-12
+      };
+      const after=newsletterSenderPill.getBoundingClientRect();
+      const left=recenterPillLeft(centerX,after.width,bounds);
+      if(left!==null)newsletterSenderPill.style.left=Math.round(left)+'px';
+    }
     if(newsletterSenderCopiedTimer!==null)clearTimeout(newsletterSenderCopiedTimer);
     newsletterSenderCopiedTimer=setTimeout(()=>{
       newsletterSenderCopiedTimer=null;
