@@ -14,6 +14,7 @@ import * as resume from '../public/resume.js';
 import * as undo from '../public/undo.js';
 import * as offlineModule from '../public/offline.js';
 import * as raindrop from '../public/raindrop-settings.js';
+import * as instapaper from '../public/instapaper-settings.js';
 import * as articleReader from '../public/article-reader.js';
 import {parseDocument} from '../public/vendor/defuddle.js';
 
@@ -48,7 +49,7 @@ async function createAppContext({fetchImpl,expandSocialEmbed=()=>true,linkPeekKe
     }
   });
   const context=vm.createContext({
-    ...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...offlineModule,...raindrop,...articleReader,
+    ...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...offlineModule,...raindrop,...instapaper,...articleReader,
     api:()=>new Promise(()=>{}),
     configureAuth:()=>{},
     createAuth:()=>({hasSession:()=>false}),

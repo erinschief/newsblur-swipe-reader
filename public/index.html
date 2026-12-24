@@ -172,6 +172,34 @@
       <p id="raindropStatus" role="status" aria-live="polite"></p>
     </div>
   </details>
+  <details id="instapaperSettings" class="connected-app" data-connection="disconnected">
+    <summary id="instapaperSettingsTitle"><svg class="disclosure-chevron" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 2.2 9.5 6l-6 3.8z"/></svg><span class="connected-app-name">Instapaper</span><span class="account-status"><span id="instapaperStatusText" class="account-status-text">Not connected</span><span class="account-status-dot" aria-hidden="true"></span></span></summary>
+    <div class="connected-app-body">
+      <p id="instapaperLoginStatus">Not connected</p>
+      <form id="instapaperConnectForm">
+        <p>Create an app in <a href="https://www.instapaper.com/developers/applications" target="_blank" rel="noopener noreferrer">Instapaper Applications</a> (Owner Only mode works for your own account) and click <strong>Generate access token</strong>. Because Instapaper’s API does not allow direct browser requests, enter your personal Cloudflare Worker relay URL below.</p>
+        <label for="instapaperRelay">Cloudflare Worker relay URL</label>
+        <input id="instapaperRelay" type="url" inputmode="url" placeholder="https://ondeck-instapaper-relay.yourname.workers.dev" maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+        <label for="instapaperToken">Personal Access Token</label>
+        <input id="instapaperToken" type="password" maxlength="4096" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="instapaperTokenHelp">
+        <p id="instapaperTokenHelp">Saved in this device’s website storage and sent only to your relay for Instapaper API v2. Excluded from settings backups. Disconnect removes the saved token, relay URL, and bookmarks.</p>
+        <button id="instapaperConnect" type="submit">Connect Instapaper</button>
+      </form>
+      <div id="instapaperControls" hidden>
+        <label for="instapaperFolder">Folder to sync</label>
+        <div class="move-feed-field">
+          <select id="instapaperFolder"><option value="home">Home</option></select>
+          <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+        </div>
+        <p>Articles are fetched using Instapaper’s parser for offline reading. Marking read delays archiving in Instapaper while the undo notification is shown, then archives it automatically.</p>
+        <button id="instapaperSync" type="button">Sync and refresh</button>
+        <button id="instapaperStop" type="button" hidden>Stop sync</button>
+        <button id="instapaperDisconnect" type="button">Disconnect Instapaper</button>
+      </div>
+      <p id="instapaperOfflineCount" class="raindrop-offline-count" role="status" hidden></p>
+      <p id="instapaperStatus" role="status" aria-live="polite"></p>
+    </div>
+  </details>
 </section><section class="settings-section"><h3>Appearance</h3>
   <label for="pref-palette">Theme <span id="themeSummary"></span></label>
   <div class="move-feed-field">

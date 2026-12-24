@@ -274,7 +274,8 @@ test('connected account settings and Add Feed start collapsed while remaining se
 
   assert.match(settingsDialog,/id="newsBlurSettings"[^>]*data-connection="disconnected"/);
   assert.match(settingsDialog,/id="raindropSettings"[^>]*data-connection="disconnected"/);
-  assert.equal((settingsDialog.match(/class="account-status-dot"/g)||[]).length,4);
+  assert.match(settingsDialog,/id="instapaperSettings"[^>]*data-connection="disconnected"/);
+  assert.equal((settingsDialog.match(/class="account-status-dot"/g)||[]).length,5);
   assert.match(settingsDialog,/<div class="add-feed-actions">[\s\S]*?id="findFeedLink"[\s\S]*?id="pasteFeedUrl"[\s\S]*?<\/div>/);
 
   const selects=settingsDialog.match(/<select\b[^>]*>/g)||[];
