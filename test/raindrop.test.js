@@ -144,11 +144,12 @@ test('static host serves Raindrop assets, excludes Instapaper, and permits crede
   const server=createApp();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   try{
     const base='http://127.0.0.1:'+server.address().port,response=await fetch(base);
-    const html=await response.text();assert.match(html,/id="raindropCollection"/);assert.doesNotMatch(html,/instapaper/i);
+    const html=await response.text();assert.match(html,/id="raindropCollection"/);assert.match(html,/id="instapaperFolder"/);
     assert.match(response.headers.get('content-security-policy'),/connect-src 'self' https:/);assert.match(html,/connect-src 'self' https:/);
     for(const file of ['raindrop.js','raindrop-settings.js','article-reader.js','vendor/defuddle.js','vendor/defuddle-LICENSE.txt'])assert.equal((await fetch(base+'/'+file)).status,200);
-    assert.equal((await fetch(base+'/instapaper.js')).status,404);
-    const sw=await readFile(new URL('../public/sw.js',import.meta.url),'utf8');assert.match(sw,/'raindrop.js','raindrop-settings.js'/);assert.doesNotMatch(sw,/instapaper/);
+    assert.equal((await fetch(base+'/instapaper.js')).status,200);
+    assert.equal((await fetch(base+'/instapaper-settings.js')).status,200);
+    const sw=await readFile(new URL('../public/sw.js',import.meta.url),'utf8');assert.match(sw,/'raindrop.js','raindrop-settings.js'/);assert.match(sw,/'instapaper.js','instapaper-settings.js'/);
   }finally{await new Promise(resolve=>server.close(resolve));}
 });
 

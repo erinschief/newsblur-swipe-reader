@@ -63,3 +63,38 @@ export function raindropScopes(state){
       count:isRoot?(state.snapshot?.items.length||0):state.nested?(state.snapshot?.items||[]).filter(item=>ids.has(Number(item.collectionId))).length:null};
   });
 }
+
+export function instapaperStory(bookmark,folders=[]){
+  const escape=value=>String(value||'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+  const folderId=bookmark.folderId||'home';
+  const folderTitle=folders.find(row=>String(row.id)===String(folderId))?.title;
+  return {
+    source:'instapaper',
+    instapaperId:bookmark.id,
+    folderId,
+    story_hash:'instapaper:'+bookmark.id,
+    story_feed_id:'instapaper:'+folderId,
+    story_title:bookmark.title,
+    story_permalink:bookmark.url||'',
+    story_content:bookmark.description?'<p>'+escape(bookmark.description)+'</p>':'',
+    body:bookmark.article?.content,
+    story_authors:bookmark.article?.byline||bookmark.author||'',
+    story_timestamp:bookmark.pubtime||bookmark.time||0,
+    read_status:0,
+    publisher:folderTitle&&folderTitle!=='Inbox'?'Instapaper · '+folderTitle:'Instapaper',
+    articleReady:Boolean(bookmark.article?.content),
+    textFailed:Boolean(bookmark.articleFailed)
+  };
+}
+
+export function instapaperScopes(state){
+  if(!state.connected||!state.folderId)return [];
+  const folder=(state.folders||[]).find(row=>String(row.id)===String(state.folderId))||{id:'home',title:'Inbox'};
+  return [{
+    value:'instapaper',
+    title:folder.title==='Inbox'?'Instapaper':folder.title,
+    label:folder.title,
+    count:state.snapshot?.items.length||0
+  }];
+}
+
