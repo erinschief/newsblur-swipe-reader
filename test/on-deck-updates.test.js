@@ -392,6 +392,34 @@ test('linked article images show a bottom-right link button while keeping image 
   assert.equal(gifFrame.querySelector('button.image-link-button').dataset.imageLinkUrl,'https://example.com/gif-page');
 });
 
+test('newsletter feed title link opens floating #newsletterSenderPill with copy action instead of navigating',async()=>{
+  const app=await createAppContext();
+  const result=vm.runInContext(`(()=>{
+    feeds={'42':{feed_title:'Morning Brief',feed_address:'newsletter:123:brief@example.com',feed_link:'https://www.newsblur.com/newsletters/'}};
+    const story={story_hash:'42:abc',story_feed_id:'42',story_permalink:'https://www.newsblur.com/newsletters/story/42:abc',story_content:'<p>Hello</p>'};
+    const meta=document.createElement('div');
+    const byline=document.createElement('span');
+    fillStoryByline(meta,byline,story);
+    const link=byline.querySelector('a[data-newsletter-sender]');
+    content.append(link);
+    link.getBoundingClientRect=()=>({left:24,top:120,right:140,bottom:140,width:116,height:20});
+    const pill=document.getElementById('newsletterSenderPill');
+    pill.getBoundingClientRect=()=>({width:220,height:32});
+    const handled=navigateReaderLink(link);
+    return {
+      target:link.target,
+      handled,
+      pillHidden:pill.hidden,
+      label:document.getElementById('newsletterSenderLabel').textContent
+    };
+  })()`,app.context);
+  assert.equal(result.target,'_self');
+  assert.equal(result.handled,true);
+  assert.equal(result.pillHidden,false);
+  assert.equal(result.label,'brief@example.com');
+});
+
+
 
 
 
