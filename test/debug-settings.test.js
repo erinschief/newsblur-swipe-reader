@@ -302,7 +302,7 @@ test('connected account settings and Add Feed start collapsed while remaining se
   assert.doesNotMatch(settingsDialog,/id="offlineLimit"/);
 
   const debugSection=settingsDialog.match(/<h3>Debug<\/h3>[\s\S]*?<\/section>/)?.[0]||'';
-  for(const id of ['offlineStatus','offlineStorage','offlineStorageBreakdown','offlineStorage50Row','offlineStorage100Row','offlineStorage1000Row']){
+  for(const id of ['offlineStatus','offlineStorage','offlineStorageBreakdown','offlineStorage50Row','offlineStorage100Row','offlineStorage1000Row','accountStorageBreakdown','debugNewsBlurStats','debugInstapaperStats','debugRaindropStats']){
     assert.ok(debugSection.includes(`id="${id}"`),`Debug section should contain ${id}`);
   }
 

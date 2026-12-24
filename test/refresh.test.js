@@ -2881,3 +2881,39 @@ test('cleared NewsBlur deck shows hands graphic with bottom Instapaper bubble an
   assert.equal(r.get('count').textContent,'2');
 });
 
+test('Debug section reports per-account download sizes and success rates for NewsBlur, Instapaper, and Raindrop',async()=>{
+  const ipItems=[
+    {id:1,title:'IP 1',url:'https://example.com/1',description:'',author:'',time:1000,pubtime:null,folderId:'home',article:{content:'<p>'+'Instapaper body. '.repeat(40)+'</p>',byline:'',parser:'instapaper',parserVersion:'v2'}},
+    {id:2,title:'IP 2',url:'https://example.com/2',description:'',author:'',time:2000,pubtime:null,folderId:'home',article:{content:'<p>'+'Instapaper body. '.repeat(40)+'</p>',byline:'',parser:'instapaper',parserVersion:'v2'}},
+    {id:3,title:'IP 3',url:'https://example.com/3',description:'',author:'',time:3000,pubtime:null,folderId:'home',articleFailed:true}
+  ];
+  const rdItems=[
+    {id:10,title:'RD 1',link:'https://example.com/10',excerpt:'',tags:[],created:'',collectionId:5,article:{content:'<p>'+'Raindrop body. '.repeat(30)+'</p>',byline:'',parser:'defuddle',parserVersion:'0.19.13'}},
+    {id:11,title:'RD 2',link:'https://example.com/11',excerpt:'',tags:[],created:'',collectionId:5,articleFailed:true}
+  ];
+  const instapaperService={
+    state:()=>({connected:true,relayUrl:'https://relay.example.workers.dev',user:{id:42,name:'ip@example.com'},folders:[{id:'home',title:'Inbox'}],folderId:'home',snapshot:{account:42,folderId:'home',syncedAt:1000,items:ipItems},downloading:false})
+  };
+  const raindropService={
+    state:()=>({connected:true,user:{id:99,name:'rd@example.com'},collections:[{id:5,title:'Reading'}],collectionId:'5',nested:false,archiveId:'-99',snapshot:{account:99,collectionId:'5',nested:false,syncedAt:1000,items:rdItems},downloading:false})
+  };
+  const offlineBackend={
+    load:async()=>({
+      feeds:metadata(2).feeds,folders:metadata(2).folders,holds:[],pending:[],verifiedAt:1000,serial:1,
+      stories:[
+        {...story('A'),offlineReady:true,textFailed:false},
+        {...story('B'),offlineReady:false,textFailed:true}
+      ]
+    }),
+    save:async()=>{},clear:async()=>{},loadReadingStory:async()=>null,saveReadingStory:async()=>{}
+  };
+  const r=await reader({online:false,offlineBackend,instapaperService,raindropService});
+  await flush();
+  r.get('settings').open=true;
+  r.run('showOfflineStorage()');
+  assert.match(r.get('debugNewsBlurStats').textContent,/\d+(?:\.\d+)? (?:B|KB|MB) · 50% \(1\/2\)/);
+  assert.match(r.get('debugInstapaperStats').textContent,/\d+(?:\.\d+)? (?:B|KB|MB) · 67% \(2\/3\)/);
+  assert.match(r.get('debugRaindropStats').textContent,/\d+(?:\.\d+)? (?:B|KB|MB) · 50% \(1\/2\)/);
+});
+
+
