@@ -223,6 +223,28 @@ test('clipboard denial reveals manual entry and restoring a foreign public ID pr
   assert.match(s.get('backupStatus').textContent,/Disconnect the current NewsBlur account/);
 });
 
+test('Settings backup round-trips Instapaper relay URL, token, and folderId',async()=>{
+  const mem=()=>{const map=new Map();return {getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,String(v)),removeItem:k=>map.delete(k)};};
+  let copied='',restoredInstapaper=null;
+  const instapaperData={relayUrl:'https://ondeck-instapaper-relay.example.workers.dev',token:'ip-secret-token',folderId:'42'};
+  const exporter=await settings(mem(),{
+    clipboard:{writeText:async text=>{copied=text;}},
+    backup:{auth:{getClientId:()=>'',hasSession:()=>false,setClientId:()=>{}},getOfflineLimit:()=>'all',setOfflineLimit:()=>true,getInstapaper:()=>instapaperData}
+  });
+  await exporter.get('copyBackup').onclick();
+  assert.ok(copied.startsWith('ONDECK1:'));
+  assert.match(copied,/ondeck-instapaper-relay\.example\.workers\.dev/);
+  assert.match(copied,/ip-secret-token/);
+
+  const importer=await settings(mem(),{
+    clipboard:{readText:async()=>copied},
+    backup:{auth:{getClientId:()=>'',hasSession:()=>false,setClientId:()=>{}},getOfflineLimit:()=>'all',setOfflineLimit:()=>true,restoreInstapaper:data=>{restoredInstapaper=data;}}
+  });
+  await importer.get('restoreBackup').onclick();
+  assert.deepEqual({...restoredInstapaper},instapaperData);
+  assert.match(importer.get('backupStatus').textContent,/Instapaper settings restored\./);
+});
+
 test('connected account settings and Add Feed start collapsed while remaining settings stay expanded',async()=>{
   const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
   const settingsDialog=html.match(/<dialog id="settings"[\s\S]*?<\/dialog>/)?.[0]||'';
