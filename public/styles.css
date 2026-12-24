@@ -333,6 +333,8 @@ sup:has(> .footnote-reference) {
 }
 .selection-link-pill.is-copied .selection-link-icon { display: none; }
 .selection-link-pill.is-copied .selection-copied-icon { display: block; }
+.newsletter-sender-pill { gap: 8px; font-weight: 500; }
+.newsletter-sender-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) {
   .selection-link-pill { animation: none; }
 }
