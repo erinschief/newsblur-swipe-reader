@@ -42,7 +42,7 @@ class Element{
 const metadata=count=>({feeds:{1:{feed_title:'Fixture feed',active:true,nt:count}},folders:[{Fixture:[1]}]});
 const story=hash=>({story_hash:hash,story_feed_id:'1',story_title:'Story '+hash,story_timestamp:100,read_status:0,story_content:'<p>'+'Test article. '.repeat(100)+'</p>'});
 const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
-async function reader({demo=false,share,updating=false,offlineBackend,online=true,deviceStorage:providedStorage,animateCount=false,raindropService,DOMParser:CustomDOMParser,favoriteFolder='',undoClock}={}){
+async function reader({demo=false,share,updating=false,offlineBackend,online=true,deviceStorage:providedStorage,animateCount=false,raindropService,instapaperService,DOMParser:CustomDOMParser,favoriteFolder='',undoClock}={}){
   const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
   const trainingDialog=get('training');
   trainingDialog.showModal=()=>{trainingDialog.open=true;};
@@ -54,7 +54,7 @@ async function reader({demo=false,share,updating=false,offlineBackend,online=tru
   if(updating)page.fieldnotesUpdate={active:true,phase:'downloading',message:'Updating app…'};
   const storage=providedStorage||{getItem:()=>null,setItem:()=>{},removeItem:()=>{}},sessionValues=new Map();
   const session={getItem:key=>sessionValues.get(key)||null,setItem:(key,value)=>sessionValues.set(key,value),removeItem:key=>sessionValues.delete(key)};
-  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...(undoClock?{createUndoToast:options=>undo.createUndoToast({...options,...undoClock})}:{}),...offlineModule,...raindrop,...instapaper,...articleReader,bindRaindrop:args=>raindropService?{service:raindropService,refresh:()=>{},syncing:false}:raindrop.bindRaindrop(args),bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo,disconnect:async()=>{}}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,favoriteFolder:()=>favoriteFolder,updateFavoriteFolders:()=>{},connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createElementNS:(namespace,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:CustomDOMParser||class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,structuredClone,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
+  const context=vm.createContext({...logic,...library,...visibility,...deck,...motion,...gestures,...imageViewer,...training,...resume,...undo,...(undoClock?{createUndoToast:options=>undo.createUndoToast({...options,...undoClock})}:{}),...offlineModule,...raindrop,...instapaper,...articleReader,bindRaindrop:args=>raindropService?{service:raindropService,refresh:()=>{},syncing:false}:raindrop.bindRaindrop(args),bindInstapaper:args=>instapaperService?{service:instapaperService,refresh:()=>{},syncing:false}:instapaper.bindInstapaper(args),bindReturnTidy:options=>{tidyOptions=options;return motion.bindReturnTidy(options);},createOfflineLibrary:options=>offlineModule.createOfflineLibrary({...options,...(offlineBackend?{backend:offlineBackend}:{}),schedule:fn=>timers.push(fn),unschedule:()=>{}}),api,configureAuth:()=>{},createAuth:()=>({hasSession:()=>!demo,disconnect:async()=>{}}),initSettings:({onRetry,onArrowDirectionChange})=>{retry=onRetry;applyDirections=onArrowDirectionChange;return {arrowDirection:()=>arrowDirection,favoriteFolder:()=>favoriteFolder,updateFavoriteFolders:()=>{},connection:()=>{}};},window:page,document:{getElementById:get,querySelector:selector=>get(selector),createElement:tag=>{const node=new Element(tag);if(tag==='a')node.click=()=>{page.opened?.push([node.href,node.target,node.rel]);};return node;},createElementNS:(namespace,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),createDocumentFragment:()=>new Element(),addEventListener:(name,fn)=>{const before=documentHandlers[name];documentHandlers[name]=before?event=>{before(event);fn(event);}:fn;}},navigator:{onLine:online,share},location:{href:'https://reader.example/',assign:url=>{page.opened?.push([url,'_self']);}},localStorage:storage,sessionStorage:session,Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},Image:class{},DOMParser:CustomDOMParser||class{parseFromString(){return {body:{childNodes:[]}};}},URL,URLSearchParams,Event,Date,AbortController,DOMException,structuredClone,matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame:()=>{},setTimeout:(fn,delay)=>{fn.delay=delay;return timers.push(fn);},clearTimeout:()=>{},setInterval:()=>{},queueMicrotask});
   const countFrames=new Map();
   if(animateCount){
     let frame=0;
@@ -2836,3 +2836,48 @@ test('rapid mark-read swipes advance immediately while NewsBlur writes complete 
   assert.equal(r.run('readWrites.active'),false);
   assert.equal(r.run('unreadWrites.active'),false);
 });
+
+test('cleared NewsBlur deck shows hands graphic with bottom Instapaper bubble and isolates unread counts',async()=>{
+  const items=[
+    {id:101,title:'Instapaper One',url:'https://example.com/1',description:'First',author:'Alice',time:1000,pubtime:null,folderId:'home',article:{content:'<p>Body one</p>',byline:'Alice',parser:'instapaper',parserVersion:'v2'}},
+    {id:202,title:'Instapaper Two',url:'https://example.com/2',description:'Second',author:'Bob',time:2000,pubtime:null,folderId:'home',article:{content:'<p>Body two</p>',byline:'Bob',parser:'instapaper',parserVersion:'v2'}}
+  ];
+  const instapaperService={
+    state:()=>({connected:true,relayUrl:'https://relay.example.workers.dev',user:{id:42,name:'reader@example.com'},folders:[{id:'home',title:'Inbox'}],folderId:'home',snapshot:{account:42,folderId:'home',syncedAt:1000,items},downloading:false}),
+    async article(id){return items.find(i=>i.id===id).article;},
+    async sync(){return this.state();},
+    async refreshFolders(){return this.state();},
+    async removeLocal(id){const item=items.find(i=>i.id===id);items.splice(items.indexOf(item),1);return {item,account:42,folderId:'home'};},
+    async restoreLocal(record){items.unshift(record.item);return this.state();},
+    async archiveRemote(){}
+  };
+  const r=await reader({instapaperService});
+  r.requests[0].resolve(metadata(1));
+  await flush();
+  r.requests[1].resolve({stories:[story('A')],has_more:false});
+  await flush();
+
+  // While NewsBlur has unread stories, unread count shows only NewsBlur (1), not Instapaper (2).
+  assert.equal(r.title(),'Story A');
+  assert.equal(r.get('count').textContent,'1');
+
+  // Clear the last RSS story: middle-ground screen shows hands graphic, hides top All Unread arrow, and shows bottom Instapaper bubble.
+  await r.run("act('read',150)");
+  await flush();
+  assert.equal(r.get('feedRead').hidden,false);
+  assert.equal(r.get('stackClearedArt').hidden,false,'hands graphic should be visible when all RSS items are caught up');
+  assert.equal(r.get('feedRead').classList.contains('stack-cleared-shown'),true,'hands graphic should trigger fade-in class');
+  assert.equal(r.get('allUnreadButton').hidden,true,'top All Unread bubble should be hidden');
+  assert.equal(r.get('allUnreadNote').textContent,'','top All Unread label should be empty');
+  assert.equal(r.get('nextFeedButton').hidden,false,'bottom Instapaper bubble should be visible');
+  assert.equal(r.get('nextFeedName').textContent,'↑ Instapaper');
+  assert.equal(r.get('count').textContent,'0','unread count stays 0 for NewsBlur until entering Instapaper');
+
+  // Tapping the bottom bubble enters Instapaper and switches unread count to Instapaper (2).
+  r.get('nextFeedButton').onclick();
+  await flush();
+  assert.equal(r.run('selected'),'instapaper');
+  assert.equal(r.title(),'Instapaper One');
+  assert.equal(r.get('count').textContent,'2');
+});
+

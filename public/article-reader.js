@@ -81,7 +81,7 @@ export function instapaperStory(bookmark,folders=[]){
     story_authors:bookmark.article?.byline||bookmark.author||'',
     story_timestamp:bookmark.pubtime||bookmark.time||0,
     read_status:0,
-    publisher:folderTitle&&folderTitle!=='Home'?'Instapaper · '+folderTitle:'Instapaper',
+    publisher:folderTitle&&folderTitle!=='Inbox'?'Instapaper · '+folderTitle:'Instapaper',
     articleReady:Boolean(bookmark.article?.content),
     textFailed:Boolean(bookmark.articleFailed)
   };
@@ -89,10 +89,10 @@ export function instapaperStory(bookmark,folders=[]){
 
 export function instapaperScopes(state){
   if(!state.connected||!state.folderId)return [];
-  const folder=(state.folders||[]).find(row=>String(row.id)===String(state.folderId))||{id:'home',title:'Home'};
+  const folder=(state.folders||[]).find(row=>String(row.id)===String(state.folderId))||{id:'home',title:'Inbox'};
   return [{
     value:'instapaper',
-    title:folder.title==='Home'?'Instapaper':folder.title,
+    title:folder.title==='Inbox'?'Instapaper':folder.title,
     label:folder.title,
     count:state.snapshot?.items.length||0
   }];

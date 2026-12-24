@@ -254,12 +254,24 @@ test('connected account settings and Add Feed start collapsed while remaining se
     assert.ok(!raindropSection.includes(removed),`Raindrop should omit ${removed}`);
   }
 
+  assert.match(settingsDialog,/<h3 id="connectedAppsTitle">Connected Accounts<\/h3>/);
+
+  const instapaperTag=settingsDialog.match(/<details id="instapaperSettings"[^>]*>/)?.[0]||'';
+  assert.ok(instapaperTag,'Instapaper settings should be a <details> section');
+  assert.doesNotMatch(instapaperTag,/\bopen\b/,'Instapaper settings should start collapsed');
+
+  const instapaperSection=settingsDialog.match(/<details id="instapaperSettings"[\s\S]*?<\/details>/)?.[0]||'';
+  assert.match(instapaperSection,/<label for="instapaperFolder">Folder to sync<\/label>/);
+  assert.match(instapaperSection,/<select id="instapaperFolder"><option value="home">Inbox<\/option><\/select>/);
+  assert.match(instapaperSection,/<button id="instapaperSync" type="button">Sync and refresh<\/button>/);
+
   const newsBlurIndex=settingsDialog.indexOf('id="newsBlurSettings"');
   const newsBlurCloseIndex=settingsDialog.indexOf('</details>',newsBlurIndex);
   const addFeedIndex=settingsDialog.indexOf('id="addFeedSection"');
+  const instapaperIndex=settingsDialog.indexOf('id="instapaperSettings"');
   const raindropIndex=settingsDialog.indexOf('id="raindropSettings"');
   const appearanceIndex=settingsDialog.indexOf('<h3>Appearance</h3>');
-  assert.ok(newsBlurIndex<newsBlurCloseIndex&&newsBlurCloseIndex<addFeedIndex&&addFeedIndex<raindropIndex&&raindropIndex<appearanceIndex,'Add Feed should sit directly underneath NewsBlur, followed by Raindrop and the remaining settings');
+  assert.ok(newsBlurIndex<newsBlurCloseIndex&&newsBlurCloseIndex<addFeedIndex&&addFeedIndex<instapaperIndex&&instapaperIndex<raindropIndex&&raindropIndex<appearanceIndex,'Add Feed should sit directly underneath NewsBlur, followed by Instapaper, Raindrop, and the remaining settings');
 
   for(const heading of ['Appearance','Reading layout','Social embeds','Reading order','Debug','Settings backup']){
     assert.match(settingsDialog,new RegExp(`<section class="settings-section"[^>]*>\\s*<h3[^>]*>${heading}<\\/h3>`));

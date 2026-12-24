@@ -4534,7 +4534,9 @@ function onInstapaperChanged(state,{articles=false}={}){
     if(instapaperScopeKey!==ipScopeKey()){openInstapaper();return;}
     if(!busy&&!gestureActive){const current=stories[0]?.story_hash,byline=stories[0]?.publisher,title=stories[0]?.story_title;stories=ipStories();const pinned=stories.find(story=>story.story_hash===current);if(pinned)stories=[pinned,...stories.filter(story=>story!==pinned)];if(card.dataset.storyHash!==stories[0]?.story_hash||byline!==stories[0]?.publisher||title!==stories[0]?.story_title)render();else if(stories[0]){watchPreparedBody(stories[0]);renderNext();}}
   }
-  if(!articles)options();if(isInstapaperScope())updateRefresh();
+  if(!articles)options();
+  if(isInstapaperScope())updateRefresh();
+  else if(scopeRead())updateCompletion();
 }
 async function chooseRaindropScope(scope){
   const state=raindropState();if(!raindropScopes(state).some(row=>row.value===scope))return;
@@ -4563,7 +4565,9 @@ function openInstapaper(id){
   if(busy||gestureActive)return;
   const state=instapaperState();if(!state.connected||!state.folderId)return;
   syncController?.abort();syncController=null;syncing=false;syncAgain=false;scanningMore=false;
-  scopeEntryAnimation?.cancel();scopeEntryAnimation=null;pendingScopeEnter=null;clearScopeDial();
+  scopeEntryAnimation?.cancel();scopeEntryAnimation=null;
+  if(pendingScopeEnter?.scope!=='instapaper'){pendingScopeEnter=null;clearScopeDial();}
+  scopePreviewToken++;scopePreview=null;
   commitPendingUnfollow();
   commitPendingInstapaperArchive();
   undoToast?.clear(false);version++;selected='instapaper';scopeFeeds=[];instapaperScopeKey=ipScopeKey();completedScope=null;scopeChecked=Boolean(state.snapshot);issue='';prepared.clear();consumed.clear();deferred.clear();resume=null;
@@ -4760,9 +4764,16 @@ function allUnreadTarget(){
   if(selected==='all'||!menu.total)return null;
   return {value:'all',feeds:Object.keys(feeds).filter(id=>unreadCount(feeds[id])>0)};
 }
+function instapaperDeckTarget(){
+  if(isBookmarkScope()||menu.total>0)return null;
+  const state=instapaperState();
+  if(!state.connected||!state.folderId||!ipItems().length)return null;
+  return {value:'instapaper',title:'Instapaper',feeds:[]};
+}
 function completionDestination(direction){
   if(isBookmarkScope()){const target=allUnreadTarget();return direction==='up'&&target?{...target,title:'All Unread'}:null;}
-  return direction==='down'?allUnreadTarget():nextUnreadScope(rawFolders,feeds,selected);
+  if(direction==='down')return allUnreadTarget();
+  return nextUnreadScope(rawFolders,feeds,selected)||instapaperDeckTarget();
 }
 function updateCompletionLabels(
   target=scopeRead()?completionDestination('up'):null,
@@ -4774,25 +4785,26 @@ function updateCompletionLabels(
   $('nextFeedName').textContent=target?`${spatial?'↓':'↑'} ${target.title}`:'';
 }
 function updateCompletion(){
-  const complete=scopeRead(),target=complete?(isBookmarkScope()?completionDestination('up'):nextUnreadScope(rawFolders,feeds,selected)):null;
+  const complete=scopeRead(),target=complete?completionDestination('up'):null;
   const allTarget=complete&&!isBookmarkScope()?allUnreadTarget():null;
-  const allCleared=complete&&!target&&!allTarget;
+  const showHandsArt=complete&&!allTarget&&(!target||target.value==='instapaper');
   if(complete&&returnTidy?.active)returnTidy.cancel();
-  const feedReadEl=$('feedRead'),artEl=$('stackClearedArt'),wasAllCleared=Boolean(!feedReadEl.hidden&&artEl&&!artEl.hidden);
+  const feedReadEl=$('feedRead'),artEl=$('stackClearedArt'),wasHandsShown=Boolean(!feedReadEl.hidden&&artEl&&!artEl.hidden);
   stage.hidden=complete;feedReadEl.hidden=!complete;document.querySelector('footer').hidden=complete;status.hidden=complete;
-  if(artEl)artEl.hidden=!allCleared;
-  if(allCleared&&!wasAllCleared){
+  if(artEl)artEl.hidden=!showHandsArt;
+  if(showHandsArt&&!wasHandsShown){
     feedReadEl.classList.remove('stack-cleared-shown');
     void feedReadEl.offsetWidth;
     requestAnimationFrame(()=>{if(!feedReadEl.hidden&&(!artEl||!artEl.hidden))feedReadEl.classList.add('stack-cleared-shown');});
-  }else if(!allCleared){
+  }else if(!showHandsArt){
     feedReadEl.classList.remove('stack-cleared-shown');
   }
   $('feedReadTitle').textContent='Stack cleared';
   updateCompletionLabels(target,allTarget);
   $('allUnreadButton').hidden=!allTarget;
   $('nextFeedButton').hidden=!target;
-  const warmTarget=target||(!appUpdating&&stories.length===1&&scopeUnread()===1?nextUnreadScope(rawFolders,feeds,selected):null);
+  $('nextFeedButton').setAttribute?.('aria-label',target?.value==='instapaper'?'Open Instapaper':'Open next unread feed');
+  const warmTarget=target||(!appUpdating&&stories.length===1&&scopeUnread()===1?(nextUnreadScope(rawFolders,feeds,selected)||(!isBookmarkScope()&&menu.total===1&&instapaperState().connected&&ipItems().length?{value:'instapaper',title:'Instapaper',feeds:[]}:null)):null);
   if(!gestureActive&&(warmTarget||allTarget))warmNextScope(warmTarget||allTarget);
   if(!complete||!(target||allTarget)){$('scopePreview').hidden=true;}else paintScopePreview();
 }
@@ -4801,6 +4813,16 @@ function warmNextScope(target){
   const token=++scopePreviewToken,record={target,stories:[],ready:false,loading:true};scopePreview=record;
   Promise.resolve().then(async()=>{
     if(token!==scopePreviewToken||appUpdating)return;
+    if(target.value==='instapaper'){
+      record.stories=ipStories().slice(0,3);
+      await prepare(record.stories[0]);
+      if(token!==scopePreviewToken||appUpdating)return;
+      record.ready=true;record.loading=false;const targetContent=$('scopePreviewContent');targetContent.replaceChildren();
+      if(record.stories[0])fillStory(targetContent,record.stories[0]);
+      if(scopeRead()){locateScopePreview();paintScopePreview();}else sizeScopePreview();
+      prepare(record.stories[1]);
+      return;
+    }
     const favorite=unreadFavoriteFeeds(target.value),ids=favorite.length?favorite:target.feeds;
     let pool=demo?scopeStart(sample,target.feeds):localScopeStart(target.value,target.feeds);
     if(!pool.length&&!demo&&navigator.onLine&&!appUpdating){

@@ -110,7 +110,7 @@ export function bindInstapaper({
     return run('connect',async progress=>{
       await sync.connect(relayUrl,token);
       await sync.sync(progress);
-    },'Connected and synced Home.');
+    },'Connected and synced Inbox.');
   });
   $('instapaperDisconnect').addEventListener('click',()=>run('disconnect',async()=>{
     onDisconnect();

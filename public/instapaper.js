@@ -29,7 +29,7 @@ export function instapaperFolderOptions(folders){
     .filter(row=>Number.isSafeInteger(row?.id)&&row.id>0)
     .sort((a,b)=>(Number(a.position)||0)-(Number(b.position)||0)||String(a.title||'').localeCompare(String(b.title||'')))
     .map(row=>({id:String(row.id),title:String(row.title||'Untitled folder')}));
-  return [{id:'home',title:'Home'},...list];
+  return [{id:'home',title:'Inbox'},...list];
 }
 
 export function createInstapaperClient(relayUrl,token,{fetchImpl=fetch}={}){

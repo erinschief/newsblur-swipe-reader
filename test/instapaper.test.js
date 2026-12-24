@@ -41,14 +41,14 @@ test('relayBaseUrl normalizes trailing slashes and /api/2 and rejects insecure o
   assert.throws(()=>relayBaseUrl('not-a-url'), /relay URL/i);
 });
 
-test('instapaperFolderOptions prepends Home and sorts custom folders by position',()=>{
+test('instapaperFolderOptions prepends Inbox and sorts custom folders by position',()=>{
   const list=instapaperFolderOptions([
     {id:20,title:'Longreads',position:2},
     {id:10,title:'Tech',position:1},
     {id:-1,title:'Invalid',position:0}
   ]);
   assert.deepEqual(list,[
-    {id:'home',title:'Home'},
+    {id:'home',title:'Inbox'},
     {id:'10',title:'Tech'},
     {id:'20',title:'Longreads'}
   ]);
@@ -102,7 +102,7 @@ test('Instapaper sync connects, paginates, parses via Instapaper parser, and pre
   assert.equal(story.publisher,'Instapaper');
 
   const scopes=instapaperScopes(sync.state());
-  assert.deepEqual(scopes,[{value:'instapaper',title:'Instapaper',label:'Home',count:2}]);
+  assert.deepEqual(scopes,[{value:'instapaper',title:'Instapaper',label:'Inbox',count:2}]);
 
   // Resync preserves already-parsed article body when URL is unchanged.
   await sync.sync();
