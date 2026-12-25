@@ -181,6 +181,22 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
 
 .status-bar-backdrop { display: none; }
 
+/* Keep a solid surface behind the iOS status bar when scrolling articles,
+   without adding extra padding that lowers the header. */
+@media (display-mode: standalone) {
+  @supports (-webkit-touch-callout: none) {
+    .status-bar-backdrop {
+      display: block;
+      position: fixed;
+      inset: 0 0 auto;
+      height: max(8px, env(safe-area-inset-top, 0px));
+      background-color: var(--paper);
+      pointer-events: none;
+      z-index: 51;
+    }
+  }
+}
+
 .return-position-toast {
   top: calc(env(safe-area-inset-top, 0px) + 4px);
   bottom: auto;
