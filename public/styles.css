@@ -1429,6 +1429,10 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   transform:translateY(-12px);
   transition:opacity 1500ms cubic-bezier(.22,.61,.36,1) 1000ms, transform 1500ms cubic-bezier(.22,.61,.36,1) 1000ms;
 }
+.feed-read:has(.stack-cleared-art:not([hidden])) {
+  padding-top:12px;
+  padding-bottom:calc(var(--bottom-action-offset) + var(--cleared-bubble-size) + 112px);
+}
 .feed-read.stack-cleared-shown .stack-cleared-art {
   opacity:.9;
   transform:translateY(0);
