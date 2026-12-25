@@ -99,7 +99,11 @@ test('Instapaper sync connects, paginates, parses via Instapaper parser, and pre
   assert.equal(story.source,'instapaper');
   assert.equal(story.body,'<p>Clean Instapaper HTML body.</p>');
   assert.equal(story.articleReady,true);
-  assert.equal(story.publisher,'Instapaper');
+  assert.equal(story.publisher,'example.com');
+  assert.equal(instapaperStory({id:303,title:'WWW',url:'https://www.theverge.com/2026/story',author:'Jane'},sync.state().folders).publisher,'theverge.com');
+  assert.equal(instapaperStory({id:304,title:'Private',url:'',privateSource:'Newsletter',author:'Jane'},sync.state().folders).publisher,'Newsletter');
+  assert.equal(instapaperStory({id:305,title:'Note',url:'',privateSource:'',author:'Jane'},sync.state().folders).publisher,'');
+  assert.equal(instapaperStory({id:306,title:'IP',url:'',privateSource:'Instapaper',author:'Jane'},sync.state().folders).publisher,'');
 
   const scopes=instapaperScopes(sync.state());
   assert.deepEqual(scopes,[{value:'instapaper',title:'Instapaper',label:'Inbox',count:2}]);

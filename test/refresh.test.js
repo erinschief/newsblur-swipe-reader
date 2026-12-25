@@ -2878,7 +2878,44 @@ test('cleared NewsBlur deck shows hands graphic with bottom Instapaper bubble an
   await flush();
   assert.equal(r.run('selected'),'instapaper');
   assert.equal(r.title(),'Instapaper One');
+  assert.equal(r.get('cardContent').children.find(n=>n.className==='meta').children[0].textContent,'Alice · example.com');
   assert.equal(r.get('count').textContent,'2');
+});
+
+test('Instapaper card byline shows author then website without Instapaper and omits NewsBlur fallback when URL is absent',async()=>{
+  const items=[
+    {id:101,title:'With URL',url:'https://www.theverge.com/2026/story',description:'First',author:'',time:1000,pubtime:null,folderId:'home'},
+    {id:202,title:'Author Only',url:'',description:'Second',author:'Sam Writer',time:2000,pubtime:null,folderId:'home',article:{content:'<p>Body two</p>',byline:'Sam Writer',parser:'instapaper',parserVersion:'v2'}},
+    {id:303,title:'No Meta',url:'',description:'Third',author:'',time:3000,pubtime:null,folderId:'home',article:{content:'<p>Body three</p>',byline:'',parser:'instapaper',parserVersion:'v2'}}
+  ];
+  const instapaperService={
+    state:()=>({connected:true,relayUrl:'https://relay.example.workers.dev',user:{id:42,name:'reader@example.com'},folders:[{id:'home',title:'Inbox'}],folderId:'home',snapshot:{account:42,folderId:'home',syncedAt:1000,items},downloading:false}),
+    async article(id){
+      if(id===101)return {content:'<p>Parsed body</p>',byline:'Jane Reporter',privateSource:'',parser:'instapaper',parserVersion:'v2'};
+      return items.find(i=>i.id===id).article;
+    },
+    async sync(){return this.state();},
+    async refreshFolders(){return this.state();},
+    async removeLocal(id){const item=items.find(i=>i.id===id);items.splice(items.indexOf(item),1);return {item,account:42,folderId:'home'};},
+    async restoreLocal(record){items.unshift(record.item);return this.state();},
+    async archiveRemote(){}
+  };
+  const r=await reader({instapaperService});
+  r.requests[0].resolve(metadata(0));
+  await flush();
+
+  r.get('nextFeedButton').onclick();
+  await flush();
+  const byline=()=>r.get('cardContent').children.find(n=>n.className==='meta').children[0].textContent;
+  assert.equal(byline(),'Jane Reporter · theverge.com','should show parsed author then website hostname without www or Instapaper');
+
+  await r.run("act('read',150)");
+  await flush();
+  assert.equal(byline(),'Sam Writer','should show author only when bookmark has no URL');
+
+  await r.run("act('read',150)");
+  await flush();
+  assert.equal(byline(),'','should stay empty rather than showing Instapaper or NewsBlur when both author and website are absent');
 });
 
 test('Debug section reports per-account download sizes and success rates for NewsBlur, Instapaper, and Raindrop',async()=>{
