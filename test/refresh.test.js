@@ -2978,12 +2978,27 @@ test('NewsBlur takes priority over Instapaper when idle, waits while mid-article
   await flush();
   assert.equal(r.run('selected'),'instapaper','manual Instapaper selection should stay when no new NewsBlur items arrived');
 
-  // When a NEW NewsBlur item arrives (count increases to 3) while idle at top (scrollY=0), switch back to NewsBlur!
+  // When a NEW NewsBlur item arrives (count increases to 3) while idle at top (scrollY=0), delay the changeover so the user sees Instapaper first!
   r.run('window.scrollY=0;lastNewsBlurMetadata=0;refreshNewsBlurPicker()');
   await flush();
   r.requests.at(-1).resolve(metadata(3));
   await flush();
-  assert.equal(r.run('selected'),'all','new NewsBlur items should bring NewsBlur back when idle in Instapaper');
+  assert.equal(r.run('selected'),'instapaper','changeover should pause briefly before transitioning so the user sees which stack they are in');
+  const pendingTimer=r.run('instapaperSwitchTimer');
+  assert.ok(pendingTimer,'should schedule delayed Instapaper-to-NewsBlur changeover timer');
+
+  // If the user starts scrolling during the pause, cancel the changeover and stay in Instapaper.
+  r.run("window.scrollY=120;window.dispatchEvent(new Event('scroll'))");
+  assert.equal(r.run('instapaperSwitchTimer'),null,'scrolling during the return delay should cancel the pending changeover');
+
+  // Returning to the app while idle at top schedules the delayed changeover, which switches to NewsBlur once the delay elapses.
+  r.run('window.scrollY=0;foreground()');
+  assert.equal(r.run('selected'),'instapaper','foreground return should pause briefly on Instapaper before transitioning');
+  const fgTimer=r.run('instapaperSwitchTimer');
+  assert.ok(fgTimer,'foreground return should schedule the delayed changeover');
+  r.timers[fgTimer-1]();
+  await flush();
+  assert.equal(r.run('selected'),'all','once the return delay elapses, NewsBlur should transition in');
 });
 
 test('returning from viewing an Instapaper article source via edge swipe keeps the Instapaper article open even when NewsBlur has unread items',async()=>{
