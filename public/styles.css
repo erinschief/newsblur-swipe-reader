@@ -1013,6 +1013,28 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   object-fit:cover;
   border-radius:0;
 }
+.post-social-media[data-carousel="true"] .post-social-track {
+  aspect-ratio:var(--social-album-ratio, 4 / 3);
+  max-height:78vh;
+  overflow-y:hidden;
+  align-items:stretch;
+}
+.post-social-media[data-carousel="true"] .post-social-slide {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  height:100%;
+  min-height:0;
+  overflow:hidden;
+  background:var(--field);
+}
+.body .post-social-media[data-carousel="true"] .post-social-image {
+  width:100%;
+  height:100%;
+  max-width:100%;
+  max-height:100%;
+  object-fit:contain;
+}
 .post-social-kind {
   position:absolute;
   inset-inline-end:10px;
