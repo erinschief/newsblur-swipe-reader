@@ -4617,7 +4617,7 @@ function onInstapaperChanged(state,{articles=false}={}){
   if(isInstapaperScope()){
     if(!state.connected||!state.folderId){picker.value='all';picker.onchange();return;}
     if(instapaperScopeKey!==ipScopeKey()){openInstapaper();return;}
-    if(!busy&&!gestureActive){const current=stories[0]?.story_hash,byline=stories[0]?.publisher,title=stories[0]?.story_title;stories=ipStories();const pinned=stories.find(story=>story.story_hash===current);if(pinned)stories=[pinned,...stories.filter(story=>story!==pinned)];if(card.dataset.storyHash!==stories[0]?.story_hash||byline!==stories[0]?.publisher||title!==stories[0]?.story_title)render();else if(stories[0]){watchPreparedBody(stories[0]);renderNext();}}
+    if(!busy&&!gestureActive){const current=stories[0]?.story_hash,byline=stories[0]?.publisher,title=stories[0]?.story_title;stories=ipStories();const pinned=stories.find(story=>story.story_hash===current);if(pinned)stories=[pinned,...stories.filter(story=>story!==pinned)];if(card.dataset.storyHash!==stories[0]?.story_hash||byline!==stories[0]?.publisher||title!==stories[0]?.story_title)render();else if(stories[0]){refreshStoryByline(content,stories[0]);watchPreparedBody(stories[0]);renderNext();}}
   }
   if(!articles)options();
   if(isInstapaperScope())updateRefresh();
@@ -4702,7 +4702,7 @@ async function prepareInstapaperStory(story){
   let task=prepared.get(story.story_hash);if(task)return task;
   task=(async()=>{
     preparing++;
-    try{const article=await instapaperSettings.service.article(story.instapaperId);story.body=article.content;if(article.byline)story.story_authors=article.byline;story.articleReady=true;story.textFailed=false;}
+    try{const article=await instapaperSettings.service.article(story.instapaperId);story.body=article.content;if(article.byline)story.story_authors=article.byline;if(!story.publisher&&article.privateSource&&!/^instapaper$/i.test(article.privateSource))story.publisher=article.privateSource;story.articleReady=true;story.textFailed=false;}
     catch(error){story.textFailed=true;story.articleError=error.message;}
     finally{preparing--;window.dispatchEvent(new Event('fieldnotes:idle'));}
     return story;
@@ -5751,7 +5751,7 @@ function deactivateInlineVideos(root){
 }
 function fillStoryByline(meta,byline,story){
   const feed=feeds[story.story_feed_id]||{},author=articleAuthor(story,feed);
-  const title=feed.feed_title||story.publisher||'NewsBlur',homepage=feedHomepage(feed);
+  const title=feed.feed_title||(story.source==='instapaper'?(story.publisher||''):(story.publisher||'NewsBlur')),homepage=feedHomepage(feed);
   const sender=newsletterSenderAddress(story,feed);
   meta.dataset.byline=[author,title].filter(Boolean).join(storyDetailsSeparator);
   if(sender){
@@ -5925,8 +5925,11 @@ function renderNext(){
 }
 function refreshNextBody(next,body){
   Promise.all([prepare(next),discoverPublisherHeadline(next)]).then(()=>{
-    if(previewStory===next&&stories[1]===next&&bodyChanged(body,next))renderStoryBody(body,next);
-    if(previewStory===next&&stories[1]===next)loadArticleLead(next,body);
+    if(previewStory===next&&stories[1]===next){
+      refreshStoryByline(nextContent,next);
+      if(bodyChanged(body,next))renderStoryBody(body,next);
+      loadArticleLead(next,body);
+    }
     scheduleTextRetry();
   });
 }
@@ -5948,8 +5951,11 @@ function watchPreparedBody(s){
   const node=Array.from(content.children).find(child=>child.className==='body');
   if(node)hydrateVideoLinks(node);
   Promise.all([prepare(s),discoverPublisherHeadline(s)]).then(()=>{
-    if(stories[0]===s&&node&&bodyChanged(node,s)){pendingBody={story:s,node};flushPreparedBody();}
-    if(stories[0]===s&&node)loadArticleLead(s,node);
+    if(stories[0]===s){
+      refreshStoryByline(content,s);
+      if(node&&bodyChanged(node,s)){pendingBody={story:s,node};flushPreparedBody();}
+      if(node)loadArticleLead(s,node);
+    }
     scheduleTextRetry();
   });
 }

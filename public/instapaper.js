@@ -102,6 +102,7 @@ export function createInstapaperClient(relayUrl,token,{fetchImpl=fetch}={}){
         content:body,
         title:String(data.metadata?.title||''),
         byline:String(data.metadata?.author?.name||''),
+        privateSource:typeof data.metadata?.private_source==='string'?data.metadata.private_source.trim():'',
         words:Number.isFinite(data.content?.words)?data.content.words:null,
         paywalled:Boolean(data.content?.paywalled),
         parser:INSTAPAPER_PARSER,
@@ -351,6 +352,7 @@ export function createInstapaperSync({storage,cache=createInstapaperCache(),fetc
               url,
               description:String(row.description||''),
               author:typeof row.author==='string'?row.author:'',
+              privateSource:typeof row.private_source==='string'?row.private_source.trim():'',
               time:Number.isFinite(row.time)?row.time:0,
               pubtime:Number.isFinite(row.pubtime)?row.pubtime:null,
               folderId:row.folder_id===null||row.folder_id===undefined?'home':String(row.folder_id)
