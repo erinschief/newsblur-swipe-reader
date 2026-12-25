@@ -2986,6 +2986,56 @@ test('NewsBlur takes priority over Instapaper when idle, waits while mid-article
   assert.equal(r.run('selected'),'all','new NewsBlur items should bring NewsBlur back when idle in Instapaper');
 });
 
+test('returning from viewing an Instapaper article source via edge swipe keeps the Instapaper article open even when NewsBlur has unread items',async()=>{
+  const items=[
+    {id:101,title:'Instapaper Source',url:'https://example.com/source',description:'First',author:'Alice',time:1000,pubtime:null,folderId:'home',article:{content:'<p>Body one</p>',byline:'Alice',parser:'instapaper',parserVersion:'v2'}},
+    {id:202,title:'Instapaper Next',url:'https://example.com/next',description:'Second',author:'Bob',time:2000,pubtime:null,folderId:'home',article:{content:'<p>Body two</p>',byline:'Bob',parser:'instapaper',parserVersion:'v2'}}
+  ];
+  const instapaperService={
+    state:()=>({connected:true,relayUrl:'https://relay.example.workers.dev',user:{id:42,name:'reader@example.com'},folders:[{id:'home',title:'Inbox'}],folderId:'home',snapshot:{account:42,folderId:'home',syncedAt:1000,items},downloading:false}),
+    async article(id){return items.find(i=>i.id===id).article;},
+    async sync(){return this.state();},
+    async refreshFolders(){return this.state();},
+    async removeLocal(id){const item=items.find(i=>i.id===id);items.splice(items.indexOf(item),1);return {item,account:42,folderId:'home'};},
+    async restoreLocal(record){items.unshift(record.item);return this.state();},
+    async archiveRemote(){}
+  };
+  const storage=readingStorage();
+  const r=await reader({instapaperService,deviceStorage:storage});
+  r.requests[0].resolve(metadata(0));
+  await flush();
+
+  // Enter Instapaper at scrollY=0, then follow the article source URL (as edge swipe does).
+  r.get('nextFeedButton').onclick();
+  await flush();
+  assert.equal(r.run('selected'),'instapaper');
+  assert.equal(r.title(),'Instapaper Source');
+  r.run('window.scrollY=0');
+  r.run("followReaderUrl('https://example.com/source')");
+
+  // 1. Live-tab return while NewsBlur now has unread items: stay on the Instapaper article!
+  r.run('finishNavigationReturn();foreground()');
+  r.run('lastNewsBlurMetadata=0;refreshNewsBlurPicker()');
+  await flush();
+  r.requests.at(-1).resolve(metadata(2));
+  await flush();
+  assert.equal(r.run('selected'),'instapaper','returning from viewing an Instapaper article source must not switch away to NewsBlur');
+  assert.equal(r.title(),'Instapaper Source');
+
+  // 2. Cold-reload return (iOS purged the PWA tab while viewing the source): still stays on the Instapaper article!
+  const cold=await reader({instapaperService,deviceStorage:storage});
+  await flush();
+  const coldFeeds=cold.requests.find(req=>req.path==='feeds'&&!req.settled);
+  if(coldFeeds){coldFeeds.resolve(metadata(2));await flush();}
+  assert.equal(cold.run('selected'),'instapaper','cold-reloading after viewing an Instapaper article source must keep Instapaper open');
+  assert.equal(cold.title(),'Instapaper Source');
+
+  // 3. Once the user finishes and swipes the Instapaper article away, switch back to NewsBlur.
+  await r.run("act('read',150)");
+  await flush();
+  assert.equal(r.run('selected'),'all','swiping away the Instapaper article after returning should switch to NewsBlur');
+});
+
 test('solid status-bar-backdrop is restored for iOS standalone without adding extra header top padding',async()=>{
   const css=await readFile(new URL('../public/styles.css',import.meta.url),'utf8');
   const standaloneBlock=css.match(/@media \(display-mode: standalone\)\s*\{[\s\S]*?\n\}/)?.[0]||'';
