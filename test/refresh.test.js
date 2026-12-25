@@ -2918,6 +2918,81 @@ test('Instapaper card byline shows author then website without Instapaper and om
   assert.equal(byline(),'','should stay empty rather than showing Instapaper or NewsBlur when both author and website are absent');
 });
 
+test('NewsBlur takes priority over Instapaper when idle, waits while mid-article, switches on swipe away, and respects manual selection',async()=>{
+  const items=[
+    {id:101,title:'Instapaper One',url:'https://example.com/1',description:'First',author:'Alice',time:1000,pubtime:null,folderId:'home',article:{content:'<p>Body one</p>',byline:'Alice',parser:'instapaper',parserVersion:'v2'}},
+    {id:202,title:'Instapaper Two',url:'https://example.com/2',description:'Second',author:'Bob',time:2000,pubtime:null,folderId:'home',article:{content:'<p>Body two</p>',byline:'Bob',parser:'instapaper',parserVersion:'v2'}}
+  ];
+  const instapaperService={
+    state:()=>({connected:true,relayUrl:'https://relay.example.workers.dev',user:{id:42,name:'reader@example.com'},folders:[{id:'home',title:'Inbox'}],folderId:'home',snapshot:{account:42,folderId:'home',syncedAt:1000,items},downloading:false}),
+    async article(id){return items.find(i=>i.id===id).article;},
+    async sync(){return this.state();},
+    async refreshFolders(){return this.state();},
+    async removeLocal(id){const item=items.find(i=>i.id===id);items.splice(items.indexOf(item),1);return {item,account:42,folderId:'home'};},
+    async restoreLocal(record){items.unshift(record.item);return this.state();},
+    async archiveRemote(){}
+  };
+  const r=await reader({instapaperService});
+  r.requests[0].resolve(metadata(0));
+  await flush();
+
+  // 1. Enter Instapaper from cleared NewsBlur deck, scroll into the article (mid-read).
+  r.get('nextFeedButton').onclick();
+  await flush();
+  assert.equal(r.run('selected'),'instapaper');
+  assert.equal(r.title(),'Instapaper One');
+  r.run('window.scrollY=400');
+
+  // Background refresh discovers new unread NewsBlur items: stay on Instapaper article while mid-read.
+  r.run('lastNewsBlurMetadata=0;refreshNewsBlurPicker()');
+  await flush();
+  const feedsReq1=r.requests.at(-1);
+  assert.equal(feedsReq1.path,'feeds');
+  feedsReq1.resolve(metadata(2));
+  await flush();
+  assert.equal(r.run('selected'),'instapaper','must not interrupt an Instapaper article while scrolled mid-read');
+  assert.equal(r.title(),'Instapaper One');
+
+  // Swiping away the finished Instapaper article switches right back to NewsBlur All Unread.
+  await r.run("act('read',150)");
+  await flush();
+  assert.equal(r.run('selected'),'all','finishing an Instapaper article should switch back to NewsBlur when unread items exist');
+  for(const req of r.requests.filter(req=>req.path==='feeds'&&!req.settled))req.resolve(metadata(2));
+  await flush();
+  const nbStoriesReq=r.requests.findLast(req=>req.path.startsWith('stories?'));
+  assert.ok(nbStoriesReq,'should fetch NewsBlur stories after switching back to All Unread');
+  nbStoriesReq.resolve({stories:[story('Fresh1'),story('Fresh2')],has_more:false});
+  await flush();
+  assert.equal(r.title(),'Story Fresh1');
+
+  // 2. Manually pick Instapaper while NewsBlur already has 2 unread items: stay in Instapaper for that visit.
+  r.run("picker.value='instapaper';picker.onchange()");
+  await flush();
+  assert.equal(r.run('selected'),'instapaper');
+  assert.equal(r.title(),'Instapaper Two');
+
+  // Metadata refresh with the same 2 unread items does NOT bounce the user out of their manual Instapaper visit.
+  r.run('lastNewsBlurMetadata=0;refreshNewsBlurPicker()');
+  await flush();
+  r.requests.at(-1).resolve(metadata(2));
+  await flush();
+  assert.equal(r.run('selected'),'instapaper','manual Instapaper selection should stay when no new NewsBlur items arrived');
+
+  // When a NEW NewsBlur item arrives (count increases to 3) while idle at top (scrollY=0), switch back to NewsBlur!
+  r.run('window.scrollY=0;lastNewsBlurMetadata=0;refreshNewsBlurPicker()');
+  await flush();
+  r.requests.at(-1).resolve(metadata(3));
+  await flush();
+  assert.equal(r.run('selected'),'all','new NewsBlur items should bring NewsBlur back when idle in Instapaper');
+});
+
+test('solid status-bar-backdrop is restored for iOS standalone without adding extra header top padding',async()=>{
+  const css=await readFile(new URL('../public/styles.css',import.meta.url),'utf8');
+  const standaloneBlock=css.match(/@media \(display-mode: standalone\)\s*\{[\s\S]*?\n\}/)?.[0]||'';
+  assert.match(standaloneBlock,/\.status-bar-backdrop\s*\{[\s\S]*?position:\s*fixed[\s\S]*?background-color:\s*var\(--paper\)/,'should restore solid fixed status-bar-backdrop');
+  assert.doesNotMatch(standaloneBlock,/\.app-header|\.settings-header/,'should not lower the app or settings header with extra standalone padding');
+});
+
 test('Debug section reports per-account download sizes and success rates for NewsBlur, Instapaper, and Raindrop',async()=>{
   const ipItems=[
     {id:1,title:'IP 1',url:'https://example.com/1',description:'',author:'',time:1000,pubtime:null,folderId:'home',article:{content:'<p>'+'Instapaper body. '.repeat(40)+'</p>',byline:'',parser:'instapaper',parserVersion:'v2'}},

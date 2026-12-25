@@ -222,3 +222,27 @@ export function riseStack(stage,{fromY,reducedMotion=false}){
   const animation=stage.animate([{transform:`translate3d(0,${fromY}px,0)`},{transform:'translate3d(0,0,0)'}],{...scopeEntryTiming,fill:'both'});
   return {finished:animation.finished.catch(()=>{}),cancel:()=>animation.cancel()};
 }
+
+export function exitStack(stage,{toY,reducedMotion=false}){
+  if(reducedMotion||!stage?.animate||!toY||stage.hidden||!stage.getBoundingClientRect||!stage.cloneNode)return {finished:Promise.resolve(),cancel:()=>{}};
+  const rect=stage.getBoundingClientRect();
+  if(!rect||rect.height<=0||rect.width<=0)return {finished:Promise.resolve(),cancel:()=>{}};
+  const doc=stage.ownerDocument;
+  const ghost=stage.cloneNode(true);
+  if(ghost.removeAttribute)ghost.removeAttribute('id');
+  for(const node of ghost.querySelectorAll?.('[id]')||[])node.removeAttribute('id');
+  ghost.className=(ghost.className?ghost.className+' ':'')+'stack-exit-ghost';
+  ghost.setAttribute?.('aria-hidden','true');
+  ghost.style.position='fixed';
+  ghost.style.top=rect.top+'px';
+  ghost.style.left=rect.left+'px';
+  ghost.style.width=rect.width+'px';
+  ghost.style.height=rect.height+'px';
+  ghost.style.margin='0';
+  ghost.style.pointerEvents='none';
+  ghost.style.zIndex='3';
+  doc.body.append(ghost);
+  const animation=ghost.animate([{transform:'translate3d(0,0,0)',opacity:1},{transform:`translate3d(0,${toY}px,0)`,opacity:0}],{...scopeEntryTiming,fill:'forwards'});
+  const cancel=()=>{animation.cancel();ghost.remove();};
+  return {finished:animation.finished.catch(()=>{}).finally(cancel),cancel};
+}

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {swipeAway,swipeTransform,tuckUnderDeck,cardFrame,riseStack,bindStackCount} from '../public/motion.js';
+import {swipeAway,swipeTransform,tuckUnderDeck,cardFrame,riseStack,exitStack,bindStackCount} from '../public/motion.js';
 import {deckLayout,paperTransform} from '../public/deck.js';
 import {commitAction} from '../public/logic.js';
 
@@ -83,6 +83,34 @@ test('large vertical releases start departure and bottom insertion at the full d
 test('a next-folder deck continues upward from its release offset without a fade or bounce',async()=>{
  let frames,options,cancelled=false;const motion=riseStack({animate:(f,o)=>{frames=f;options=o;return {finished:Promise.resolve(),cancel:()=>cancelled=true};}},{fromY:420});assert.equal(frames[0].transform,'translate3d(0,420px,0)');assert.equal(frames[1].transform,'translate3d(0,0,0)');assert.equal(options.duration,320);assert.equal(frames.some(frame=>'opacity'in frame),false);await motion.finished;motion.cancel();assert.equal(cancelled,true);
  await riseStack({animate:()=>assert.fail()},{fromY:420,reducedMotion:true}).finished;await riseStack({animate:()=>assert.fail()},{fromY:0}).finished;
+});
+
+test('exitStack animates a cloned stack vertically offscreen and removes it on completion',async()=>{
+  let frames,options,removed=false,appended=null,strippedIds=0;
+  const ghost={
+    className:'stage',style:{},
+    removeAttribute(name){if(name==='id')strippedIds++;},
+    querySelectorAll(){return [{removeAttribute(name){if(name==='id')strippedIds++;}}];},
+    setAttribute(){},
+    animate(f,o){frames=f;options=o;return {finished:Promise.resolve(),cancel(){}};},
+    remove(){removed=true;}
+  };
+  const stage={
+    hidden:false,
+    animate(){},
+    getBoundingClientRect:()=>({top:120,left:20,width:350,height:600}),
+    cloneNode:()=>ghost,
+    ownerDocument:{body:{append(node){appended=node;}}}
+  };
+  const motion=exitStack(stage,{toY:-800});
+  assert.equal(appended,ghost);
+  assert.equal(strippedIds,2);
+  assert.equal(frames[0].transform,'translate3d(0,0,0)');
+  assert.equal(frames[1].transform,'translate3d(0,-800px,0)');
+  assert.equal(options.duration,320);
+  await motion.finished;
+  assert.equal(removed,true);
+  await exitStack(stage,{toY:-800,reducedMotion:true}).finished;
 });
 
 function stackCountTest(){
