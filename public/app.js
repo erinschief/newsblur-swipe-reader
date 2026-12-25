@@ -93,7 +93,7 @@ let offlineDownloading=false,offlineDownloadAgain=false,offlineScan=null,offline
 let imageSizes=new Map(),measuringImages=false,unreadRevision=0;
 const scopeDialDragLimit=.8;
 let scopeDial=null;
-let completedScope=null,completionPull=0,completionTarget=null,completionDirection='up',scopePreview=null,scopePreviewToken=0,scopePreviewTop=0,pendingScopeEnter=null,scopeEntryAnimation=null,scopeExitAnimation=null,scopePreviewHideTimer=null,instapaperManualBaseline=null;
+let completedScope=null,completionPull=0,completionTarget=null,completionDirection='up',scopePreview=null,scopePreviewToken=0,scopePreviewTop=0,pendingScopeEnter=null,scopeEntryAnimation=null,scopeExitAnimation=null,scopePreviewHideTimer=null,instapaperManualBaseline=null,instapaperBrowserReturnHash=null;
 let deckPose=deckLayout(0),previewStory=null,pendingBody=null;
 let issue='',lastSync=0,dx=0,dy=0,pullDistance=0,dragAxis='horizontal',frame=0,paperHeight=800,pullAnchor=0,topAnchor=0,horizontalAnchor=0,deckTurn=0;
 let paintedCardY=0;
@@ -4635,6 +4635,7 @@ function instapaperReadingInProgress(){
   if(!isInstapaperScope())return false;
   if(card.dataset.storyHash&&card.dataset.storyHash===stories[0]?.story_hash){
     if(window.scrollY>0||pendingReadingScroll?.y>0)return true;
+    if(instapaperBrowserReturnHash&&instapaperBrowserReturnHash===stories[0].story_hash)return true;
     const saved=instapaperSavedReading();
     if(saved&&(!saved.hash||saved.hash===stories[0].story_hash))return true;
   }
@@ -4656,6 +4657,7 @@ function canAutoSwitchFromInstapaper(){
 function switchFromInstapaperToNewsBlur({animate=true,animateExit=true}={}){
   if(!isInstapaperScope()||demo||!auth.hasSession())return false;
   instapaperManualBaseline=null;
+  instapaperBrowserReturnHash=null;
   if(animate)prepareScopeTransition(selected,'all',{direction:'down',animateExit});
   picker.value='all';
   picker.onchange();
@@ -6569,6 +6571,7 @@ async function act(action,releaseDx=0,motion={}){
       defer:async()=>{
         await departure.finished;stories=initialFavoriteOrder(sendToBottom(stories,deferred,consumed),selected);deckTurn++;
         if(resume?.hash===s.story_hash)resume=null;
+        if(instapaperBrowserReturnHash===s.story_hash)instapaperBrowserReturnHash=null;
         if(loadReadingPosition(deviceStorage)?.browserReturn)clearReadingPosition(deviceStorage);
         scrollReaderTo(0);readerStatus(stories.length===1?'Only one unread card remains in this scope. Kept unread.':s.source==='raindrop'?'Sent to the bottom. Kept in your Raindrop collection.':s.source==='instapaper'?'Sent to the bottom. Kept in your Instapaper folder.':'Sent to the bottom. Kept unread in NewsBlur.',true);
       },
@@ -6593,6 +6596,7 @@ async function act(action,releaseDx=0,motion={}){
         // The previous card's scroll reset can finish after the next card renders.
         suppressReturnAfterRead=true;
         if(loadReadingPosition(deviceStorage)?.hash===s.story_hash)clearReadingPosition(deviceStorage);
+        if(instapaperBrowserReturnHash===s.story_hash)instapaperBrowserReturnHash=null;
         if(resume?.hash===s.story_hash)resume=null;deferred.delete(s.story_hash);stories=stories.filter(item=>item.story_hash!==s.story_hash);prepared.delete(s.story_hash);
         const feed=feeds[s.story_feed_id],bucket=storyScore(s)>0?'ps':'nt';if(feed)feed[bucket]=Math.max(0,Number(feed[bucket]||0)-1);
         stories=initialFavoriteOrder(stories,selected);
@@ -6878,6 +6882,7 @@ function navigateReaderLink(link){
 }
 function saveReaderNavigation(){
   // Save before Safari can hide the page or reset its scroll offset.
+  if(isInstapaperScope()&&stories[0]?.story_hash)instapaperBrowserReturnHash=stories[0].story_hash;
   const position=checkpointReadingPosition({browserReturn:true});
   if(!position)return;
   liveReadingPosition=position;
@@ -6920,16 +6925,19 @@ function storyCheckpointKey(story){
 function checkpointReadingPosition({browserReturn=false}={}){
   if($('settings')?.open)return null;
   const story=stories[0];
-  if(isBookmarkStory(story))return null;
   if(!story||story.ephemeralDebug||busy||dragging||navigationInProgress||returningHome||card.dataset.storyHash!==story.story_hash)return null;
+  if(story.source==='raindrop')return null;
   if(resume?.hash&&resume.hash!==story.story_hash&&!resume.positionRestored)return null;
   const pending=pendingReadingScroll?.hash===story.story_hash;
   const scrollY=pending?Math.max(0,pendingReadingScroll.y):Math.max(0,window.scrollY);
   const position={hash:story.story_hash,scope:selected,scrollY,createdAt:Date.now(),authenticated:!demo,deckTurn,
     consumedDemo:demo?[...consumed]:[],deferred:[...deferred]};
-  if(browserReturn)position.browserReturn=true;
+  const existingSaved=loadReadingPosition(deviceStorage);
+  const keepBrowserReturn=browserReturn||Boolean(existingSaved?.browserReturn&&existingSaved.scope===selected&&existingSaved.hash===story.story_hash);
+  if(keepBrowserReturn)position.browserReturn=true;
   saveReadingPosition(deviceStorage,position,0);
-  const following=selected!=='all'||browserReturn||deferred.size>0?stories.slice(1,4):[];
+  if(story.source==='instapaper')return position;
+  const following=selected!=='all'||keepBrowserReturn||deferred.size>0?stories.slice(1,4):[];
   const stateKey=storyCheckpointKey(story);
   const queueKey=JSON.stringify(following.map(storyCheckpointKey));
   if(!demo&&(checkpointStory!==story||checkpointBody!==stateKey||checkpointQueue!==queueKey)){
