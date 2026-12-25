@@ -105,9 +105,11 @@ test('exitStack animates a cloned stack vertically offscreen and removes it on c
   const motion=exitStack(stage,{toY:-800});
   assert.equal(appended,ghost);
   assert.equal(strippedIds,2);
+  assert.equal(frames.length,3);
   assert.equal(frames[0].transform,'translate3d(0,0,0)');
-  assert.equal(frames[1].transform,'translate3d(0,-800px,0)');
-  assert.equal(options.duration,320);
+  assert.equal(frames[1].transform,'translate3d(0,14px,0)');
+  assert.equal(frames[2].transform,'translate3d(0,-800px,0)');
+  assert.equal(options.duration,560);
   await motion.finished;
   assert.equal(removed,true);
   await exitStack(stage,{toY:-800,reducedMotion:true}).finished;

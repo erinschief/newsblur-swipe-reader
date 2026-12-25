@@ -209,6 +209,7 @@ export function bindReturnTidy({page,document,canPlay,createEffect,onIdle=()=>{}
 }
 
 export const scopeEntryTiming={duration:320,easing:'cubic-bezier(.2,.7,.3,1)'};
+export const scopeChangeTiming={duration:560,easing:'cubic-bezier(.22,.61,.36,1)'};
 
 export function scopeTitlePose(index,position){
   const angle=(index-position)*42;
@@ -217,13 +218,13 @@ export function scopeTitlePose(index,position){
 }
 
 // The next stack continues from the preview's release position.
-export function riseStack(stage,{fromY,reducedMotion=false}){
+export function riseStack(stage,{fromY,reducedMotion=false,timing=scopeEntryTiming}){
   if(reducedMotion||!stage.animate||fromY===0)return {finished:Promise.resolve(),cancel:()=>{}};
-  const animation=stage.animate([{transform:`translate3d(0,${fromY}px,0)`},{transform:'translate3d(0,0,0)'}],{...scopeEntryTiming,fill:'both'});
+  const animation=stage.animate([{transform:`translate3d(0,${fromY}px,0)`},{transform:'translate3d(0,0,0)'}],{...timing,fill:'both'});
   return {finished:animation.finished.catch(()=>{}),cancel:()=>animation.cancel()};
 }
 
-export function exitStack(stage,{toY,reducedMotion=false}){
+export function exitStack(stage,{toY,reducedMotion=false,timing=scopeChangeTiming}){
   if(reducedMotion||!stage?.animate||!toY||stage.hidden||!stage.getBoundingClientRect||!stage.cloneNode)return {finished:Promise.resolve(),cancel:()=>{}};
   const rect=stage.getBoundingClientRect();
   if(!rect||rect.height<=0||rect.width<=0)return {finished:Promise.resolve(),cancel:()=>{}};
@@ -242,7 +243,12 @@ export function exitStack(stage,{toY,reducedMotion=false}){
   ghost.style.pointerEvents='none';
   ghost.style.zIndex='3';
   doc.body.append(ghost);
-  const animation=ghost.animate([{transform:'translate3d(0,0,0)',opacity:1},{transform:`translate3d(0,${toY}px,0)`,opacity:0}],{...scopeEntryTiming,fill:'forwards'});
+  const dip=toY>0?22:14;
+  const animation=ghost.animate([
+    {transform:'translate3d(0,0,0)',opacity:1,offset:0,easing:'cubic-bezier(.22,.61,.36,1)'},
+    {transform:`translate3d(0,${dip}px,0)`,opacity:1,offset:.26,easing:'cubic-bezier(.4,0,.2,1)'},
+    {transform:`translate3d(0,${toY}px,0)`,opacity:0,offset:1}
+  ],{...timing,fill:'forwards'});
   const cancel=()=>{animation.cancel();ghost.remove();};
   return {finished:animation.finished.catch(()=>{}).finally(cancel),cancel};
 }

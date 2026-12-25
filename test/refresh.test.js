@@ -3058,6 +3058,34 @@ test('solid status-bar-backdrop is restored for iOS standalone without adding ex
   assert.doesNotMatch(standaloneBlock,/\.app-header|\.settings-header/,'should not lower the app or settings header with extra standalone padding');
 });
 
+test('multi-image social carousels size to the first image aspect ratio and fit other images with object-fit: contain',async()=>{
+  const css=await readFile(new URL('../public/styles.css',import.meta.url),'utf8');
+  assert.match(css,/\.post-social-media\[data-carousel="true"\]\s+\.post-social-track\s*\{[\s\S]*?aspect-ratio:\s*var\(--social-album-ratio/);
+  assert.match(css,/\.body\s+\.post-social-media\[data-carousel="true"\]\s+\.post-social-image\s*\{[\s\S]*?object-fit:\s*contain/);
+
+  const r=await reader({demo:true});
+  await flush();
+  const result=r.run(`(()=>{
+    const media=buildSocialMedia([
+      {src:'https://pbs.twimg.com/media/horiz.jpg',alt:'Horizontal'},
+      {src:'https://pbs.twimg.com/media/vert.jpg',alt:'Vertical'}
+    ],'X','https://x.com/test/status/1');
+    const track=media.children[0];
+    const firstImg=track.children[0].children[0];
+    const secondImg=track.children[1].children[0];
+    secondImg.naturalWidth=900;secondImg.naturalHeight=1600;
+    secondImg.handlers.load?.({});
+    const afterSecond=media.dataset.albumRatio||'';
+    firstImg.naturalWidth=1600;firstImg.naturalHeight=1000;
+    firstImg.handlers.load?.({});
+    return {afterSecond,afterFirst:media.dataset.albumRatio||'',firstLoading:firstImg.loading,secondLoading:secondImg.loading};
+  })()`);
+  assert.equal(result.afterSecond,'','a taller second image must not dictate the carousel aspect ratio');
+  assert.equal(result.afterFirst,'1600/1000','the carousel aspect ratio should lock to the first image dimensions');
+  assert.equal(result.firstLoading,'eager');
+  assert.equal(result.secondLoading,'lazy');
+});
+
 test('Debug section reports per-account download sizes and success rates for NewsBlur, Instapaper, and Raindrop',async()=>{
   const ipItems=[
     {id:1,title:'IP 1',url:'https://example.com/1',description:'',author:'',time:1000,pubtime:null,folderId:'home',article:{content:'<p>'+'Instapaper body. '.repeat(40)+'</p>',byline:'',parser:'instapaper',parserVersion:'v2'}},
