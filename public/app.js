@@ -4876,13 +4876,24 @@ function updateCompletion(){
   const allTarget=complete&&!isBookmarkScope()?allUnreadTarget():null;
   const showHandsArt=complete&&!allTarget&&(!target||target.value==='instapaper');
   if(complete&&returnTidy?.active)returnTidy.cancel();
-  const feedReadEl=$('feedRead'),artEl=$('stackClearedArt'),wasHandsShown=Boolean(!feedReadEl.hidden&&artEl&&!artEl.hidden);
+  const feedReadEl=$('feedRead'),artEl=$('stackClearedArt');
+  const artWasHidden=Boolean(!artEl||artEl.hidden||artEl.hasAttribute?.('hidden'));
+  const wasHandsShown=Boolean(!feedReadEl.hidden&&!artWasHidden);
   stage.hidden=complete;feedReadEl.hidden=!complete;document.querySelector('footer').hidden=complete;status.hidden=complete;
-  if(artEl)artEl.hidden=!showHandsArt;
+  if(artEl){
+    artEl.hidden=!showHandsArt;
+    if(showHandsArt)artEl.removeAttribute?.('hidden');
+    else artEl.setAttribute?.('hidden','');
+  }
   if(showHandsArt&&!wasHandsShown){
     feedReadEl.classList.remove('stack-cleared-shown');
     void feedReadEl.offsetWidth;
-    requestAnimationFrame(()=>{if(!feedReadEl.hidden&&(!artEl||!artEl.hidden))feedReadEl.classList.add('stack-cleared-shown');});
+    requestAnimationFrame(()=>{
+      requestAnimationFrame(()=>{
+        const artStillHidden=Boolean(artEl&&(artEl.hidden||artEl.hasAttribute?.('hidden')));
+        if(!feedReadEl.hidden&&!artStillHidden)feedReadEl.classList.add('stack-cleared-shown');
+      });
+    });
   }else if(!showHandsArt){
     feedReadEl.classList.remove('stack-cleared-shown');
   }
