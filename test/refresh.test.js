@@ -3095,6 +3095,27 @@ test('multi-image social carousels size to the first image aspect ratio and fit 
   assert.equal(result.secondLoading,'lazy');
 });
 
+test('messy stack on launch plays within 500ms of opening and is skipped if stories arrive later',async()=>{
+  const late=await reader();
+  let latePlays=0;
+  late.run('returnTidy={play(){globalThis.__latePlays=(globalThis.__latePlays||0)+1;},cancel(){},active:false};coldTidyOpenedAt=Date.now()-501');
+  late.requests[0].resolve(metadata(2));
+  await flush();
+  late.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});
+  await flush();
+  latePlays=late.run('globalThis.__latePlays||0');
+  assert.equal(latePlays,0,'messy stack must not appear if cards arrive more than 500ms after launch');
+  assert.equal(late.run('coldTidyPending'),false,'expired cold tidy should be cleared until the next return');
+
+  const timely=await reader();
+  timely.run('returnTidy={play(){globalThis.__timelyPlays=(globalThis.__timelyPlays||0)+1;},cancel(){},active:false};coldTidyOpenedAt=Date.now()-100');
+  timely.requests[0].resolve(metadata(2));
+  await flush();
+  timely.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});
+  await flush();
+  assert.equal(timely.run('globalThis.__timelyPlays||0'),1,'messy stack should play when cards are ready within 500ms of launch');
+});
+
 test('Debug section reports per-account download sizes and success rates for NewsBlur, Instapaper, and Raindrop',async()=>{
   const ipItems=[
     {id:1,title:'IP 1',url:'https://example.com/1',description:'',author:'',time:1000,pubtime:null,folderId:'home',article:{content:'<p>'+'Instapaper body. '.repeat(40)+'</p>',byline:'',parser:'instapaper',parserVersion:'v2'}},
