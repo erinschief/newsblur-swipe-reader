@@ -1857,16 +1857,21 @@ main.pre-triage-blurred,
 
 .pre-triage-skip-wrap {
   position: absolute;
-  right: 18px;
+  right: 16px;
   bottom: calc(max(10px, env(safe-area-inset-bottom, 0px)) + var(--reader-viewport-gap, 0px));
   z-index: 65;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+}
+.pre-triage-skip-btn {
+  width: 58px;
+  height: 58px;
+  min-height: 58px;
 }
 .pre-triage-skip-label {
-  font: normal 11px/1.1 Arial, sans-serif;
+  font: normal 12px/1.1 Arial, sans-serif;
   color: var(--ink);
   opacity: .78;
   white-space: nowrap;
