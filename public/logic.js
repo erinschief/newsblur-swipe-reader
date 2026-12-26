@@ -66,11 +66,16 @@ function proxiedArticleImage(url){
     source=url.pathname.match(/^\/image\/fetch\/[^/]+\/(.+)$/)?.[1];
   }else if(url.hostname==='imageproxy.newsblur.com'){
     source=url.pathname.match(/^\/(?:[^/]+,)?sc,s[\w-]{43}(?:=|%3D)\/(.+)$/i)?.[1];
+  }else if(/^\/_next\/image\/?$/i.test(url.pathname)&&url.searchParams.get('url')){
+    source=url.searchParams.get('url');
+  }else if(/^\/_image\/?$/i.test(url.pathname)&&url.searchParams.get('href')){
+    source=url.searchParams.get('href');
   }
   if(!source)return null;
   try{
     // An unescaped target carries its query in the outer URL.
-    const original=new URL(/^https?:\/\//i.test(source)?source+url.search:decodeURIComponent(source));
+    const decoded=/^https?:\/\//i.test(source)?source+url.search:decodeURIComponent(source);
+    const original=new URL(decoded,url.origin);
     return ['http:','https:'].includes(original.protocol)&&!original.username&&!original.password?original:null;
   }catch{return null;}
 }

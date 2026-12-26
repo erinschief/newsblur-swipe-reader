@@ -5702,6 +5702,26 @@ function removeLeadingPublicationDate(doc,story){
     }
   }
 }
+function removeLeadingDuplicateTitle(doc,story){
+  const storyTitle=decodeStoryTitle(story?.story_title||'',document).replace(/\s+/g,' ').trim().toLowerCase();
+  if(!storyTitle)return;
+  const norm=value=>value.replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/\s+/g,' ').trim().toLowerCase();
+  const target=norm(storyTitle);
+  const children=Array.from(doc.body?.children||[]);
+  for(const child of children.slice(0,4)){
+    if(doc.body?.contains&&!doc.body.contains(child))continue;
+    if(child.matches?.('h1,h2')&&!child.querySelector?.('img,a[href]')){
+      if(norm(child.textContent||'')===target){child.remove();return;}
+    }
+    const innerHeading=child.matches?.('header,article,section,div')?child.querySelector?.('h1,h2'):null;
+    if(innerHeading&&!innerHeading.querySelector?.('img,a[href]')&&norm(innerHeading.textContent||'')===target){
+      innerHeading.remove();
+      if(!child.textContent.trim()&&!child.querySelector?.('img,figure,video,iframe'))child.remove();
+      return;
+    }
+    if(child.matches?.('p')&&!child.querySelector?.('img')&&(child.textContent||'').trim().length>40)break;
+  }
+}
 function trimLexOnTechPage(doc,base){
   const url=webUrl(base);
   if(!url||!['lexontech.org','www.lexontech.org'].includes(url.hostname))return;
@@ -5960,6 +5980,7 @@ function renderStoryBody(body,story){
   const edit=!state.view&&!state.kind&&!isBookmarkStory(story)?doc=>{
     trimLexOnTechPage(doc,base);
     const joined=state.html!==story.story_content&&appendArticleContinuation(doc,story.story_content);
+    removeLeadingDuplicateTitle(doc,story);
     removeLeadingPublicationDate(doc,story);
     promoteOpeningCitation(doc,base);
     return joined;
@@ -5985,9 +6006,23 @@ function renderStoryBody(body,story){
     viewButton.setAttribute('aria-label',label);viewButton.title=label;
   }
   const images=Array.from(fragment.querySelectorAll?.('img[src]')||[]);
+  const bodyStartsWithLeadImage=(()=>{
+    const isHeroImg=img=>Boolean(img&&!img.matches?.('.article-image-small,.article-image-social-icon,.post-video-thumbnail,.post-social-image'));
+    for(const child of Array.from(fragment.children||[])){
+      if(child.matches?.('ul.article-tag-list,hr'))continue;
+      if(child.matches?.('img')&&isHeroImg(child))return true;
+      if(child.matches?.('figure,p,div,a')){
+        const hero=Array.from(child.querySelectorAll?.('img[src]')||[]).find(isHeroImg);
+        if(hero)return true;
+      }
+      const text=(child.textContent||'').trim();
+      if(text.length>0)return false;
+    }
+    return false;
+  })();
   if(thumbnail){
     const currentUrl=articleCover(story),currentKey=articleImageKey(currentUrl);
-    if(!currentKey||images.some(inline=>articleImageKey(inline.src)===currentKey)){
+    if(!currentKey||bodyStartsWithLeadImage||images.some(inline=>articleImageKey(inline.src)===currentKey)){
       thumbnail.image.hidden=true;
     }else if(thumbnail.url!==currentUrl){
       thumbnail.url=currentUrl;thumbnail.key=currentKey;

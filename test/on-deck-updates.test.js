@@ -265,6 +265,42 @@ test('Pixanami Where to follow links, inline tag list, and Open Home social icon
   assert.equal(discordImg.style.maxWidth,'28px');
 });
 
+test('duplicate opening headline and unattributed cover thumbnail are hidden when body opens with attributed hero figure',async()=>{
+  const app=await createAppContext();
+  const res=vm.runInContext(`(()=>{
+    const story={
+      story_hash:'pix:1',
+      story_feed_id:'9',
+      story_title:'underscores — U',
+      story_permalink:'https://pixanami.com/blog/underscores-music',
+      image_urls:['https://pixanami.com/og/underscores-music.png'],
+      story_content:\`
+        <h1>underscores — U</h1>
+        <figure>
+          <img src="https://pixanami.com/images/underscores-hero.webp" alt="underscores">
+          <figcaption>Photo credit: Artist Press</figcaption>
+        </figure>
+        <p>Why I picked this album for the week.</p>
+      \`
+    };
+    const cardTarget=document.createElement('div');
+    const body=fillStory(cardTarget,story);
+    const thumb=cardTarget.querySelector('img.thumbnail');
+    const bodyH1=body.querySelector('h1');
+    const heroFigure=body.querySelector('figure');
+    return {
+      thumbHidden:Boolean(thumb?.hidden),
+      hasBodyH1:Boolean(bodyH1),
+      heroSrc:heroFigure?.querySelector('img')?.getAttribute('src')||'',
+      caption:heroFigure?.querySelector('figcaption')?.textContent?.trim()||''
+    };
+  })()`,app.context);
+  assert.equal(res.thumbHidden,true,'unattributed og:image cover thumbnail should be hidden when body opens with hero figure');
+  assert.equal(res.hasBodyH1,false,'duplicate opening H1 matching story_title should be removed');
+  assert.equal(res.heroSrc,'https://pixanami.com/images/underscores-hero.webp');
+  assert.equal(res.caption,'Photo credit: Artist Press','attributed hero figure caption should remain visible');
+});
+
 test('stitchAdjacentImages joins top stacked images inside newsletter tables',async()=>{
   const app=await createAppContext();
   const body=app.cleanHtml(`
