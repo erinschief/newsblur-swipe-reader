@@ -1,6 +1,6 @@
 import {paperTransform} from './deck.js';
 import {articleAuthor,decodeStoryTitle} from './logic.js';
-export {createPreTriageOverlay,createPreTriageStore} from './pre-triage.js';
+export {createPreTriageOverlay,createPreTriageStore,relativeTimeLabel} from './pre-triage.js';
 // Article content only translates. The resting paper outline stays unchanged.
 export function swipeTransform(dx){return `translate3d(${dx}px,${-Math.min(10,Math.abs(dx)*.04)}px,0) rotate(0deg)`;}
 export function cardFrame({axis='horizontal',dx=0,dy=0,pose,height}){
