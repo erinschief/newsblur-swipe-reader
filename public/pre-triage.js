@@ -466,7 +466,7 @@ export function createPreTriageOverlay(container,{
       const nextStory=waitingQueue.shift();
       const nextCard=createCardElement(nextStory,slotIndex);
       activeBySlot[slotIndex]=nextCard;
-      slideCardInFromTop(nextCard,0);
+      slideCardInFromTop(nextCard,1000);
       updatePill();
       return;
     }
@@ -739,17 +739,10 @@ export function createPreTriageOverlay(container,{
     onClose();
   }
 
-  // Deal initial up-to-6 cards in 3×2 staggered columns, positioned off-screen above
-  // the top edge so they wait a second before flying down cleanly.
+  // Deal initial up-to-6 cards in 3×2 staggered columns and slide them in from the top
   layout.slots.forEach((_,slotIndex)=>{
     const cardObj=createCardElement(stories[slotIndex],slotIndex);
     activeBySlot[slotIndex]=cardObj;
-    if(!reducedMotion){
-      cardObj.x=cardObj.restX+(slotIndex%2===0?-14:14);
-      cardObj.y=-cardObj.h-36-slotIndex*18;
-      cardObj.angle=cardObj.restAngle*0.45;
-      applyCardTransform(cardObj);
-    }
   });
   updatePill();
   updateUndoUI();
@@ -758,9 +751,8 @@ export function createPreTriageOverlay(container,{
     if(closed)return;
     overlay.classList.add('is-active');
     setBlurred(true);
-    const initialDelay=reducedMotion?0:1000;
     activeBySlot.forEach((cardObj,i)=>{
-      if(cardObj)slideCardInFromTop(cardObj,initialDelay+i*44);
+      if(cardObj)slideCardInFromTop(cardObj,i*44);
     });
   });
 
