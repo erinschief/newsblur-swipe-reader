@@ -2736,7 +2736,7 @@ function formatVideoLink(link,{provider='youtube',videoId,hash,title,channel,pos
   if(!isMusic&&shouldExpandSocial(provider))link.dataset.expanded='true';
   else delete link.dataset.expanded;
   const preview=document.createElement('span');preview.className='post-video-image';preview.setAttribute('aria-hidden','true');
-  preview.innerHTML=videoBadges[provider]||videoBadges.youtube;
+  preview.innerHTML=(videoBadges[provider]||videoBadges.youtube)+(!isMusic?'<span class="post-video-center-play"><svg viewBox="0 0 10 10" fill="currentColor"><path d="M2.5 1.5 8.5 5 2.5 8.5Z"/></svg></span>':'');
   const thumbnail=document.createElement('img');thumbnail.className=isMusic?'post-video-thumbnail post-music-thumbnail':'post-video-thumbnail';thumbnail.alt='';
   thumbnail.loading='lazy';thumbnail.decoding='async';thumbnail.referrerPolicy='no-referrer';
   thumbnail.width=isMusic?180:320;thumbnail.height=180;

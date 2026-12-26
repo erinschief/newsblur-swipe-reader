@@ -206,6 +206,11 @@ test('YouTube click-to-play and cookie-warning facades become YouTube viewer car
     'https://www.youtube.com/watch?v=jNQXAC9IVRw'
   ]);
   assert.doesNotMatch(body.textContent,/Click to play YouTube video|may set cookies/i,'cookie warning facade text should be stripped');
+  assert.ok(ytCards[0].querySelector('.post-video-center-play svg'),'expanded video embed should include centered play button');
+  assert.ok(ytCards[0].querySelector('.post-video-play svg'),'expanded video embed should keep corner provider badge');
+  const css=await readFile(new URL('../public/styles.css',import.meta.url),'utf8');
+  assert.match(css,/\.post-video-center-play\s*\{\s*display:none;/);
+  assert.match(css,/\.body\s+\.post-video-link\[data-media-kind="video"\]\[data-expanded="true"\]\s+\.post-video-center-play\s*\{[\s\S]*?inset:50% auto auto 50%/);
 });
 
 test('compact social embed without image hides image preview box and stacks two-line name and handle',async()=>{
