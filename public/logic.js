@@ -311,6 +311,13 @@ export function articleUrl(story,feed={}){
   }
   try{const url=new URL(story.story_permalink);return ['https:','http:'].includes(url.protocol)?url.href:'';}catch{return '';}
 }
+export function archiveArticleUrl(rawUrl){
+  try{
+    const url=new URL(rawUrl);
+    if(!['http:','https:'].includes(url.protocol)||url.username||url.password)return '';
+    return 'https://archive.ph/newest/'+url.origin+url.pathname;
+  }catch{return '';}
+}
 
 export function feedHomepage(feed={}){try{const url=new URL(feed.feed_link);return ['https:','http:'].includes(url.protocol)?url.href:'';}catch{return '';}}
 export function newsletterSenderAddress(story={},feed={}){

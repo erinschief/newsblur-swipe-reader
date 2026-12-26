@@ -10,7 +10,7 @@ import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,ris
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindNativePickerOptions,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
 import {buildTextFragmentUrl,extractSelectionContext,isSelectionInside,positionSelectionPill,recenterPillLeft,selectionRect} from './selection-link.js';
-import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,feedHomepage,newsletterSenderAddress,decodeStoryTitle,decodeHtmlEntities,articleImageKey,inlineEmojiText,isGeneratedArticleImage,isAuthorPortraitImage,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,articleImageCandidates,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
+import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,archiveArticleUrl,feedHomepage,newsletterSenderAddress,decodeStoryTitle,decodeHtmlEntities,articleImageKey,inlineEmojiText,isGeneratedArticleImage,isAuthorPortraitImage,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,articleImageCandidates,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
 import {appendUnread,libraryOptions,feedFolderPaths,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope,prioritizeFolder,placeResumedStory} from './library.js';
 import {eligibleStory,storyScore,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
@@ -139,9 +139,16 @@ function showOfflineStorage(){
     if(story?.offlineReady)nbSaved++;
     else if(story?.textFailed)nbFailed++;
   }
+  const nbUnread=Object.values(feeds).reduce((n,feed)=>n+unreadCount(feed),0);
+  const nbStatus=nbList.length
+    ?formatDownloadSuccess({saved:nbSaved,failed:nbFailed,total:nbList.length})
+    :(syncing||Boolean(newsBlurPickerTask))?'Syncing…'
+    :!(lastSync||lastNewsBlurMetadata)?'Not synced'
+    :nbUnread===0?'All caught up (0)'
+    :`${nbUnread} unread`;
   const nbLabel=!auth.hasSession()&&!nbList.length
     ?'Not connected'
-    :`${storageAmount(total.bytes)} · ${formatDownloadSuccess({saved:nbSaved,failed:nbFailed,total:nbList.length})}`;
+    :`${storageAmount(total.bytes)} · ${nbStatus}`;
   $('offlineStorage').textContent='Estimated article storage: '+storageAmount(total.bytes+ip.bytes+rd.bytes);
   $('offlineStorageBreakdown').hidden=!show50;
   $('offlineStorage50Row').hidden=!show50;
@@ -788,7 +795,7 @@ window.addEventListener('scroll',()=>{
   returnPositionToast.show({title:'Return to position?',hash,y:previous});
 },{passive:true});
 function updateConnection(){
-  settings.connection({connected:auth.hasSession(),issue:issue||(unreadWrites.failed?'Undo is still waiting to save to NewsBlur. Retry in Settings.':readWrites.failed?'Marked read on this device, but NewsBlur has not saved it. Retry in Settings.':unfollowWrites.failed?'Unfollowed locally, but NewsBlur has not saved it. Retry in Settings.':''),lastSync,syncing,pending:scanningMore||syncAgain||offline.pending>0||unreadWrites.active||readWrites.active||Boolean(pendingUnfollow)||unfollowWrites.active});
+  settings.connection({connected:auth.hasSession(),issue:issue||(unreadWrites.failed?'Undo is still waiting to save to NewsBlur. Retry in Settings.':readWrites.failed?'Marked read on this device, but NewsBlur has not saved it. Retry in Settings.':unfollowWrites.failed?'Unfollowed locally, but NewsBlur has not saved it. Retry in Settings.':''),lastSync:lastSync||lastNewsBlurMetadata,syncing:syncing||Boolean(newsBlurPickerTask),pending:scanningMore||syncAgain||offline.pending>0||unreadWrites.active||readWrites.active||Boolean(pendingUnfollow)||unfollowWrites.active});
   updateAddFeed();
 }
 function noteIssue(error){issue=error.message||'NewsBlur is unavailable. Please retry.';updateConnection();}
@@ -4858,11 +4865,41 @@ async function prepareInstapaperStory(story){
 }
 function raindropReaderMessage(story){return story.articleReady?'Saved offline.':story.textFailed||!navigator.onLine?'Could not be saved offline. Open in browser to read.':'Saving article text for offline reading…';}
 function instapaperReaderMessage(story){return story.articleReady?'Parsed with Instapaper for offline reading.':story.textFailed||!navigator.onLine?'Could not be parsed by Instapaper. Open in browser to read.':'Fetching parsed article from Instapaper…';}
+function createArchiveLink(rawUrl){
+  const href=archiveArticleUrl(rawUrl);
+  if(!href)return null;
+  const link=document.createElement('a');
+  link.className='archive-article-link';
+  link.href=href;
+  link.target='_self';
+  link.rel='noopener noreferrer';
+  link.textContent='Open on archive';
+  return link;
+}
+function updateBookmarkReaderTools(container,story){
+  if(!container)return;
+  const note=container.querySelector('.raindrop-reader-note');
+  if(note)note.textContent=story.source==='instapaper'?instapaperReaderMessage(story):raindropReaderMessage(story);
+  const tools=container.querySelector('.raindrop-reader-tools');
+  if(!tools)return;
+  const existing=tools.querySelector('.archive-article-link');
+  const shouldShow=Boolean(story.source==='instapaper'&&story.textFailed&&!story.articleReady&&story.story_permalink);
+  if(shouldShow&&!existing){
+    const archiveLink=createArchiveLink(story.story_permalink);
+    if(archiveLink)tools.append(archiveLink);
+  }else if(!shouldShow&&existing){
+    existing.remove();
+  }
+}
 function raindropReaderTools(target,story){
   const controls=document.createElement('div');controls.className='raindrop-reader-tools';
   const note=document.createElement('p');note.className='raindrop-reader-note';note.textContent=story.source==='instapaper'?instapaperReaderMessage(story):raindropReaderMessage(story);controls.append(note);
   if(story.story_permalink){
     const link=document.createElement('a');link.className='raindrop-browser-link';link.href=story.story_permalink;link.target='_self';link.rel='noopener noreferrer';link.textContent='Open in browser';controls.append(link);
+    if(story.source==='instapaper'&&story.textFailed&&!story.articleReady){
+      const archiveLink=createArchiveLink(story.story_permalink);
+      if(archiveLink)controls.append(archiveLink);
+    }
   }
   target.append(controls);
 }
@@ -4950,8 +4987,12 @@ function refreshNewsBlurPicker(){
     if(scopeRead())updateCompletion();
   }).catch(()=>{}).finally(()=>{
     newsBlurPickerTask=null;
+    updateConnection();
+    if($('settings')?.open)showOfflineStorage();
     if(started!==version&&isBookmarkScope())refreshNewsBlurPicker();
   });
+  updateConnection();
+  if($('settings')?.open)showOfflineStorage();
 }
 function selectedFeeds(){if(isBookmarkScope())return [];return (selected==='all'?Object.keys(feeds):scopeFeeds).filter(id=>unreadCount(feeds[id])>0);}
 function favoriteFeedIds(scope=selected){
@@ -5879,7 +5920,8 @@ function renderStoryBody(body,story){
     state.fullTextDisplayed=!story.textFailed&&Boolean(extractedText(state.html,story.story_content??''));
     state.feedTextAvailable=hasFeedBody(story);
   }
-  renderedBodies.set(body,state);updateReadingTime(body);if(isBookmarkStory(story)){const note=body.parentElement?.querySelector('.raindrop-reader-note');if(note)note.textContent=story.source==='instapaper'?instapaperReaderMessage(story):raindropReaderMessage(story);}
+  renderedBodies.set(body,state);updateReadingTime(body);
+  if(isBookmarkStory(story))updateBookmarkReaderTools(body.parentElement,story);
   updateFullTextButton(body);
   if(content.contains(body)){activateInlineVideos(body);hydrateVideoLinks(body);}
   else if(nextContent.contains(body)){activateInlineVideos(body);hydrateSocialEmbeds(body,{prefetch:true});}
