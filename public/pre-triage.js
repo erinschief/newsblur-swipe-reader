@@ -224,7 +224,7 @@ export function createPreTriageOverlay(container,{
   skipBtn.type='button';
   skipBtn.className='pre-triage-action-btn pre-triage-skip-btn';
   skipBtn.setAttribute('aria-label','Skip this time');
-  skipBtn.innerHTML='<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+  skipBtn.innerHTML='<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
   skipWrap.append(skipLabel,skipBtn);
 
   // Separate GPU-composited scrim & 3D preview host (no opacity transition on the 3D ancestor)
