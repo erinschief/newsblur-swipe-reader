@@ -6341,6 +6341,7 @@ for(const type of ['touchstart','pointerdown','wheel','keydown','click','change'
       (type!=='wheel'&&event.composedPath().includes(resumeSettingsButton))))return;
     dismissResumeBanner();
     if(coldTidyPending)coldTidyPending=false;
+    if(preTriageChecking)preTriageCheckToken++;
   },{capture:true,passive:true});
 }
 function render(restored=null){
@@ -7860,7 +7861,7 @@ returnTidy=bindReturnTidy({page:window,document,
   onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle'))
 });
 
-let preTriageAway=false,preTriageLeftAt=0,preTriageCheckToken=0;
+let preTriageAway=false,preTriageLeftAt=0,preTriageCheckToken=0,preTriageChecking=false;
 function canShowPreTriage(){
   return settings.preTriage?.()&&!preTriageOverlay?.active&&!training.active&&!moveDialog.open&&!editFeedDialog.open&&!imageViewer.active&&!scopeEntryAnimation&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&(window.visualViewport?.scale||1)===1;
 }
@@ -7948,8 +7949,9 @@ function openPreTriageSession(triageStories,{debug=false}={}){
     }
   });
 }
-async function checkNewsBlurForPreTriage(token){
+async function checkNewsBlurForPreTriage(token,deadline=Date.now()+coldTidyWindowMs){
   if(demo||!auth.hasSession()||!settings.preTriage?.())return;
+  preTriageChecking=true;
   let freshStories=[];
   try{
     if(syncing&&!isBookmarkScope()&&selected==='all'&&syncTask){
@@ -7970,30 +7972,34 @@ async function checkNewsBlurForPreTriage(token){
         }
       }
     }
-  }catch{return;}
-  if(token!==preTriageCheckToken||!canShowPreTriage())return;
-  if(!preTriageStore.isSeeded()){
-    preTriageStore.seed([...allKnownNewsBlurHashes(),...freshStories.map(s=>s.story_hash)]);
-    return;
-  }
-  const byHash=new Map();
-  const addPool=list=>{
-    for(const story of list||[]){
-      if(!story?.story_hash||byHash.has(story.story_hash))continue;
-      if(!eligibleStory(story,feeds)||Number(story.read_status)===1)continue;
-      if(consumed.has(story.story_hash)||story.story_hash===card.dataset.storyHash)continue;
-      byHash.set(story.story_hash,story);
+    if(token!==preTriageCheckToken||!canShowPreTriage())return;
+    if(!preTriageStore.isSeeded()){
+      preTriageStore.seed([...allKnownNewsBlurHashes(),...freshStories.map(s=>s.story_hash)]);
+      return;
     }
-  };
-  addPool(freshStories);
-  addPool(allScopeStart);
-  if(offline.enabled)addPool(offline.list());
-  if(!isBookmarkScope())addPool(stories);
-  const unseen=preTriageStore.unseen([...byHash.values()]).sort((a,b)=>(publicationDate(b)?.getTime()||0)-(publicationDate(a)?.getTime()||0));
-  if(unseen.length)openPreTriageSession(unseen,{debug:false});
+    if(Date.now()>deadline)return;
+    const byHash=new Map();
+    const addPool=list=>{
+      for(const story of list||[]){
+        if(!story?.story_hash||byHash.has(story.story_hash))continue;
+        if(!eligibleStory(story,feeds)||Number(story.read_status)===1)continue;
+        if(consumed.has(story.story_hash)||story.story_hash===card.dataset.storyHash)continue;
+        byHash.set(story.story_hash,story);
+      }
+    };
+    addPool(freshStories);
+    addPool(allScopeStart);
+    if(offline.enabled)addPool(offline.list());
+    if(!isBookmarkScope())addPool(stories);
+    const unseen=preTriageStore.unseen([...byHash.values()]).sort((a,b)=>(publicationDate(b)?.getTime()||0)-(publicationDate(a)?.getTime()||0));
+    if(Date.now()>deadline)return;
+    if(unseen.length)openPreTriageSession(unseen,{debug:false});
+  }catch{return;}
+  finally{if(token===preTriageCheckToken)preTriageChecking=false;}
 }
 function handlePreTriageLeave(){
   preTriageCheckToken++;
+  preTriageChecking=false;
   if(preTriageAway||!settings.preTriage?.())return;
   preTriageLeftAt=Date.now();
   preTriageAway=true;
@@ -8011,7 +8017,7 @@ function handlePreTriageReturn(){
     return;
   }
   const token=++preTriageCheckToken;
-  checkNewsBlurForPreTriage(token);
+  checkNewsBlurForPreTriage(token,Date.now()+coldTidyWindowMs);
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')handlePreTriageLeave();else handlePreTriageReturn();});
 window.addEventListener('pagehide',handlePreTriageLeave);

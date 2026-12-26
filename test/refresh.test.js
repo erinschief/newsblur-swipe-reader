@@ -3116,6 +3116,39 @@ test('messy stack on launch plays within 500ms of opening and is skipped if stor
   assert.equal(timely.run('globalThis.__timelyPlays||0'),1,'messy stack should play when cards are ready within 500ms of launch');
 });
 
+test('pre-triage return skips showing overlay if unseen stories arrive more than 500ms after return and keeps them for the next attempt',async()=>{
+  const r=await reader();
+  r.requests[0].resolve(metadata(1));
+  await flush();
+  r.requests[1].resolve({stories:[story('A')],has_more:false});
+  await flush();
+
+  r.run(`
+    settings.preTriage=()=>true;
+    preTriageStore.seed(['A']);
+    globalThis.__openedTriage=[];
+    openPreTriageSession=list=>{globalThis.__openedTriage.push(list.map(s=>s.story_hash));};
+  `);
+
+  // 1. Late arrival (> 500ms past return): must NOT open pre-triage overlay, leaving 'B' unseen.
+  r.run('checkNewsBlurForPreTriage(++preTriageCheckToken, Date.now() - 1)');
+  await flush();
+  r.requests.at(-1).resolve(metadata(2));
+  await flush();
+  r.requests.at(-1).resolve({stories:[story('A'),story('B')],has_more:false});
+  await flush();
+  assert.equal(r.run('JSON.stringify(globalThis.__openedTriage)'),'[]','pre-triage must not appear when stories arrive after 500ms');
+
+  // 2. Timely arrival (within 500ms of return): opens pre-triage with the still-unseen story 'B'.
+  r.run('checkNewsBlurForPreTriage(++preTriageCheckToken, Date.now() + 500)');
+  await flush();
+  r.requests.at(-1).resolve(metadata(2));
+  await flush();
+  r.requests.at(-1).resolve({stories:[story('A'),story('B')],has_more:false});
+  await flush();
+  assert.equal(r.run('JSON.stringify(globalThis.__openedTriage)'),JSON.stringify([['B']]),'unseen story should appear on the next timely return within 500ms');
+});
+
 test('Debug section reports per-account download sizes and success rates for NewsBlur, Instapaper, and Raindrop',async()=>{
   const ipItems=[
     {id:1,title:'IP 1',url:'https://example.com/1',description:'',author:'',time:1000,pubtime:null,folderId:'home',article:{content:'<p>'+'Instapaper body. '.repeat(40)+'</p>',byline:'',parser:'instapaper',parserVersion:'v2'}},
