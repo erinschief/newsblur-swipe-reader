@@ -180,3 +180,15 @@ test('preTriage preference defaults to false and accepts explicit true',()=>{
   assert.equal(preferences({preTriage:'true'}).preTriage,false);
   assert.equal(preferences({preTriage:true}).preTriage,true);
 });
+
+test('archiveArticleUrl builds an archive.ph lookup URL from the clean base URL',async()=>{
+  const {archiveArticleUrl}=await import('../public/logic.js');
+  assert.equal(
+    archiveArticleUrl('https://www.nytimes.com/2026/12/25/tech/story.html?utm_source=rss&smid=share#comments'),
+    'https://archive.ph/newest/https://www.nytimes.com/2026/12/25/tech/story.html'
+  );
+  assert.equal(archiveArticleUrl('javascript:alert(1)'),'');
+  assert.equal(archiveArticleUrl('https://user:pass@example.com/post'),'');
+  assert.equal(archiveArticleUrl('not-a-url'),'');
+});
+
