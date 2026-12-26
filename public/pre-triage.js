@@ -466,7 +466,7 @@ export function createPreTriageOverlay(container,{
       const nextStory=waitingQueue.shift();
       const nextCard=createCardElement(nextStory,slotIndex);
       activeBySlot[slotIndex]=nextCard;
-      slideCardInFromTop(nextCard,1000);
+      slideCardInFromTop(nextCard,500);
       updatePill();
       return;
     }
