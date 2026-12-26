@@ -6,7 +6,7 @@ import {createAuth} from './auth.js';
 import {bindRaindrop} from './raindrop-settings.js';
 import {bindInstapaper} from './instapaper-settings.js';
 import {extractArticle,fetchArticle,raindropStory,raindropScopes,instapaperStory,instapaperScopes} from './article-reader.js';
-import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,exitStack,scopeEntryTiming,scopeChangeTiming,scopeTitlePose,bindStackCount,createPreTriageOverlay,createPreTriageStore} from './motion.js';
+import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,riseStack,exitStack,scopeEntryTiming,scopeChangeTiming,scopeTitlePose,bindStackCount,createPreTriageOverlay,createPreTriageStore,relativeTimeLabel} from './motion.js';
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindNativePickerOptions,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
 import {buildTextFragmentUrl,extractSelectionContext,isSelectionInside,positionSelectionPill,recenterPillLeft,selectionRect} from './selection-link.js';
@@ -7928,6 +7928,53 @@ function applyPreTriageCommit({discarded=[],stacked=[],debug=false}){
   if(!isBookmarkScope()&&!stories.length&&!busy&&!gestureActive)render();
   updateConnection();
 }
+function renderPreTriagePreview(target,story){
+  const feed=feeds[story.story_feed_id]||{},post=linkPost(story),linkUrl=post?.sourceUrl||articleUrl(story,feed);
+  const kind=shortPostKind(story,feed);
+  const storyTitle=kind==='bluesky-post'||(kind&&!story.story_title)?shortPostTitle(story):decodeStoryTitle(story.story_title||'Untitled story',document);
+  const h=document.createElement('h1');
+  h.className='pre-triage-preview-title';
+  h.append(storyTitleLink(storyTitle,linkUrl));
+  target.append(h);
+
+  const meta=document.createElement('div');
+  meta.className='pre-triage-preview-meta';
+  const author=articleAuthor(story,feed);
+  const feedTitle=feed.feed_title||story.publisher||'';
+  const byline=document.createElement('span');
+  byline.textContent=[author,feedTitle].filter(Boolean).join(storyDetailsSeparator);
+  const time=document.createElement('span');
+  time.textContent=relativeTimeLabel(story);
+  meta.append(byline,time);
+  target.append(meta);
+
+  const coverUrl=articleCover(story),coverKey=articleImageKey(coverUrl);
+  if(coverKey&&!post&&!kind&&!newsletterView(story)){
+    const img=document.createElement('img');
+    img.className='thumbnail';
+    img.src=coverUrl;
+    img.alt=imageFeedInfo(story).descriptions?.get(coverKey)||'';
+    img.referrerPolicy='no-referrer';
+    const fallback=storyCoverFallbacks.get(story);
+    img.addEventListener('error',()=>{
+      if(fallback&&img.dataset.fallbackTried!=='1'){img.dataset.fallbackTried='1';img.src=fallback;return;}
+      img.hidden=true;
+    });
+    target.append(img);
+  }
+
+  const body=document.createElement('div');
+  body.className='body pre-triage-preview-body';
+  renderStoryBody(body,story);
+  target.append(body);
+
+  // Hydrate full text in the background when needed without blocking or shifting the flip animation
+  if(!story.__debugNonActionable&&!demo&&!story.offlineReady&&navigator.onLine){
+    prepare(story).then(()=>{
+      if(target.isConnected&&preTriageOverlay?.previewActive)renderStoryBody(body,story);
+    }).catch(()=>{});
+  }
+}
 function openPreTriageSession(triageStories,{debug=false}={}){
   if(!triageStories.length||!canShowPreTriage())return;
   const headerRect=document.querySelector('.app-header')?.getBoundingClientRect?.();
@@ -7942,6 +7989,7 @@ function openPreTriageSession(triageStories,{debug=false}={}){
     turn:++returnTurn,
     debug,
     reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches,
+    renderPreview:renderPreTriagePreview,
     onCommit:result=>{applyPreTriageCommit(result);},
     onClose:()=>{
       preTriageOverlay=null;

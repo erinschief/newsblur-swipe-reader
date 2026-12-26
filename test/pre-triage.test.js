@@ -192,3 +192,61 @@ test('archiveArticleUrl builds an archive.ph lookup URL from the clean base URL'
   assert.equal(archiveArticleUrl('not-a-url'),'');
 });
 
+test('preTriageOverlay preview mode renders 85% article card with source title link, flips back cleanly, and supports direct triage + undo',async()=>{
+  const {document,window}=parseHTML('<!doctype html><html><body><main></main></body></html>');
+  window.requestAnimationFrame=fn=>fn(performance.now());
+  const main=document.querySelector('main');
+  const now=Date.UTC(2026,11,25,12,0,0);
+  const stories=Array.from({length:8},(_,i)=>({
+    story_hash:'p:'+i,
+    story_feed_id:'1',
+    story_title:'Preview Story '+i,
+    story_permalink:`https://example.com/story/${i}`,
+    story_content:`<p>Body paragraph for story ${i}.</p>`,
+    story_timestamp:Math.floor((now-(i+1)*600000)/1000)
+  }));
+  const feeds={'1':{feed_title:'Field Notes'}};
+
+  const controller=createPreTriageOverlay(document.body,{
+    stories,
+    feeds,
+    blurTarget:main,
+    reducedMotion:true,
+    now:()=>now
+  });
+
+  assert.equal(controller.previewActive,false);
+  assert.equal(controller.remainingCount,8);
+
+  // Open preview on top card
+  controller.previewTop('tap');
+  assert.equal(controller.previewActive,true);
+  const titleLink=controller.overlay.querySelector('.pre-triage-preview-title a');
+  assert.ok(titleLink,'title in preview mode links to article source');
+  assert.match(titleLink.getAttribute('href'),/^https:\/\/example\.com\/story\/\d+$/);
+  const flipper=controller.overlay.querySelector('.pre-triage-preview-flipper');
+  assert.ok(flipper,'preview flipper is mounted');
+
+  // Flip back keeps unmanaged count unchanged and restores card visibility
+  controller.closePreview('back');
+  assert.equal(controller.previewActive,false);
+  assert.equal(controller.remainingCount,8);
+  assert.equal(controller.pendingCount,0);
+
+  // Open preview again and discard directly from preview
+  controller.previewTop('swipeUp');
+  assert.equal(controller.previewActive,true);
+  controller.swipeTop(-1);
+  assert.equal(controller.previewActive,false);
+  assert.equal(controller.remainingCount,7);
+  assert.equal(controller.pendingCount,1);
+
+  // Undo restores the card cleanly back to 8 unmanaged
+  controller.undo();
+  assert.equal(controller.remainingCount,8);
+  assert.equal(controller.pendingCount,0);
+
+  controller.cancel();
+});
+
+
