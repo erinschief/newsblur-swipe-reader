@@ -25,35 +25,38 @@ export function relativeTimeLabel(story,now=Date.now()){
   return `${Math.max(1,diffYear)}y ago`;
 }
 
-// Three columns of two cards each, with the center column staggered vertically
-// so its cards sit in between the empty vertical space of the side columns.
+// Three columns of two cards each in a cascading stagger:
+// |   |   (left top, right top)
+//   |     (center upper, between side top and side bottom)
+// |   |   (left bottom, right bottom)
+//   |     (center lower, below both side stacks)
 const STAGGERED_SLOTS=[
-  {col:1,row:0,ax:0.50,ay:0.24,angle:-3.5},
   {col:0,row:0,ax:0.00,ay:0.00,angle:-7.5},
-  {col:2,row:0,ax:1.00,ay:0.04,angle:8.0},
-  {col:1,row:1,ax:0.50,ay:0.76,angle:4.5},
-  {col:0,row:1,ax:0.03,ay:1.00,angle:6.5},
-  {col:2,row:1,ax:0.97,ay:0.96,angle:-6.5}
+  {col:2,row:0,ax:1.00,ay:0.03,angle:8.0},
+  {col:1,row:0,ax:0.50,ay:0.31,angle:-3.5},
+  {col:0,row:1,ax:0.02,ay:0.62,angle:6.5},
+  {col:2,row:1,ax:0.98,ay:0.65,angle:-6.5},
+  {col:1,row:1,ax:0.50,ay:0.98,angle:4.0}
 ];
 
-export function preTriageLayout(count,{width,height,turn=0}){
+export function preTriageLayout(count,{width,height,turn=0,topPad=0}){
   const visible=Math.min(PRE_TRIAGE_MAX_VISIBLE,Math.max(0,count));
   const fieldW=Math.min(width,620);
   const fieldLeft=(width-fieldW)/2;
   const cardW=Math.min(170,Math.max(122,Math.round(fieldW*0.38)));
   const cardH=Math.round(cardW*1.32);
-  const topPad=86;
-  const bottomPad=98;
+  const resolvedTopPad=Math.max(82,Number.isFinite(topPad)?topPad:0);
+  const bottomPad=74;
   const sidePad=8;
   const usableW=Math.max(0,fieldW-cardW-sidePad*2);
-  const usableH=Math.max(0,height-cardH-topPad-bottomPad);
+  const usableH=Math.max(0,height-cardH-resolvedTopPad-bottomPad);
 
   const slots=STAGGERED_SLOTS.slice(0,visible).map((slot,i)=>{
-    // Keep horizontal spread organic while preserving the 3-column staggered geometry.
-    const jitterX=Math.sin(turn*2.1+i*1.7)*0.035;
-    const jitterY=Math.cos(turn*1.5+i*2.3)*0.035;
+    // Keep horizontal spread organic while preserving the cascading 3-column geometry.
+    const jitterX=Math.sin(turn*2.1+i*1.7)*0.03;
+    const jitterY=Math.cos(turn*1.5+i*2.3)*0.025;
     const x=fieldLeft+sidePad+usableW*Math.max(0,Math.min(1,slot.ax+jitterX));
-    const y=topPad+usableH*Math.max(0,Math.min(1,slot.ay+jitterY));
+    const y=resolvedTopPad+usableH*Math.max(0,Math.min(1,slot.ay+jitterY));
     const angle=slot.angle+Math.sin(turn+i*2)*2.2;
     return {slotIndex:i,col:slot.col,row:slot.row,x,y,angle};
   });
@@ -137,6 +140,7 @@ export function createPreTriageOverlay(container,{
   stories=[],
   feeds={},
   blurTarget=null,
+  blurTargets=null,
   topOffset=52,
   turn=0,
   debug=false,
@@ -149,6 +153,8 @@ export function createPreTriageOverlay(container,{
   const doc=container.ownerDocument;
   const win=doc.defaultView||globalThis;
   const raf=fn=>win.requestAnimationFrame?win.requestAnimationFrame(fn):setTimeout(()=>fn(performance.now()),16);
+  const targets=(Array.isArray(blurTargets)?blurTargets:[blurTarget]).filter(Boolean);
+  const setBlurred=on=>{for(const target of targets)target?.classList?.toggle?.('pre-triage-blurred',on);};
 
   const physics={
     speedScale:0.90,
@@ -159,11 +165,12 @@ export function createPreTriageOverlay(container,{
 
   // Build overlay DOM
   const overlay=doc.createElement('div');
-  overlay.className='pre-triage-overlay';
+  const clampedTop=Math.max(0,Math.round(topOffset));
+  overlay.className=clampedTop===0?'pre-triage-overlay has-top-inset':'pre-triage-overlay';
   overlay.setAttribute('role','dialog');
   overlay.setAttribute('aria-modal','true');
   overlay.setAttribute('aria-label',debug?'Pre-triage test mode':'Pre-triage new articles');
-  overlay.style.top=Math.max(0,Math.round(topOffset))+'px';
+  overlay.style.top=clampedTop+'px';
 
   // Top indicators (Discard ← | N new | To stack →)
   const indicators=doc.createElement('div');
@@ -219,8 +226,11 @@ export function createPreTriageOverlay(container,{
   container.append(overlay);
 
   const stageW=overlay.clientWidth||win.visualViewport?.width||win.innerWidth||390;
-  const stageH=overlay.clientHeight||Math.max(400,(win.visualViewport?.height||win.innerHeight||844)-topOffset);
-  const layout=preTriageLayout(Math.min(PRE_TRIAGE_MAX_VISIBLE,stories.length),{width:stageW,height:stageH,turn});
+  const stageH=overlay.clientHeight||Math.max(400,(win.visualViewport?.height||win.innerHeight||844)-clampedTop);
+  const indicatorBottom=indicators.getBoundingClientRect?.().bottom||0;
+  const overlayTop=overlay.getBoundingClientRect?.().top||0;
+  const measuredTopPad=indicatorBottom>overlayTop?Math.ceil(indicatorBottom-overlayTop)+10:0;
+  const layout=preTriageLayout(Math.min(PRE_TRIAGE_MAX_VISIBLE,stories.length),{width:stageW,height:stageH,turn,topPad:measuredTopPad});
 
   let closed=false;
   let finishing=false;
@@ -435,7 +445,7 @@ export function createPreTriageOverlay(container,{
     skipBtn.disabled=true;
     setIndicatorState(0,0);
     overlay.classList.remove('is-active');
-    blurTarget?.classList?.remove('pre-triage-blurred');
+    setBlurred(false);
 
     // Deferred processing: wait until the blur screen fades away before applying triages
     const fadeMs=reducedMotion?0:320;
@@ -724,7 +734,7 @@ export function createPreTriageOverlay(container,{
     closed=true;
     clearTimeout(finishTimer);
     doc.removeEventListener('keydown',onKeyDown);
-    blurTarget?.classList?.remove('pre-triage-blurred');
+    setBlurred(false);
     overlay.remove();
     onClose();
   }
@@ -740,7 +750,7 @@ export function createPreTriageOverlay(container,{
   raf(()=>{
     if(closed)return;
     overlay.classList.add('is-active');
-    blurTarget?.classList?.add('pre-triage-blurred');
+    setBlurred(true);
     activeBySlot.forEach((cardObj,i)=>{
       if(cardObj)slideCardInFromTop(cardObj,i*44);
     });

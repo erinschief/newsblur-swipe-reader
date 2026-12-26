@@ -6275,6 +6275,9 @@ content.addEventListener('load',scheduleReadingScroll,true);
 if(typeof ResizeObserver!=='undefined')new ResizeObserver(scheduleReadingScroll).observe(content);
 for(const type of ['touchstart','pointerdown','wheel','keydown','click','change']){
   window.addEventListener(type,event=>{
+    // Keep the temporary resume banner intact during pre-triage so it remains visible
+    // until the user actually scrolls/interacts with the article page underneath.
+    if(preTriageOverlay?.active)return;
     pendingReadingScroll=null;
     // Keep the gear target available through a complete tap or keyboard activation.
     if(resumeBannerHash!==null&&($('settings').open||(type==='keydown'&&event.key==='Tab')||
@@ -7870,11 +7873,13 @@ function applyPreTriageCommit({discarded=[],stacked=[],debug=false}){
 function openPreTriageSession(triageStories,{debug=false}={}){
   if(!triageStories.length||!canShowPreTriage())return;
   const headerRect=document.querySelector('.app-header')?.getBoundingClientRect?.();
-  const topOffset=headerRect&&headerRect.height>0?headerRect.bottom:52;
+  // When scrolled mid-article, the header is off-screen and the overlay sits cleanly
+  // over the blurred temporary resume banner (with safe-area top inset).
+  const topOffset=headerRect&&headerRect.height>0&&headerRect.bottom>0?headerRect.bottom:0;
   preTriageOverlay=createPreTriageOverlay(document.body,{
     stories:triageStories,
     feeds,
-    blurTarget:document.querySelector('main'),
+    blurTargets:[document.querySelector('main'),$('resumeBanner')],
     topOffset,
     turn:++returnTurn,
     debug,

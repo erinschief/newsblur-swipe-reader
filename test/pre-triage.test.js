@@ -35,20 +35,23 @@ test('preTriageLayout arranges up to 6 cards in 3 columns x 2 rows with staggere
   for(const slot of layout.slots){
     byCol[slot.col].push(slot);
     assert.ok(slot.y>=80,'cards stay below top indicator area');
-    assert.ok(slot.y+layout.height<=780-80,'cards leave room above bottom action buttons');
+    assert.ok(slot.y+layout.height<=780-70,'cards leave room above bottom action buttons');
   }
   assert.equal(byCol[0].length,2);
   assert.equal(byCol[1].length,2);
   assert.equal(byCol[2].length,2);
 
-  // Center column top card is staggered below left/right top cards,
-  // and center column bottom card is staggered above left/right bottom cards.
+  // Cascading stagger: |   | / | / |   | / |
+  // Center upper sits between side top and side bottom; center lower sits BELOW both side bottom cards.
   const leftTop=Math.min(...byCol[0].map(s=>s.y));
   const leftBottom=Math.max(...byCol[0].map(s=>s.y));
+  const rightBottom=Math.max(...byCol[2].map(s=>s.y));
   const centerTop=Math.min(...byCol[1].map(s=>s.y));
   const centerBottom=Math.max(...byCol[1].map(s=>s.y));
   assert.ok(centerTop>leftTop+30,'center upper card sits below side top cards');
-  assert.ok(centerBottom<leftBottom-30,'center lower card sits above side bottom cards');
+  assert.ok(centerTop<leftBottom-30,'center upper card sits above side bottom cards');
+  assert.ok(centerBottom>leftBottom+30,'center lower card sits below left bottom card');
+  assert.ok(centerBottom>rightBottom+30,'center lower card sits below right bottom card');
 });
 
 test('createPreTriageStore seeds retroactive items and only surfaces newly arrived stories',()=>{
