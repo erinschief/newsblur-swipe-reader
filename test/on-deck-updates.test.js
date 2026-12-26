@@ -299,6 +299,45 @@ test('duplicate opening headline and unattributed cover thumbnail are hidden whe
   assert.equal(res.hasBodyH1,false,'duplicate opening H1 matching story_title should be removed');
   assert.equal(res.heroSrc,'https://pixanami.com/images/underscores-hero.webp');
   assert.equal(res.caption,'Photo credit: Artist Press','attributed hero figure caption should remain visible');
+
+  const fullTextRes=vm.runInContext(`(()=>{
+    feedTextModes.set('9','full');
+    const story={
+      story_hash:'pix:2',
+      story_feed_id:'9',
+      story_title:'underscores — U',
+      story_permalink:'https://pixanami.com/blog/underscores-music',
+      image_urls:['https://pixanami.com/og/underscores-music.png'],
+      story_content:'<p>Short feed teaser.</p>',
+      body:\`
+        <p>Artist Spotlight</p>
+        <p>By Pixanami</p>
+        <h1><a href="https://pixanami.com/blog/underscores-music">underscores - U</a></h1>
+        <p><img src="https://pixanami.com/media/underscores-hero.jpg" alt=""></p>
+        <figure>
+          <img src="https://pixanami.com/images/underscores-hero.webp" alt="underscores">
+          <figcaption>Source: Press Photo</figcaption>
+        </figure>
+        <p>Why I picked this album for the week and why it stands out among recent releases across the genre.</p>
+      \`
+    };
+    const cardTarget=document.createElement('div');
+    const body=fillStory(cardTarget,story);
+    const thumb=cardTarget.querySelector('img.thumbnail');
+    const bodyImgs=[...body.querySelectorAll('img')];
+    return {
+      thumbHidden:Boolean(thumb?.hidden),
+      hasBodyH1:Boolean(body.querySelector('h1')),
+      imgCount:bodyImgs.length,
+      heroSrc:bodyImgs[0]?.getAttribute('src')||'',
+      caption:body.querySelector('figcaption')?.textContent?.trim()||''
+    };
+  })()`,app.context);
+  assert.equal(fullTextRes.thumbHidden,true,'cover thumbnail should be hidden even when full-text grab has short metadata before hero figure');
+  assert.equal(fullTextRes.hasBodyH1,false,'self-linked duplicate H1 with alternate dash should be removed');
+  assert.equal(fullTextRes.imgCount,1,'unattributed duplicate opening image before attributed hero figure should be removed');
+  assert.equal(fullTextRes.heroSrc,'https://pixanami.com/images/underscores-hero.webp');
+  assert.equal(fullTextRes.caption,'Source: Press Photo');
 });
 
 test('stitchAdjacentImages joins top stacked images inside newsletter tables',async()=>{
