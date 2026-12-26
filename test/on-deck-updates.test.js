@@ -151,6 +151,42 @@ test('Spotify track cards resolve to album URL when Spotify API credentials are 
   assert.equal(card.querySelector('.post-video-thumbnail').getAttribute('src'),'https://i.scdn.co/image/cover640');
 });
 
+test('Bandcamp embeds recover canonical album URL and hydrate album artwork into the image field',async()=>{
+  const app=await createAppContext({
+    fetchImpl:async(url)=>{
+      const s=String(url);
+      if(s.includes('api.song.link/v1-alpha.1/links')){
+        return {ok:false,status:404,json:async()=>({})};
+      }
+      if(s.includes('api.microlink.io')&&s.includes('underscores.bandcamp.com')){
+        return {ok:true,json:async()=>({
+          status:'success',
+          data:{
+            title:'U, by underscores',
+            author:'underscores',
+            image:{url:'https://f4.bcbits.com/img/a3381234567_10.jpg'}
+          }
+        })};
+      }
+      throw Error('unexpected '+url);
+    }
+  });
+  const body=app.cleanHtml(`
+    <p>Listen to the album:</p>
+    <iframe src="https://bandcamp.com/EmbeddedPlayer/album=3381234567/size=large/" seamless><a href="https://underscores.bandcamp.com/album/u">U by underscores</a></iframe>
+  `);
+  app.context.hydrateVideoLinks(body);
+  await new Promise(r=>setTimeout(r,20));
+  const card=body.querySelector('.post-video-link[data-provider="bandcamp"]');
+  assert.ok(card,'Bandcamp iframe should render as a Bandcamp music card');
+  assert.equal(card.href,'https://underscores.bandcamp.com/album/u');
+  assert.equal(card.querySelector('.post-video-title').textContent,'U');
+  assert.equal(card.querySelector('.post-video-channel').textContent,'underscores');
+  const thumb=card.querySelector('.post-video-thumbnail');
+  assert.equal(thumb.hidden,false,'album art thumbnail should be visible once hydrated');
+  assert.equal(thumb.getAttribute('src'),'https://f4.bcbits.com/img/a3381234567_10.jpg');
+});
+
 test('compact social embed without image hides image preview box and stacks two-line name and handle',async()=>{
   const app=await createAppContext();
   const body=vm.runInContext(`(()=>{

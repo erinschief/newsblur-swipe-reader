@@ -2325,7 +2325,15 @@ function shouldExpandSocial(provider){
 function embeddedMediaDestination(node,base){
   const direct=mediaDestination(node.getAttribute('src')||node.getAttribute('url'),base)||
     mediaDestination(node.getAttribute('data-src')||node.getAttribute('data-lazy-src')||node.getAttribute('data-url')||node.getAttribute('data-vimeo-url'),base);
-  if(direct)return direct;
+  if(direct){
+    if(direct.provider==='bandcamp'&&/\/EmbeddedPlayer\//i.test(direct.url||'')){
+      const innerHref=node.querySelector?.('a[href*=".bandcamp.com/"]')?.getAttribute?.('href')||
+        (node.textContent||'').match(/href=["'](https?:\/\/[^"']+\.bandcamp\.com\/(?:album|track)\/[^"']+)["']/i)?.[1]||'';
+      const canonical=innerHref?mediaDestination(innerHref,base):null;
+      if(canonical?.provider==='bandcamp'&&canonical.videoId)return canonical;
+    }
+    return direct;
+  }
   const vimeoId=node.getAttribute('data-vimeo-id')?.trim();
   return /^\d+$/.test(vimeoId||'')?mediaDestination(vimeoWatchUrl(vimeoId),base):null;
 }
@@ -2534,6 +2542,9 @@ function normalizePostMedia(doc,base,kind){
     const targetHref=anchor?.getAttribute?.('href')||anchor?.getAttribute?.('data-embed-src')||fig.getAttribute?.('data-embed-src')||'';
     const dest=mediaDestination(targetHref,base);
     if(dest?.videoId){
+      const img=fig.querySelector?.('img');
+      const poster=webUrl(img?.getAttribute?.('src')||img?.getAttribute?.('data-src'),base);
+      if(poster?.protocol==='https:')dest.poster=poster.href;
       const shell=fig.closest?.('figure')||fig;
       shell.replaceWith?.(makeLink(dest));
     }
@@ -3078,6 +3089,71 @@ async function fetchMusicMetadata(provider,videoId,{url='',spotifyType='',spotif
       }
     }catch{}
     return null;
+  }
+  if(provider==='bandcamp'){
+    const target=url||videoId;
+    const parsedTarget=webUrl(target);
+    if(!parsedTarget||!parsedTarget.hostname.toLowerCase().endsWith('.bandcamp.com'))return null;
+    const parseBandcampTitle=raw=>{
+      const text=decodeHtmlEntities(String(raw||'')).replace(/\s+/g,' ').trim();
+      if(!text)return {title:'',author:''};
+      const byMatch=text.match(/^(.+?),\s+by\s+(.+?)(?:\s*\|\s*Bandcamp)?$/i);
+      if(byMatch)return {title:byMatch[1].trim(),author:byMatch[2].trim()};
+      const pipeMatch=text.match(/^(.+?)\s*\|\s*(.+?)$/);
+      if(pipeMatch&&!/^bandcamp$/i.test(pipeMatch[2].trim()))return {title:pipeMatch[1].trim(),author:pipeMatch[2].trim()};
+      return {title:text.replace(/\s*\|\s*Bandcamp$/i,'').trim(),author:''};
+    };
+    let best={title:'',author_name:'',thumbnail_url:''};
+    const mergeResult=next=>{
+      if(!next)return;
+      if(!best.title&&next.title)best.title=next.title;
+      if(!best.author_name&&next.author_name)best.author_name=next.author_name;
+      if(!best.thumbnail_url&&next.thumbnail_url){
+        const img=webUrl(next.thumbnail_url);
+        if(img?.protocol==='https:')best.thumbnail_url=img.href;
+      }
+    };
+    // 1. Odesli / Songlink (free, CORS-enabled music metadata lookup)
+    try{
+      const response=await fetch('https://api.song.link/v1-alpha.1/links?'+new URLSearchParams({url:parsedTarget.href}),{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8000)});
+      if(response.ok){
+        const data=await response.json();
+        const entities=data?.entitiesByUniqueId&&typeof data.entitiesByUniqueId==='object'?data.entitiesByUniqueId:{};
+        const entity=entities[data?.entityUniqueId]||Object.values(entities).find(e=>e?.thumbnailUrl)||Object.values(entities)[0];
+        if(entity)mergeResult({title:String(entity.title||'').trim(),author_name:String(entity.artistName||'').trim(),thumbnail_url:String(entity.thumbnailUrl||'').trim()});
+        if(best.thumbnail_url)return best;
+      }
+    }catch{}
+    // 2. Microlink (free, CORS-enabled OpenGraph extractor for Bandcamp og:image)
+    try{
+      const response=await fetch('https://api.microlink.io?'+new URLSearchParams({url:parsedTarget.href}),{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8000)});
+      if(response.ok){
+        const payload=await response.json();
+        const data=payload?.data;
+        if(data){
+          const parsed=parseBandcampTitle(data.title);
+          const thumb=typeof data.image==='string'?data.image:(data.image?.url||'');
+          mergeResult({title:parsed.title,author_name:parsed.author||String(data.author||'').trim(),thumbnail_url:thumb});
+          if(best.thumbnail_url)return best;
+        }
+      }
+    }catch{}
+    // 3. LinkPeek fallback (if user has connected a LinkPeek API key)
+    const apiKey=settings.linkPeekApiKey?.()||'';
+    if(apiKey){
+      try{
+        settings.recordLinkPeekUsage?.({increment:true});
+        const response=await fetch('https://linkpeek-api.linkpeek.workers.dev/v1/preview?'+new URLSearchParams({url:parsedTarget.href,key:apiKey}),{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8000)});
+        if(response.ok){
+          const payload=await response.json();
+          const parsed=parseBandcampTitle(payload?.title);
+          const candidates=[payload?.image,payload?.og_image,payload?.ogImage,payload?.thumbnail,Array.isArray(payload?.images)?payload.images[0]:null];
+          const rawImage=candidates.map(c=>typeof c==='string'?c:c?.url||c?.src).find(c=>typeof c==='string'&&c.trim())||'';
+          mergeResult({title:parsed.title,author_name:parsed.author||String(payload?.author||'').trim(),thumbnail_url:decodeHtmlEntities(rawImage).trim()});
+        }
+      }catch{}
+    }
+    return best.title||best.author_name||best.thumbnail_url?best:null;
   }
   return null;
 }
