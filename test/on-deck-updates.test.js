@@ -187,6 +187,27 @@ test('Bandcamp embeds recover canonical album URL and hydrate album artwork into
   assert.equal(thumb.getAttribute('src'),'https://f4.bcbits.com/img/a3381234567_10.jpg');
 });
 
+test('YouTube click-to-play and cookie-warning facades become YouTube viewer cards without cookie notice text',async()=>{
+  const app=await createAppContext();
+  const body=app.cleanHtml(`
+    <p>Intro paragraph.</p>
+    <figure class="embed embed-youtube"><a class="embed-play" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ" data-embed-src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ">▶ Click to play YouTube video <span>Loads from YouTube, which may set cookies</span></a></figure>
+    <figure><a href="https://www.youtube.com/watch?v=M7lc1UVf-VE">▶ Click to play YouTube video Loads from YouTube, which may set cookies</a></figure>
+    <p><a href="https://youtu.be/aqz-KE-bpKQ">▶ Click to play YouTube video</a></p>
+    <p>Loads from YouTube, which may set cookies</p>
+    <figure><img src="https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg" alt="YouTube thumbnail"><p>▶ Click to play YouTube video</p><p>Loads from YouTube, which may set cookies</p></figure>
+  `);
+  const ytCards=[...body.querySelectorAll('.post-video-link[data-provider="youtube"]')];
+  assert.equal(ytCards.length,4,'all four YouTube cookie-warning facades should become YouTube viewer cards');
+  assert.deepEqual(ytCards.map(el=>el.href),[
+    'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+    'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+    'https://www.youtube.com/watch?v=jNQXAC9IVRw'
+  ]);
+  assert.doesNotMatch(body.textContent,/Click to play YouTube video|may set cookies/i,'cookie warning facade text should be stripped');
+});
+
 test('compact social embed without image hides image preview box and stacks two-line name and handle',async()=>{
   const app=await createAppContext();
   const body=vm.runInContext(`(()=>{
