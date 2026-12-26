@@ -7795,6 +7795,7 @@ window.addEventListener('fieldnotes:update-state',()=>{
 window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=scopePickerOptions.active||raindropSyncing||raindropSettings.syncing||instapaperSyncing||instapaperSettings.syncing||Boolean(pendingInstapaperArchive)||instapaperArchiveWrites.active||addingFeed||training.active||moveDialog.open||editFeedDialog.open||imageViewer.active||navigationInProgress||returningHome||!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||Boolean(preTriageOverlay?.active)||undoToast?.active||readWrites.active||unreadWrites.active||Boolean(pendingUnfollow)||unfollowWrites.active||offline.writing||offline.saving||scopeEntryAnimation||$('login').open||$('settings').open;});
 window.addEventListener('fieldnotes:save-update',()=>saveUpdateResume(updateStorage,{hash:stories[0]?.story_hash||'',scope:isBookmarkScope()?'all':selected,scrollY:isBookmarkScope()?0:window.scrollY,createdAt:Date.now(),authenticated:auth.hasSession(),deckTurn,consumedDemo:demo?[...consumed]:[],deferred:[...deferred]}));
 for(const id of ['login','settings'])$(id).addEventListener('close',()=>{if(id==='settings'){topScroll.reset(window.scrollY);resetAddFeedOnSettingsClose();}window.dispatchEvent(new Event('fieldnotes:idle'));});
+const launchBrowserReturn=Boolean(resume?.browserReturn);
 if(auth.hasSession()){
   openingShuffle=true;
   if(resume?.authenticated){
@@ -7813,6 +7814,7 @@ if(auth.hasSession()){
     if(isBookmarkScope()){
       if(saved){feeds=saved.feeds;rawFolders=saved.folders;options();if(canAutoSwitchFromInstapaper()){scheduleInstapaperToNewsBlurSwitch();return;}if(scopeRead())updateCompletion();}
       refreshNewsBlurPicker();
+      triggerPreTriageOnOpen();
       return;
     }
     if(startupVersion!==version)return;if(saved){feeds=saved.feeds;rawFolders=saved.folders;options();const ids=selected==='all'?Object.keys(feeds):scopeFeeds;stories=offline.list().filter(story=>ids.includes(String(story.story_feed_id)));
@@ -7834,6 +7836,7 @@ if(auth.hasSession()){
       }else stories=initialFavoriteOrder(stories,selected);
       options();render();updateOfflineStatus();}
     sync();
+    triggerPreTriageOnOpen();
   });
 }else{
   startDemo();
@@ -7867,8 +7870,9 @@ returnTidy=bindReturnTidy({page:window,document,
   onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle'))
 });
 
-let preTriageAway=false,preTriageLeftAt=0,preTriageCheckToken=0,preTriageChecking=false;
-function canShowPreTriage(){
+let preTriageAway=false,preTriageLeftAt=0,preTriageCheckToken=0,preTriageChecking=false,preTriageColdPending=true;
+function canShowPreTriage({ignoreCooldown=false}={}){
+  if(!ignoreCooldown&&preTriageStore.inCooldown())return false;
   return settings.preTriage?.()&&!preTriageOverlay?.active&&!training.active&&!moveDialog.open&&!editFeedDialog.open&&!imageViewer.active&&!scopeEntryAnimation&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&(window.visualViewport?.scale||1)===1;
 }
 function buildDebugPreTriageStories(){
@@ -7891,9 +7895,10 @@ function buildDebugPreTriageStories(){
   }
   return unique;
 }
-function applyPreTriageCommit({discarded=[],stacked=[],debug=false}){
+function applyPreTriageCommit({discarded=[],stacked=[],skipped=false,debug=false}){
   // Debug mode is strictly for testing physics/UI: never modify real articles, NewsBlur state, or seen hashes.
   if(debug)return;
+  if(skipped)preTriageStore.startCooldown();
   const handledHashes=[...discarded,...stacked].map(s=>s.story_hash).filter(Boolean);
   if(handledHashes.length)preTriageStore.markHandled(handledHashes);
 
@@ -7988,7 +7993,7 @@ function renderPreTriagePreview(target,story){
   }
 }
 function openPreTriageSession(triageStories,{debug=false}={}){
-  if(!triageStories.length||!canShowPreTriage())return;
+  if(!triageStories.length||!canShowPreTriage({ignoreCooldown:debug}))return;
   const headerRect=document.querySelector('.app-header')?.getBoundingClientRect?.();
   // When scrolled mid-article, the header is off-screen and the overlay sits cleanly
   // over the blurred temporary resume banner (with safe-area top inset).
@@ -8010,7 +8015,7 @@ function openPreTriageSession(triageStories,{debug=false}={}){
   });
 }
 async function checkNewsBlurForPreTriage(token,deadline=Date.now()+coldTidyWindowMs){
-  if(demo||!auth.hasSession()||!settings.preTriage?.())return;
+  if(demo||!auth.hasSession()||!settings.preTriage?.()||preTriageStore.inCooldown())return;
   preTriageChecking=true;
   let freshStories=[];
   try{
@@ -8057,6 +8062,20 @@ async function checkNewsBlurForPreTriage(token,deadline=Date.now()+coldTidyWindo
   }catch{return;}
   finally{if(token===preTriageCheckToken)preTriageChecking=false;}
 }
+function triggerPreTriageOnOpen(){
+  if(!preTriageColdPending||loadingNewsBlurCache||document.visibilityState==='hidden')return;
+  if(!settings.preTriage?.()){preTriageColdPending=false;return;}
+  if(launchBrowserReturn){preTriageColdPending=false;return;}
+  const isDebug=settings.tidyEveryReturn();
+  if(!canShowPreTriage({ignoreCooldown:isDebug}))return;
+  preTriageColdPending=false;
+  if(isDebug){
+    openPreTriageSession(buildDebugPreTriageStories(),{debug:true});
+    return;
+  }
+  const token=++preTriageCheckToken;
+  checkNewsBlurForPreTriage(token,Date.now()+4000);
+}
 function handlePreTriageLeave(){
   preTriageCheckToken++;
   preTriageChecking=false;
@@ -8071,7 +8090,7 @@ function handlePreTriageReturn(){
   const awayMs=Math.max(0,Date.now()-preTriageLeftAt);
   const isDebug=settings.tidyEveryReturn();
   if(!isDebug&&awayMs<60*60*1000)return;
-  if(!canShowPreTriage())return;
+  if(!canShowPreTriage({ignoreCooldown:isDebug}))return;
   if(isDebug){
     openPreTriageSession(buildDebugPreTriageStories(),{debug:true});
     return;
@@ -8084,6 +8103,7 @@ window.addEventListener('pagehide',handlePreTriageLeave);
 window.addEventListener('pageshow',event=>{if(event.persisted)handlePreTriageReturn();});
 
 playColdTidy();
+triggerPreTriageOnOpen();
 function refreshPublicationLabels(){for(const time of document.querySelectorAll?.('.meta time[datetime]')||[])time.textContent=publicationLabel({story_date:time.dateTime});}
 function foreground(){if(document.visibilityState==='hidden'){cancelInstapaperToNewsBlurSwitch();commitPendingInstapaperArchive();scheduleTextRetry();return;}updateConnection();retryVisibleText();hydrateVisibleVideoLinks();refreshPublicationLabels();if(isInstapaperScope()){instapaperManualBaseline=null;if(canAutoSwitchFromInstapaper()){scheduleInstapaperToNewsBlurSwitch();return;}}if(isBookmarkScope())refreshNewsBlurPicker();else if(auth.hasSession()&&!demo){flushPendingWrites().catch(()=>{});}if(!isBookmarkScope()&&auth.hasSession()&&!demo&&Date.now()-lastSync>15000){if(navigator.onLine)openingShuffle=true;retryUnread();}}
 document.addEventListener('visibilitychange',foreground);
