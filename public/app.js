@@ -777,6 +777,7 @@ for(const type of ['touchstart','touchend','touchcancel','pointerdown','wheel','
 }
 window.addEventListener('scroll',()=>{
   if($('settings')?.open)return;
+  if(stage.classList.contains('resume-shuffle')&&!deckTopVisible())updateRefresh();
   const y=window.scrollY;
   const previous=topScroll.observe(y);
   if(y>2&&returnPositionToast.active)returnPositionToast.clear(false);
@@ -5195,14 +5196,21 @@ function updateCount(hasSnapshot=false){
   updateStackCount(scopeUnread(),selected,countHasBaseline);
   if(hasSnapshot)countHasBaseline=true;
 }
+function deckTopVisible(){
+  const rect=stage.getBoundingClientRect?.();
+  const rawInset=$('statusBarBackdrop')?.offsetHeight||0;
+  const inset=rawInset>0&&rawInset<120?rawInset:0;
+  return !rect||!Number.isFinite(rect.top)||rect.top>=inset;
+}
 function updateRefresh(){
   updateAppNotice();updateCompletion();
   const refreshing=isRefreshing(),empty=!card.dataset.storyHash;
   stage.classList.toggle('refreshing',refreshing);stage.classList.toggle('is-empty',empty);
   const shufflingReset=Boolean(resetShuffling&&(refreshing||resetShuffleHold));
   const shufflingOpening=Boolean(!empty&&refreshing&&openingShuffle);
-  stage.classList.toggle('resume-shuffle',shufflingOpening||shufflingReset);
-  stage.classList.toggle('shuffling',(empty&&refreshing)||shufflingOpening||shufflingReset);
+  const showDeckShuffle=!empty&&deckTopVisible()&&(shufflingOpening||shufflingReset);
+  stage.classList.toggle('resume-shuffle',showDeckShuffle);
+  stage.classList.toggle('shuffling',(empty&&refreshing)||showDeckShuffle);
   stage.setAttribute('aria-busy',String(refreshing));updateCount();
 }
 async function fetchArticles(path,signal){

@@ -2701,6 +2701,15 @@ test('deck shuffles only on empty stage or recent opening sync until feeds resol
   r.requests[4].resolve(metadata(1));await flush();
   assert.equal(r.get('stage').classList.contains('shuffling'),false);
   r.requests[5].resolve({stories:[story('A')],has_more:false});await flush();
+
+  // When scrolled mid-article so the top of the deck is out of view, do not show the reshuffling animation.
+  r.get('stage').getBoundingClientRect=()=>({top:-160,bottom:640,left:0,right:390,width:390,height:800});
+  r.run('lastSync=Date.now()-20000;');
+  r.documentHandlers.visibilitychange();
+  assert.equal(r.get('stage').classList.contains('shuffling'),false,'does not shuffle when top of deck is off-screen');
+  assert.equal(r.get('stage').classList.contains('resume-shuffle'),false);
+  r.requests[6].resolve(metadata(1));await flush();
+  r.requests[7].resolve({stories:[story('A')],has_more:false});await flush();
 });
 
 test('Move Feed Unfollow requires double-tap, applies local-only undo, and pushes NewsBlur writes after timer expiry',async()=>{
