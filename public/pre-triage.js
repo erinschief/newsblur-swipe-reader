@@ -2,6 +2,7 @@ import {articleAuthor,decodeStoryTitle} from './logic.js';
 import {publicationDate} from './visibility.js';
 
 export const PRE_TRIAGE_MAX_VISIBLE=6;
+export const PRE_TRIAGE_SKIP_COOLDOWN_MS=60*60*1000;
 const SEEN_STORAGE_KEY='fieldnotes.preTriageSeen';
 const MAX_STORED_HASHES=2000;
 
@@ -68,6 +69,7 @@ export function createPreTriageStore(storage){
   let seeded=false;
   let hashes=[];
   let hashSet=new Set();
+  let cooldownUntil=0;
 
   function load(){
     try{
@@ -76,15 +78,18 @@ export function createPreTriageStore(storage){
         seeded=raw.seeded===true;
         hashes=Array.isArray(raw.hashes)?raw.hashes.filter(h=>typeof h==='string'&&h.length).slice(-MAX_STORED_HASHES):[];
         hashSet=new Set(hashes);
+        cooldownUntil=Number.isFinite(raw.cooldownUntil)&&raw.cooldownUntil>0?raw.cooldownUntil:0;
       }
     }catch{
-      seeded=false;hashes=[];hashSet=new Set();
+      seeded=false;hashes=[];hashSet=new Set();cooldownUntil=0;
     }
   }
 
   function save(){
     try{
-      storage?.setItem?.(SEEN_STORAGE_KEY,JSON.stringify({seeded,hashes:hashes.slice(-MAX_STORED_HASHES)}));
+      const payload={seeded,hashes:hashes.slice(-MAX_STORED_HASHES)};
+      if(cooldownUntil>0)payload.cooldownUntil=cooldownUntil;
+      storage?.setItem?.(SEEN_STORAGE_KEY,JSON.stringify(payload));
       return true;
     }catch{return false;}
   }
@@ -110,6 +115,23 @@ export function createPreTriageStore(storage){
     isSeeded:()=>seeded,
     has:hash=>hashSet.has(hash),
     size:()=>hashSet.size,
+    cooldownUntil:()=>cooldownUntil,
+    inCooldown(now=Date.now()){
+      const nowMs=now instanceof Date?now.getTime():Number(now);
+      return cooldownUntil>nowMs;
+    },
+    startCooldown(durationMs=PRE_TRIAGE_SKIP_COOLDOWN_MS,now=Date.now()){
+      const nowMs=now instanceof Date?now.getTime():Number(now);
+      const ms=Math.max(0,Number(durationMs)||0);
+      cooldownUntil=ms>0?nowMs+ms:0;
+      save();
+      return cooldownUntil;
+    },
+    clearCooldown(){
+      if(!cooldownUntil)return;
+      cooldownUntil=0;
+      save();
+    },
     seed(list=[]){
       seeded=true;
       addHashes(list);
@@ -124,7 +146,7 @@ export function createPreTriageStore(storage){
       return stories.filter(story=>story?.story_hash&&!hashSet.has(story.story_hash));
     },
     reset(){
-      seeded=false;hashes=[];hashSet=new Set();
+      seeded=false;hashes=[];hashSet=new Set();cooldownUntil=0;
       try{storage?.removeItem?.(SEEN_STORAGE_KEY);}catch{}
     }
   };
@@ -213,17 +235,17 @@ export function createPreTriageOverlay(container,{
   undoBtn.innerHTML='<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span class="pre-triage-undo-count" hidden>0</span>';
   const undoCountEl=undoBtn.querySelector('.pre-triage-undo-count');
 
-  // Bottom-right translucent "Skip this time" button with label above
+  // Bottom-right translucent "Skip for now" button with label above
   const skipWrap=doc.createElement('div');
   skipWrap.className='pre-triage-skip-wrap';
   const skipLabel=doc.createElement('span');
   skipLabel.className='pre-triage-skip-label';
-  skipLabel.textContent='Skip this time';
+  skipLabel.textContent='Skip for now';
   skipLabel.setAttribute('aria-hidden','true');
   const skipBtn=doc.createElement('button');
   skipBtn.type='button';
   skipBtn.className='pre-triage-action-btn pre-triage-skip-btn';
-  skipBtn.setAttribute('aria-label','Skip this time');
+  skipBtn.setAttribute('aria-label','Skip for now');
   skipBtn.innerHTML='<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
   skipWrap.append(skipLabel,skipBtn);
 

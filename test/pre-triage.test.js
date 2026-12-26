@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {parseHTML} from 'linkedom';
-import {PRE_TRIAGE_MAX_VISIBLE,relativeTimeLabel,preTriageLayout,createPreTriageStore,createPreTriageOverlay} from '../public/pre-triage.js';
+import {PRE_TRIAGE_MAX_VISIBLE,PRE_TRIAGE_SKIP_COOLDOWN_MS,relativeTimeLabel,preTriageLayout,createPreTriageStore,createPreTriageOverlay} from '../public/pre-triage.js';
 import {preferences} from '../public/preferences.js';
 
 function memoryStorage(){
@@ -54,10 +54,12 @@ test('preTriageLayout arranges up to 6 cards in 3 columns x 2 rows with staggere
   assert.ok(centerBottom>rightBottom+30,'center lower card sits below right bottom card');
 });
 
-test('createPreTriageStore seeds retroactive items and only surfaces newly arrived stories',()=>{
+test('createPreTriageStore seeds retroactive items, surfaces newly arrived stories, and persists a 1-hour skip cooldown',()=>{
   const storage=memoryStorage();
   const store=createPreTriageStore(storage);
+  assert.equal(PRE_TRIAGE_SKIP_COOLDOWN_MS,60*60*1000);
   assert.equal(store.isSeeded(),false);
+  assert.equal(store.inCooldown(1000),false);
   assert.deepEqual(store.unseen([{story_hash:'a:1'}]),[],'unseeded store never dumps retroactive backlog');
 
   store.seed(['a:1','a:2']);
@@ -65,13 +67,27 @@ test('createPreTriageStore seeds retroactive items and only surfaces newly arriv
   assert.deepEqual(store.unseen([{story_hash:'a:1'},{story_hash:'a:3'}]).map(s=>s.story_hash),['a:3']);
 
   store.markHandled(['a:3']);
+  const t0=Date.UTC(2026,11,26,10,0,0);
+  const until=store.startCooldown(PRE_TRIAGE_SKIP_COOLDOWN_MS,t0);
+  assert.equal(until,t0+60*60*1000);
+  assert.equal(store.inCooldown(t0),true);
+  assert.equal(store.inCooldown(t0+59*60*1000),true);
+  assert.equal(store.inCooldown(t0+60*60*1000),false);
+
   const reloaded=createPreTriageStore(storage);
   assert.equal(reloaded.isSeeded(),true);
   assert.equal(reloaded.has('a:3'),true);
+  assert.equal(reloaded.inCooldown(t0+30*60*1000),true,'1-hour skip cooldown persists across app reopen');
+  assert.equal(reloaded.inCooldown(t0+61*60*1000),false,'cooldown expires after 1 hour');
   assert.deepEqual(reloaded.unseen([{story_hash:'a:3'},{story_hash:'a:4'}]).map(s=>s.story_hash),['a:4']);
 
+  reloaded.clearCooldown();
+  assert.equal(reloaded.inCooldown(t0+1000),false);
+
+  reloaded.startCooldown(PRE_TRIAGE_SKIP_COOLDOWN_MS,t0);
   reloaded.reset();
   assert.equal(reloaded.isSeeded(),false);
+  assert.equal(reloaded.inCooldown(t0+1000),false);
 });
 
 test('preTriageOverlay deals max 6 cards, updates unmanaged pill, refills on clear, supports immediate multi-step undo, and defers commit until finish',async()=>{
@@ -152,7 +168,7 @@ test('preTriageOverlay deals max 6 cards, updates unmanaged pill, refills on cle
   assert.equal(committed.debug,false);
 });
 
-test('Skip this time closes overlay, unblurs, and preserves skipped cards while committing prior swipes',async()=>{
+test('Skip for now closes overlay, unblurs, and preserves skipped cards while committing prior swipes',async()=>{
   const {document,window}=parseHTML('<!doctype html><html><body><main></main></body></html>');
   window.requestAnimationFrame=fn=>fn(performance.now());
   const main=document.querySelector('main');
@@ -168,10 +184,12 @@ test('Skip this time closes overlay, unblurs, and preserves skipped cards while 
   });
 
   const skipLabel=controller.overlay.querySelector('.pre-triage-skip-label');
-  assert.equal(skipLabel.textContent,'Skip this time');
+  const skipBtn=controller.overlay.querySelector('.pre-triage-skip-btn');
+  assert.equal(skipLabel.textContent,'Skip for now');
+  assert.equal(skipBtn.getAttribute('aria-label'),'Skip for now');
 
   controller.swipeTop(1);
-  controller.overlay.querySelector('.pre-triage-skip-btn').click();
+  skipBtn.click();
   await new Promise(resolve=>setTimeout(resolve,20));
 
   assert.equal(main.classList.contains('pre-triage-blurred'),false);
