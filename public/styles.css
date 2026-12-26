@@ -1659,42 +1659,42 @@ main.pre-triage-blurred,
 .pre-triage-indicator.left.is-engaged,
 .pre-triage-indicator.left.is-ready {
   opacity: 1;
-  color: var(--pre-triage-discard);
-  background: var(--pre-triage-discard-soft);
-  border-color: color-mix(in srgb, var(--pre-triage-discard) 34%, transparent);
+  color: var(--pre-triage-stack);
+  background: var(--pre-triage-stack-soft);
+  border-color: color-mix(in srgb, var(--pre-triage-stack) 34%, transparent);
 }
 .pre-triage-indicator.left.is-engaged .pre-triage-indicator-arrow {
-  color: var(--pre-triage-discard);
+  color: var(--pre-triage-stack);
   transform: translateX(-3px);
 }
 .pre-triage-indicator.left.is-ready {
-  border-color: var(--pre-triage-discard);
+  border-color: var(--pre-triage-stack);
   transform: scale(1.04) translateX(-2px);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--pre-triage-discard) 24%, transparent);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--pre-triage-stack) 24%, transparent);
 }
 .pre-triage-indicator.left.is-ready .pre-triage-indicator-arrow {
-  color: var(--pre-triage-discard);
+  color: var(--pre-triage-stack);
   transform: translateX(-5px);
 }
 
 .pre-triage-indicator.right.is-engaged,
 .pre-triage-indicator.right.is-ready {
   opacity: 1;
-  color: var(--pre-triage-stack);
-  background: var(--pre-triage-stack-soft);
-  border-color: color-mix(in srgb, var(--pre-triage-stack) 34%, transparent);
+  color: var(--pre-triage-discard);
+  background: var(--pre-triage-discard-soft);
+  border-color: color-mix(in srgb, var(--pre-triage-discard) 34%, transparent);
 }
 .pre-triage-indicator.right.is-engaged .pre-triage-indicator-arrow {
-  color: var(--pre-triage-stack);
+  color: var(--pre-triage-discard);
   transform: translateX(3px);
 }
 .pre-triage-indicator.right.is-ready {
-  border-color: var(--pre-triage-stack);
+  border-color: var(--pre-triage-discard);
   transform: scale(1.04) translateX(2px);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--pre-triage-stack) 24%, transparent);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--pre-triage-discard) 24%, transparent);
 }
 .pre-triage-indicator.right.is-ready .pre-triage-indicator-arrow {
-  color: var(--pre-triage-stack);
+  color: var(--pre-triage-discard);
   transform: translateX(5px);
 }
 
@@ -1746,10 +1746,10 @@ main.pre-triage-blurred,
   box-shadow: var(--pre-triage-card-lift);
 }
 .pre-triage-card.hint-left .pre-triage-card-paper {
-  border-color: color-mix(in srgb, var(--pre-triage-discard) 55%, var(--line));
+  border-color: color-mix(in srgb, var(--pre-triage-stack) 55%, var(--line));
 }
 .pre-triage-card.hint-right .pre-triage-card-paper {
-  border-color: color-mix(in srgb, var(--pre-triage-stack) 55%, var(--line));
+  border-color: color-mix(in srgb, var(--pre-triage-discard) 55%, var(--line));
 }
 .pre-triage-card h2 {
   display: -webkit-box;
@@ -1796,13 +1796,13 @@ main.pre-triage-blurred,
 }
 .pre-triage-card-badge.left {
   right: 10px;
-  color: var(--pre-triage-discard);
-  background: var(--pre-triage-discard-soft);
+  color: var(--pre-triage-stack);
+  background: var(--pre-triage-stack-soft);
 }
 .pre-triage-card-badge.right {
   left: 10px;
-  color: var(--pre-triage-stack);
-  background: var(--pre-triage-stack-soft);
+  color: var(--pre-triage-discard);
+  background: var(--pre-triage-discard-soft);
 }
 
 /* Translucent bottom action buttons (Undo center + Skip this time bottom-right) */
@@ -1990,10 +1990,10 @@ main.pre-triage-blurred,
   transition: border-color 140ms ease;
 }
 .pre-triage-preview-flipper.hint-left .pre-triage-preview-face-back {
-  border-color: color-mix(in srgb, var(--pre-triage-discard) 65%, var(--line));
+  border-color: color-mix(in srgb, var(--pre-triage-stack) 65%, var(--line));
 }
 .pre-triage-preview-flipper.hint-right .pre-triage-preview-face-back {
-  border-color: color-mix(in srgb, var(--pre-triage-stack) 65%, var(--line));
+  border-color: color-mix(in srgb, var(--pre-triage-discard) 65%, var(--line));
 }
 
 .pre-triage-preview-scroll {
@@ -2005,6 +2005,9 @@ main.pre-triage-blurred,
   -webkit-overflow-scrolling: touch;
   -webkit-user-select: text;
   user-select: text;
+}
+.pre-triage-preview-scroll img[data-viewer-image] {
+  cursor: zoom-in;
 }
 .pre-triage-preview-flipper.is-flipping .pre-triage-preview-scroll {
   overflow: hidden;
@@ -2043,6 +2046,9 @@ main.pre-triage-blurred,
 .pre-triage-preview-body {
   font-size: calc(var(--reading-size) * 0.85);
   line-height: 1.66;
+}
+.pre-triage-preview-body[data-newsletter-view="html"] {
+  margin-inline: -19px;
 }
 .pre-triage-preview-body:where(:not([data-newsletter-view="html"])) p {
   margin: 0 0 16px;

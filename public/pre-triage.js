@@ -177,15 +177,15 @@ export function createPreTriageOverlay(container,{
   overlay.setAttribute('aria-label',debug?'Pre-triage test mode':'Pre-triage new articles');
   overlay.style.top=clampedTop+'px';
 
-  // Top indicators (Discard ← | N new | To stack →) stay above both the mess and expanded preview
+  // Top indicators (To stack ← | N new | Discard →) stay above both the mess and expanded preview
   const indicators=doc.createElement('div');
   indicators.className='pre-triage-indicators';
 
   const indLeft=doc.createElement('button');
   indLeft.type='button';
   indLeft.className='pre-triage-indicator left';
-  indLeft.setAttribute('aria-label','Discard top card (mark read)');
-  indLeft.innerHTML='<span class="pre-triage-indicator-label">Discard</span><span class="pre-triage-indicator-arrow" aria-hidden="true"><svg width="20" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 7H3"/><path d="M9 1.5 3 7l6 5.5"/></svg></span>';
+  indLeft.setAttribute('aria-label','Move top card to stack');
+  indLeft.innerHTML='<span class="pre-triage-indicator-label">To stack</span><span class="pre-triage-indicator-arrow" aria-hidden="true"><svg width="20" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 7H3"/><path d="M9 1.5 3 7l6 5.5"/></svg></span>';
 
   const pill=doc.createElement('span');
   pill.className='pre-triage-counter';
@@ -195,8 +195,8 @@ export function createPreTriageOverlay(container,{
   const indRight=doc.createElement('button');
   indRight.type='button';
   indRight.className='pre-triage-indicator right';
-  indRight.setAttribute('aria-label','Move top card to stack');
-  indRight.innerHTML='<span class="pre-triage-indicator-label">To stack</span><span class="pre-triage-indicator-arrow" aria-hidden="true"><svg width="20" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18"/><path d="m15 1.5 6 5.5-6 5.5"/></svg></span>';
+  indRight.setAttribute('aria-label','Discard top card (mark read)');
+  indRight.innerHTML='<span class="pre-triage-indicator-label">Discard</span><span class="pre-triage-indicator-arrow" aria-hidden="true"><svg width="20" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18"/><path d="m15 1.5 6 5.5-6 5.5"/></svg></span>';
 
   indicators.append(indLeft,pill,indRight);
 
@@ -337,11 +337,11 @@ export function createPreTriageOverlay(container,{
 
     const badgeLeft=doc.createElement('span');
     badgeLeft.className='pre-triage-card-badge left';
-    badgeLeft.textContent='Discard';
+    badgeLeft.textContent='To stack';
 
     const badgeRight=doc.createElement('span');
     badgeRight.className='pre-triage-card-badge right';
-    badgeRight.textContent='To stack';
+    badgeRight.textContent='Discard';
 
     const badgeUp=doc.createElement('span');
     badgeUp.className='pre-triage-card-badge up';
@@ -547,7 +547,7 @@ export function createPreTriageOverlay(container,{
     pendingActions.push({
       cardObj,
       story:cardObj.story,
-      action:dir<0?'discard':'stack',
+      action:dir<0?'stack':'discard',
       dir,
       slotIndex:cardObj.slotIndex
     });
@@ -749,6 +749,17 @@ export function createPreTriageOverlay(container,{
     });
   }
 
+  function pausePreviewMedia(){
+    for(const video of previewStage.querySelectorAll?.('video')||[]){
+      try{video.pause?.();}catch{}
+      if(video.hasAttribute?.('src')){
+        video.removeAttribute('src');
+        video.preload='none';
+        try{video.load?.();}catch{}
+      }
+    }
+  }
+
   function closeCardPreview({action='back',fromDx=0,fromDy=0,fromTilt=0}={}){
     if(!previewing||animatingPreview||closed)return;
     animatingPreview=true;
@@ -760,6 +771,7 @@ export function createPreTriageOverlay(container,{
     previewScrim.style.opacity='';
 
     const finalizeDiscardOrStack=(dir)=>{
+      pausePreviewMedia();
       previewStage.replaceChildren();
       previewStage.classList.remove('is-open');
       previewStage.setAttribute('aria-hidden','true');
@@ -779,7 +791,7 @@ export function createPreTriageOverlay(container,{
     };
 
     if(action==='discard'||action==='stack'){
-      const dir=action==='discard'?-1:1;
+      const dir=action==='stack'?-1:1;
       setIndicatorState(dir,1);
       setTimeout(()=>{if(!closed)setIndicatorState(0,0);},190);
       previewScrim.classList.remove('is-open');
@@ -800,6 +812,7 @@ export function createPreTriageOverlay(container,{
     }
 
     const finalizeReturn=()=>{
+      pausePreviewMedia();
       cardObj.x=cardObj.restX;
       cardObj.y=cardObj.restY;
       cardObj.angle=cardObj.restAngle;
@@ -951,7 +964,7 @@ export function createPreTriageOverlay(container,{
       const isHorizPast=Math.abs(dx)>=86&&Math.abs(dx)>=Math.abs(dy)*0.85;
       if(isHorizFlick||isHorizPast){
         const dir=isHorizFlick?Math.sign(vx):Math.sign(dx);
-        closeCardPreview({action:dir<0?'discard':'stack',fromDx:dx,fromDy:dy,fromTilt:curTilt});
+        closeCardPreview({action:dir<0?'stack':'discard',fromDx:dx,fromDy:dy,fromTilt:curTilt});
         return;
       }
 
@@ -1187,12 +1200,12 @@ export function createPreTriageOverlay(container,{
   }
 
   indLeft.addEventListener('click',()=>{
-    if(previewing){closeCardPreview({action:'discard'});return;}
+    if(previewing){closeCardPreview({action:'stack'});return;}
     const top=getTopActiveCard();
     if(top)slideCardOffTable(top,-1,-0.45,-0.03,-0.01);
   });
   indRight.addEventListener('click',()=>{
-    if(previewing){closeCardPreview({action:'stack'});return;}
+    if(previewing){closeCardPreview({action:'discard'});return;}
     const top=getTopActiveCard();
     if(top)slideCardOffTable(top,1,0.45,-0.03,0.01);
   });
@@ -1203,8 +1216,8 @@ export function createPreTriageOverlay(container,{
     if(closed||finishing)return;
     if(previewing){
       if(event.key==='Escape'){event.preventDefault();closeCardPreview({action:'back'});}
-      else if(event.key==='ArrowLeft'){event.preventDefault();closeCardPreview({action:'discard'});}
-      else if(event.key==='ArrowRight'){event.preventDefault();closeCardPreview({action:'stack'});}
+      else if(event.key==='ArrowLeft'){event.preventDefault();closeCardPreview({action:'stack'});}
+      else if(event.key==='ArrowRight'){event.preventDefault();closeCardPreview({action:'discard'});}
       return;
     }
     if(event.key==='Escape'){event.preventDefault();skipThisTime();}
@@ -1219,6 +1232,7 @@ export function createPreTriageOverlay(container,{
     if(closed)return;
     closed=true;
     clearTimeout(finishTimer);
+    pausePreviewMedia();
     doc.removeEventListener('keydown',onKeyDown);
     setBlurred(false);
     overlay.remove();
@@ -1249,7 +1263,7 @@ export function createPreTriageOverlay(container,{
     previewTop:(mode='tap')=>{const top=getTopActiveCard();if(top)openCardPreview(top,{mode});},
     closePreview:(action='back')=>closeCardPreview({action}),
     swipeTop:dir=>{
-      if(previewing){closeCardPreview({action:dir<0?'discard':'stack'});return;}
+      if(previewing){closeCardPreview({action:dir<0?'stack':'discard'});return;}
       const top=getTopActiveCard();
       if(top)slideCardOffTable(top,dir,dir*0.45,-0.03,dir*0.01);
     },
