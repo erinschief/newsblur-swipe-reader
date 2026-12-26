@@ -177,7 +177,7 @@ export function createPreTriageOverlay(container,{
   overlay.setAttribute('aria-label',debug?'Pre-triage test mode':'Pre-triage new articles');
   overlay.style.top=clampedTop+'px';
 
-  // Top indicators (To stack ← | N new | Discard →) stay above both the mess and expanded preview
+  // Top indicators (To stack ← | N new | Mark as read →) stay above both the mess and expanded preview
   const indicators=doc.createElement('div');
   indicators.className='pre-triage-indicators';
 
@@ -195,8 +195,8 @@ export function createPreTriageOverlay(container,{
   const indRight=doc.createElement('button');
   indRight.type='button';
   indRight.className='pre-triage-indicator right';
-  indRight.setAttribute('aria-label','Discard top card (mark read)');
-  indRight.innerHTML='<span class="pre-triage-indicator-label">Discard</span><span class="pre-triage-indicator-arrow" aria-hidden="true"><svg width="20" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18"/><path d="m15 1.5 6 5.5-6 5.5"/></svg></span>';
+  indRight.setAttribute('aria-label','Mark top card as read');
+  indRight.innerHTML='<span class="pre-triage-indicator-label">Mark as read</span><span class="pre-triage-indicator-arrow" aria-hidden="true"><svg width="20" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18"/><path d="m15 1.5 6 5.5-6 5.5"/></svg></span>';
 
   indicators.append(indLeft,pill,indRight);
 
@@ -341,7 +341,7 @@ export function createPreTriageOverlay(container,{
 
     const badgeRight=doc.createElement('span');
     badgeRight.className='pre-triage-card-badge right';
-    badgeRight.textContent='Discard';
+    badgeRight.textContent='Mark as read';
 
     const badgeUp=doc.createElement('span');
     badgeUp.className='pre-triage-card-badge up';

@@ -104,16 +104,16 @@ test('preTriageOverlay deals max 6 cards, updates unmanaged pill, refills on cle
   assert.equal(controller.overlay.querySelectorAll('.pre-triage-card').length,6,'shows at most 6 cards at a time');
   assert.equal(controller.overlay.querySelector('.pre-triage-counter').textContent,'9 new');
 
-  // Top indicators match main-deck direction: Left = To stack, Right = Discard
+  // Top indicators match main-deck direction: Left = To stack, Right = Mark as read
   assert.equal(controller.overlay.querySelector('.pre-triage-indicator.left .pre-triage-indicator-label').textContent,'To stack');
-  assert.equal(controller.overlay.querySelector('.pre-triage-indicator.right .pre-triage-indicator-label').textContent,'Discard');
+  assert.equal(controller.overlay.querySelector('.pre-triage-indicator.right .pre-triage-indicator-label').textContent,'Mark as read');
 
   // Feed title and relative time are at the bottom of the card
   const firstCard=controller.overlay.querySelector('.pre-triage-card');
   assert.equal(firstCard.querySelector('.pre-triage-card-feed').textContent,'Morning Dispatch');
   assert.equal(firstCard.querySelector('.pre-triage-card-time').textContent,'10m ago');
   assert.equal(firstCard.querySelector('.pre-triage-card-badge.left').textContent,'To stack');
-  assert.equal(firstCard.querySelector('.pre-triage-card-badge.right').textContent,'Discard');
+  assert.equal(firstCard.querySelector('.pre-triage-card-badge.right').textContent,'Mark as read');
 
   const undoBtn=controller.overlay.querySelector('.pre-triage-undo-btn');
   assert.equal(undoBtn.hidden,true);

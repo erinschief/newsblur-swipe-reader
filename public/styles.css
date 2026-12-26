@@ -1553,8 +1553,8 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
 /* Interactive Pre-triage card mess overlay */
 :root {
   --pre-triage-scrim: color-mix(in srgb, var(--paper) 42%, transparent);
-  --pre-triage-discard: #b84a3e;
-  --pre-triage-discard-soft: rgba(184, 74, 62, 0.16);
+  --pre-triage-discard: #2f6ea6;
+  --pre-triage-discard-soft: rgba(47, 110, 166, 0.16);
   --pre-triage-stack: var(--action-fill);
   --pre-triage-stack-soft: color-mix(in srgb, var(--action-fill) 16%, transparent);
   --pre-triage-btn-bg: color-mix(in srgb, var(--card) 74%, transparent);
@@ -1564,8 +1564,8 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
 }
 :root[data-theme=dark] {
   --pre-triage-scrim: color-mix(in srgb, var(--paper) 48%, transparent);
-  --pre-triage-discard: #e0766a;
-  --pre-triage-discard-soft: rgba(224, 118, 106, 0.22);
+  --pre-triage-discard: #72b0e8;
+  --pre-triage-discard-soft: rgba(114, 176, 232, 0.22);
   --pre-triage-stack: #7db896;
   --pre-triage-stack-soft: rgba(125, 184, 150, 0.22);
   --pre-triage-card-shadow: 0 10px 28px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.28);
@@ -1648,6 +1648,7 @@ main.pre-triage-blurred,
 .pre-triage-indicator-label {
   font: normal 14px/1.15 Georgia, serif;
   letter-spacing: -.15px;
+  white-space: nowrap;
 }
 .pre-triage-indicator-arrow {
   display: inline-flex;
@@ -1788,6 +1789,7 @@ main.pre-triage-blurred,
   font: 600 10px/1.2 Arial, sans-serif;
   letter-spacing: .4px;
   text-transform: uppercase;
+  white-space: nowrap;
   padding: 2px 7px;
   border-radius: 999px;
   opacity: 0;
