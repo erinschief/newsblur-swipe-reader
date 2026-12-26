@@ -5703,23 +5703,53 @@ function removeLeadingPublicationDate(doc,story){
   }
 }
 function removeLeadingDuplicateTitle(doc,story){
-  const storyTitle=decodeStoryTitle(story?.story_title||'',document).replace(/\s+/g,' ').trim().toLowerCase();
-  if(!storyTitle)return;
-  const norm=value=>value.replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/\s+/g,' ').trim().toLowerCase();
-  const target=norm(storyTitle);
+  const rawTitle=decodeStoryTitle(story?.story_title||'',document).trim();
+  if(!rawTitle)return;
+  const feedTitle=(feeds[story?.story_feed_id]?.feed_title||story?.publisher||'').trim();
+  const norm=value=>String(value||'')
+    .replace(/[\u2018\u2019]/g,"'")
+    .replace(/[\u201c\u201d]/g,'"')
+    .replace(/[\u2010-\u2015—–-]+/g,'-')
+    .replace(/\s+/g,' ')
+    .trim()
+    .toLowerCase();
+  const stripSuffix=value=>{
+    if(!feedTitle)return value;
+    const suffix=norm(feedTitle);
+    for(const sep of [' | ',' - ',' · ',' : ']){
+      if(value.endsWith(sep+suffix))return value.slice(0,-(sep.length+suffix.length)).trim();
+    }
+    return value;
+  };
+  const target=stripSuffix(norm(rawTitle));
+  if(!target)return;
+  const permalink=webUrl(story?.story_permalink);
+  const isDuplicateHeading=heading=>{
+    if(!heading?.matches?.('h1,h2')||heading.querySelector?.('img'))return false;
+    const links=Array.from(heading.querySelectorAll?.('a[href]')||[]);
+    if(links.length){
+      const selfOnly=permalink&&links.every(a=>{
+        const u=webUrl(a.getAttribute('href'),permalink.href);
+        return u&&u.origin===permalink.origin&&u.pathname.replace(/\/+$/,'')===permalink.pathname.replace(/\/+$/,'');
+      });
+      if(!selfOnly)return false;
+    }
+    const text=stripSuffix(norm(heading.textContent||''));
+    return Boolean(text&&text===target);
+  };
   const children=Array.from(doc.body?.children||[]);
-  for(const child of children.slice(0,4)){
+  for(const child of children){
     if(doc.body?.contains&&!doc.body.contains(child))continue;
-    if(child.matches?.('h1,h2')&&!child.querySelector?.('img,a[href]')){
-      if(norm(child.textContent||'')===target){child.remove();return;}
+    if(isDuplicateHeading(child)){child.remove();return;}
+    if(child.matches?.('header,article,section,div')){
+      const inner=Array.from(child.querySelectorAll?.('h1,h2')||[]).find(isDuplicateHeading);
+      if(inner){
+        inner.remove();
+        if(!child.textContent.trim()&&!child.querySelector?.('img,figure,video,iframe'))child.remove();
+        return;
+      }
     }
-    const innerHeading=child.matches?.('header,article,section,div')?child.querySelector?.('h1,h2'):null;
-    if(innerHeading&&!innerHeading.querySelector?.('img,a[href]')&&norm(innerHeading.textContent||'')===target){
-      innerHeading.remove();
-      if(!child.textContent.trim()&&!child.querySelector?.('img,figure,video,iframe'))child.remove();
-      return;
-    }
-    if(child.matches?.('p')&&!child.querySelector?.('img')&&(child.textContent||'').trim().length>40)break;
+    if(child.matches?.('p')&&!child.querySelector?.('img')&&(child.textContent||'').trim().length>120)break;
   }
 }
 function trimLexOnTechPage(doc,base){
@@ -6005,21 +6035,38 @@ function renderStoryBody(body,story){
     viewButton.innerHTML=`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">${symbol}</svg>`;
     viewButton.setAttribute('aria-label',label);viewButton.title=label;
   }
-  const images=Array.from(fragment.querySelectorAll?.('img[src]')||[]);
-  const bodyStartsWithLeadImage=(()=>{
-    const isHeroImg=img=>Boolean(img&&!img.matches?.('.article-image-small,.article-image-social-icon,.post-video-thumbnail,.post-social-image'));
-    for(const child of Array.from(fragment.children||[])){
-      if(child.matches?.('ul.article-tag-list,hr'))continue;
-      if(child.matches?.('img')&&isHeroImg(child))return true;
-      if(child.matches?.('figure,p,div,a')){
-        const hero=Array.from(child.querySelectorAll?.('img[src]')||[]).find(isHeroImg);
-        if(hero)return true;
-      }
-      const text=(child.textContent||'').trim();
-      if(text.length>0)return false;
+  const isHeroImg=img=>Boolean(img&&!img.matches?.('.article-image-small,.article-image-social-icon,.post-video-thumbnail,.post-social-image'));
+  const imgStem=src=>{
+    const key=articleImageKey(src);
+    if(!key)return '';
+    const path=key.split('?')[0];
+    return (path.split('/').pop()||'').replace(/\.[a-z0-9]+$/i,'').toLowerCase();
+  };
+  const leadingHeroBlocks=[];
+  let leadingProse=0;
+  for(const child of Array.from(fragment.children||[])){
+    if(child.matches?.('ul.article-tag-list,hr'))continue;
+    const hero=child.matches?.('img')&&isHeroImg(child)?child:Array.from(child.querySelectorAll?.('img[src]')||[]).find(isHeroImg);
+    if(hero){
+      leadingHeroBlocks.push({block:child,img:hero,hasCaption:Boolean(child.matches?.('figure')&&child.querySelector?.('figcaption')?.textContent?.trim())});
+      if(leadingHeroBlocks.length>=2)break;
+      continue;
     }
-    return false;
-  })();
+    const text=(child.textContent||'').replace(/\s+/g,' ').trim();
+    if(!text)continue;
+    if(child.matches?.('h1,h2,h3,time,ul,ol'))continue;
+    if(text.length>120||(leadingProse+=text.length)>180)break;
+  }
+  if(leadingHeroBlocks.length>=2&&!leadingHeroBlocks[0].hasCaption&&leadingHeroBlocks[1].hasCaption){
+    const k0=articleImageKey(leadingHeroBlocks[0].img.src),k1=articleImageKey(leadingHeroBlocks[1].img.src);
+    const s0=imgStem(leadingHeroBlocks[0].img.src),s1=imgStem(leadingHeroBlocks[1].img.src);
+    if((k0&&k0===k1)||(s0&&s0.length>=4&&s0===s1)){
+      leadingHeroBlocks[0].block.remove();
+      leadingHeroBlocks.shift();
+    }
+  }
+  const images=Array.from(fragment.querySelectorAll?.('img[src]')||[]);
+  const bodyStartsWithLeadImage=leadingHeroBlocks.length>0;
   if(thumbnail){
     const currentUrl=articleCover(story),currentKey=articleImageKey(currentUrl);
     if(!currentKey||bodyStartsWithLeadImage||images.some(inline=>articleImageKey(inline.src)===currentKey)){
