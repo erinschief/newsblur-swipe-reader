@@ -1,0 +1,179 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {parseHTML} from 'linkedom';
+import {PRE_TRIAGE_MAX_VISIBLE,relativeTimeLabel,preTriageLayout,createPreTriageStore,createPreTriageOverlay} from '../public/pre-triage.js';
+import {preferences} from '../public/preferences.js';
+
+function memoryStorage(){
+  const map=new Map();
+  return {
+    getItem:key=>map.has(key)?map.get(key):null,
+    setItem:(key,value)=>map.set(key,String(value)),
+    removeItem:key=>map.delete(key)
+  };
+}
+
+test('relativeTimeLabel always formats concise relative times',()=>{
+  const now=Date.UTC(2026,11,25,12,0,0);
+  const ago=sec=>({story_timestamp:Math.floor((now-sec*1000)/1000)});
+  assert.equal(relativeTimeLabel(ago(20),now),'Just now');
+  assert.equal(relativeTimeLabel(ago(12*60),now),'12m ago');
+  assert.equal(relativeTimeLabel(ago(3*3600),now),'3h ago');
+  assert.equal(relativeTimeLabel(ago(2*86400),now),'2d ago');
+  assert.equal(relativeTimeLabel(ago(14*86400),now),'2w ago');
+  assert.equal(relativeTimeLabel(ago(65*86400),now),'2mo ago');
+  assert.equal(relativeTimeLabel(ago(400*86400),now),'1y ago');
+  assert.equal(relativeTimeLabel({},now),'');
+});
+
+test('preTriageLayout arranges up to 6 cards in 3 columns x 2 rows with staggered center column',()=>{
+  const layout=preTriageLayout(12,{width:390,height:780,turn:1});
+  assert.equal(layout.slots.length,PRE_TRIAGE_MAX_VISIBLE);
+  assert.equal(layout.slots.length,6);
+
+  const byCol={0:[],1:[],2:[]};
+  for(const slot of layout.slots){
+    byCol[slot.col].push(slot);
+    assert.ok(slot.y>=80,'cards stay below top indicator area');
+    assert.ok(slot.y+layout.height<=780-80,'cards leave room above bottom action buttons');
+  }
+  assert.equal(byCol[0].length,2);
+  assert.equal(byCol[1].length,2);
+  assert.equal(byCol[2].length,2);
+
+  // Center column top card is staggered below left/right top cards,
+  // and center column bottom card is staggered above left/right bottom cards.
+  const leftTop=Math.min(...byCol[0].map(s=>s.y));
+  const leftBottom=Math.max(...byCol[0].map(s=>s.y));
+  const centerTop=Math.min(...byCol[1].map(s=>s.y));
+  const centerBottom=Math.max(...byCol[1].map(s=>s.y));
+  assert.ok(centerTop>leftTop+30,'center upper card sits below side top cards');
+  assert.ok(centerBottom<leftBottom-30,'center lower card sits above side bottom cards');
+});
+
+test('createPreTriageStore seeds retroactive items and only surfaces newly arrived stories',()=>{
+  const storage=memoryStorage();
+  const store=createPreTriageStore(storage);
+  assert.equal(store.isSeeded(),false);
+  assert.deepEqual(store.unseen([{story_hash:'a:1'}]),[],'unseeded store never dumps retroactive backlog');
+
+  store.seed(['a:1','a:2']);
+  assert.equal(store.isSeeded(),true);
+  assert.deepEqual(store.unseen([{story_hash:'a:1'},{story_hash:'a:3'}]).map(s=>s.story_hash),['a:3']);
+
+  store.markHandled(['a:3']);
+  const reloaded=createPreTriageStore(storage);
+  assert.equal(reloaded.isSeeded(),true);
+  assert.equal(reloaded.has('a:3'),true);
+  assert.deepEqual(reloaded.unseen([{story_hash:'a:3'},{story_hash:'a:4'}]).map(s=>s.story_hash),['a:4']);
+
+  reloaded.reset();
+  assert.equal(reloaded.isSeeded(),false);
+});
+
+test('preTriageOverlay deals max 6 cards, updates unmanaged pill, refills on clear, supports immediate multi-step undo, and defers commit until finish',async()=>{
+  const {document,window}=parseHTML('<!doctype html><html><body><main></main></body></html>');
+  window.requestAnimationFrame=fn=>fn(performance.now());
+  const main=document.querySelector('main');
+  const now=Date.UTC(2026,11,25,12,0,0);
+  const stories=Array.from({length:9},(_,i)=>({
+    story_hash:'s:'+i,
+    story_feed_id:'1',
+    story_title:'Story '+i,
+    story_timestamp:Math.floor((now-(i+1)*600000)/1000)
+  }));
+  const feeds={'1':{feed_title:'Morning Dispatch'}};
+
+  let committed=null;
+  let closed=false;
+  const controller=createPreTriageOverlay(document.body,{
+    stories,
+    feeds,
+    blurTarget:main,
+    reducedMotion:true,
+    now:()=>now,
+    onCommit:result=>{committed=result;},
+    onClose:()=>{closed=true;}
+  });
+
+  assert.equal(controller.active,true);
+  assert.equal(main.classList.contains('pre-triage-blurred'),true);
+  assert.equal(controller.overlay.querySelectorAll('.pre-triage-card').length,6,'shows at most 6 cards at a time');
+  assert.equal(controller.overlay.querySelector('.pre-triage-counter').textContent,'9 new');
+
+  // Feed title and relative time are at the bottom of the card
+  const firstCard=controller.overlay.querySelector('.pre-triage-card');
+  assert.equal(firstCard.querySelector('.pre-triage-card-feed').textContent,'Morning Dispatch');
+  assert.equal(firstCard.querySelector('.pre-triage-card-time').textContent,'10m ago');
+
+  const undoBtn=controller.overlay.querySelector('.pre-triage-undo-btn');
+  assert.equal(undoBtn.hidden,true);
+
+  // Swipe 1st card left (discard): pill drops to 8 new, undo immediately usable, replacement card enters
+  controller.swipeTop(-1);
+  assert.equal(controller.remainingCount,8);
+  assert.equal(controller.overlay.querySelector('.pre-triage-counter').textContent,'8 new');
+  assert.equal(undoBtn.hidden,false,'undo button is immediately usable');
+  assert.equal(committed,null,'commit is deferred until all cards finish');
+
+  // Swipe 2nd card right (to stack)
+  controller.swipeTop(1);
+  assert.equal(controller.remainingCount,7);
+  assert.equal(controller.pendingCount,2);
+
+  // Undo both actions (multi-step undo)
+  undoBtn.click();
+  assert.equal(controller.remainingCount,8);
+  assert.equal(controller.pendingCount,1);
+  undoBtn.click();
+  assert.equal(controller.remainingCount,9);
+  assert.equal(controller.pendingCount,0);
+  assert.equal(undoBtn.hidden,true);
+
+  // Swipe all 9 cards (4 left, 5 right)
+  for(let i=0;i<9;i++)controller.swipeTop(i<4?-1:1);
+  await new Promise(resolve=>setTimeout(resolve,20));
+
+  assert.equal(closed,true);
+  assert.equal(main.classList.contains('pre-triage-blurred'),false);
+  assert.ok(committed,'commit runs once all cards are triaged and blur clears');
+  assert.equal(committed.discarded.length,4);
+  assert.equal(committed.stacked.length,5);
+  assert.equal(committed.skipped,false);
+  assert.equal(committed.debug,false);
+});
+
+test('Skip this time closes overlay, unblurs, and preserves skipped cards while committing prior swipes',async()=>{
+  const {document,window}=parseHTML('<!doctype html><html><body><main></main></body></html>');
+  window.requestAnimationFrame=fn=>fn(performance.now());
+  const main=document.querySelector('main');
+  const stories=Array.from({length:4},(_,i)=>({story_hash:'k:'+i,story_title:'Card '+i,story_timestamp:1700000000}));
+
+  let committed=null;
+  const controller=createPreTriageOverlay(document.body,{
+    stories,
+    blurTarget:main,
+    reducedMotion:true,
+    debug:true,
+    onCommit:result=>{committed=result;}
+  });
+
+  const skipLabel=controller.overlay.querySelector('.pre-triage-skip-label');
+  assert.equal(skipLabel.textContent,'Skip this time');
+
+  controller.swipeTop(-1);
+  controller.overlay.querySelector('.pre-triage-skip-btn').click();
+  await new Promise(resolve=>setTimeout(resolve,20));
+
+  assert.equal(main.classList.contains('pre-triage-blurred'),false);
+  assert.equal(committed.skipped,true);
+  assert.equal(committed.debug,true,'debug flag is propagated so app treats debug cards as non-actionable');
+  assert.equal(committed.discarded.length,1);
+  assert.equal(committed.stacked.length,0);
+});
+
+test('preTriage preference defaults to false and accepts explicit true',()=>{
+  assert.equal(preferences({}).preTriage,false);
+  assert.equal(preferences({preTriage:'true'}).preTriage,false);
+  assert.equal(preferences({preTriage:true}).preTriage,true);
+});

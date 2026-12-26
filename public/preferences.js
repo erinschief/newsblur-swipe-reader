@@ -26,7 +26,7 @@ export function preferences(value={}){
   const spotifyClientId=typeof value.spotifyClientId==='string'?value.spotifyClientId.trim().slice(0,256):'';
   const spotifyClientSecret=typeof value.spotifyClientSecret==='string'?value.spotifyClientSecret.trim().slice(0,256):'';
   const inlineVideos=value.inlineVideos!==false;
-  return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable',arrowDirection:value.arrowDirection==='spatial'?'spatial':'swipe',newsletterView:value.newsletterView==='plain'?'plain':'html',inlineVideos,expandSocial,socialEmbeds,linkPeekKey,spotifyClientId,spotifyClientSecret,favoriteFirst:value.favoriteFirst===true,favoriteFolder:savedFolder(value.favoriteFolder)};
+  return {width:value.width!==null&&value.width!==''&&Number.isFinite(width)?Math.max(0,Math.min(100,Math.round(width/5)*5)):65,palette:['green','lire'].includes(value.palette)?value.palette:'green',theme:['system','light','dark'].includes(value.theme)?value.theme:'system',font:['serif','sans'].includes(value.font)?value.font:'serif',size:[16,18,20,22,24].includes(Number(value.size))?Number(value.size):18,spacing:['comfortable','compact'].includes(value.spacing)?value.spacing:'comfortable',arrowDirection:value.arrowDirection==='spatial'?'spatial':'swipe',newsletterView:value.newsletterView==='plain'?'plain':'html',inlineVideos,expandSocial,socialEmbeds,linkPeekKey,spotifyClientId,spotifyClientSecret,preTriage:value.preTriage===true,favoriteFirst:value.favoriteFirst===true,favoriteFolder:savedFolder(value.favoriteFolder)};
 }
 export function debugPreferences(value={}){return {tidyEveryReturn:value?.tidyEveryReturn===true};}
 const backupPrefix='ONDECK1:';
@@ -52,7 +52,7 @@ function readBackup(text){
     instapaper={relayUrl,token,folderId};
   }
   const prefs=preferences(data.preferences);
-  const addedPreferences=['newsletterView','inlineVideos','expandSocial','socialEmbeds','linkPeekKey','spotifyClientId','spotifyClientSecret','favoriteFirst','favoriteFolder'];
+  const addedPreferences=['newsletterView','inlineVideos','expandSocial','socialEmbeds','linkPeekKey','spotifyClientId','spotifyClientSecret','preTriage','favoriteFirst','favoriteFolder'];
   const sameValue=(key,a,b)=>key==='socialEmbeds'
     ?(b&&typeof b==='object'&&SOCIAL_NETWORKS.every(name=>a[name]===b[name]||(b[name]===undefined&&a[name]===prefs.expandSocial)))
     :a===b;
@@ -60,7 +60,7 @@ function readBackup(text){
   return {prefs,debug:debugPreferences(data.debug),offlineLimit:data.offlineLimit||'all',clientId:data.clientId,instapaper};
 }
 
-export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChange=()=>{},onNewsletterViewChange=()=>{},onSocialDisplayChange=()=>{},onFavoriteFolderChange=()=>{},backup}){
+export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChange=()=>{},onNewsletterViewChange=()=>{},onSocialDisplayChange=()=>{},onFavoriteFolderChange=()=>{},onPreTriageChange=()=>{},backup}){
   const $=id=>document.getElementById(id);let saved;
   try{saved=JSON.parse(storage.getItem('fieldnotes.preferences')||'{}');}catch{saved={};}
   let prefs=preferences(saved);
@@ -112,6 +112,7 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
     $('themeSummary').textContent=(prefs.palette==='lire'?'lire':'Green')+' · '+(prefs.theme==='system'?'System · ':'')+(theme==='dark'?'Dark':'Light');
     for(const key of readingKeys)$('pref-'+key).value=String(prefs[key]);
     if($('inlineVideos'))$('inlineVideos').checked=prefs.inlineVideos;
+    if($('preTriage'))$('preTriage').checked=prefs.preTriage;
     applySocialEmbeds();
   }
   function savePreferences(){
@@ -131,6 +132,11 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
   if($('inlineVideos'))$('inlineVideos').onchange=event=>{
     prefs=preferences({...prefs,inlineVideos:event.target.checked});
     apply();savePreferences();onSocialDisplayChange();
+  };
+  if($('preTriage'))$('preTriage').onchange=event=>{
+    const enabled=Boolean(event.target.checked);
+    prefs=preferences({...prefs,preTriage:enabled});
+    apply();savePreferences();onPreTriageChange(enabled);
   };
   if($('expandSocial'))$('expandSocial').onchange=event=>{
     const on=event.target.checked;
@@ -432,9 +438,10 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
           else auth.setClientId(imported.clientId);
         }
       }catch(error){status.textContent=error.message;return;}
-      const previousFavorite=favoriteFolder();
+      const previousFavorite=favoriteFolder(),previousPreTriage=prefs.preTriage;
       prefs=imported.prefs;apply();applyArrowDirection();applyFavoriteFolder();onArrowDirectionChange();onNewsletterViewChange();onSocialDisplayChange();
       if(previousFavorite!==favoriteFolder())onFavoriteFolderChange();
+      if(previousPreTriage!==prefs.preTriage)onPreTriageChange(prefs.preTriage);
       debug=imported.debug;$('debugTidyReturns').checked=debug.tidyEveryReturn;
       const preferencesSaved=savePreferences(),debugSaved=saveDebug(),offlineSaved=setOfflineLimit(imported.offlineLimit);
       if(imported.instapaper&&restoreInstapaper)restoreInstapaper(imported.instapaper);
@@ -487,5 +494,5 @@ export function initSettings({storage,onRetry,onOpen=()=>{},onArrowDirectionChan
   }
   const expandSocialEmbed=provider=>typeof prefs.socialEmbeds[provider]==='boolean'?prefs.socialEmbeds[provider]:prefs.expandSocial;
   const spotifyCredentials=()=>({clientId:prefs.spotifyClientId,clientSecret:prefs.spotifyClientSecret});
-  return {open:openSettings,arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,inlineVideos:()=>prefs.inlineVideos,expandSocial:()=>prefs.expandSocial,expandSocialEmbed,linkPeekKey:()=>prefs.linkPeekKey,spotifyCredentials,recordLinkPeekUsage,updateLinkPeekUsage,favoriteFolder,updateFavoriteFolders,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
+  return {open:openSettings,arrowDirection:()=>prefs.arrowDirection,newsletterView:()=>prefs.newsletterView,inlineVideos:()=>prefs.inlineVideos,preTriage:()=>prefs.preTriage,expandSocial:()=>prefs.expandSocial,expandSocialEmbed,linkPeekKey:()=>prefs.linkPeekKey,spotifyCredentials,recordLinkPeekUsage,updateLinkPeekUsage,favoriteFolder,updateFavoriteFolders,tidyEveryReturn:()=>debug.tidyEveryReturn,connection};
 }

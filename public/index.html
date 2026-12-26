@@ -291,6 +291,10 @@
     </div>
     <p>Optional credentials so Spotify song links open the album instead of immediately starting playback. Included in Settings backups.</p>
   </details>
+</section><section class="settings-section" aria-labelledby="appBehaviorHeading">
+  <h3 id="appBehaviorHeading">App behavior</h3>
+  <label for="preTriage"><span>Pre-triage</span><input id="preTriage" type="checkbox" role="switch" aria-describedby="preTriageHelp"></label>
+  <p id="preTriageHelp">When on, new article cards stay on screen to be noted and dealt with if needed, before returning to your top card. When off, new cards briefly tidy away into the stack.</p>
 </section><section class="settings-section" aria-labelledby="readingOrderHeading">
   <h3 id="readingOrderHeading">Reading order</h3>
   <label for="favoriteFirst"><span>Read favorite folder first</span><input id="favoriteFirst" type="checkbox" role="switch" aria-describedby="favoriteFolderHelp"></label>
@@ -302,7 +306,7 @@
   <p id="favoriteFolderHelp">All Unread shows unread articles from this folder and its subfolders before the rest of the stack.</p>
 </section><section class="settings-section"><h3>Debug</h3>
   <label for="debugTidyReturns"><span>Show messy stack on every return</span><input id="debugTidyReturns" type="checkbox" role="switch"></label>
-  <p>Normally shown after an hour away or on a fresh load. Close Settings, leave the app, and return to test. This override is saved only on this device.</p>
+  <p>Normally shown after an hour away or on a fresh load. Close Settings, leave the app, and return to test. When Pre-triage is on, this also lets you test the interactive messy stack on every return — triages made in debug mode are for testing only and will not affect any articles. This override is saved only on this device.</p>
   <p id="debugStatus" role="status"></p>
   <p id="offlineStatus" role="status">Preparing on-device article storage…</p>
   <p id="offlineStorage">Estimated article storage: 0 B</p>
