@@ -104,22 +104,28 @@ test('preTriageOverlay deals max 6 cards, updates unmanaged pill, refills on cle
   assert.equal(controller.overlay.querySelectorAll('.pre-triage-card').length,6,'shows at most 6 cards at a time');
   assert.equal(controller.overlay.querySelector('.pre-triage-counter').textContent,'9 new');
 
+  // Top indicators match main-deck direction: Left = To stack, Right = Discard
+  assert.equal(controller.overlay.querySelector('.pre-triage-indicator.left .pre-triage-indicator-label').textContent,'To stack');
+  assert.equal(controller.overlay.querySelector('.pre-triage-indicator.right .pre-triage-indicator-label').textContent,'Discard');
+
   // Feed title and relative time are at the bottom of the card
   const firstCard=controller.overlay.querySelector('.pre-triage-card');
   assert.equal(firstCard.querySelector('.pre-triage-card-feed').textContent,'Morning Dispatch');
   assert.equal(firstCard.querySelector('.pre-triage-card-time').textContent,'10m ago');
+  assert.equal(firstCard.querySelector('.pre-triage-card-badge.left').textContent,'To stack');
+  assert.equal(firstCard.querySelector('.pre-triage-card-badge.right').textContent,'Discard');
 
   const undoBtn=controller.overlay.querySelector('.pre-triage-undo-btn');
   assert.equal(undoBtn.hidden,true);
 
-  // Swipe 1st card left (discard): pill drops to 8 new, undo immediately usable, replacement card enters
+  // Swipe 1st card left (to stack): pill drops to 8 new, undo immediately usable, replacement card enters
   controller.swipeTop(-1);
   assert.equal(controller.remainingCount,8);
   assert.equal(controller.overlay.querySelector('.pre-triage-counter').textContent,'8 new');
   assert.equal(undoBtn.hidden,false,'undo button is immediately usable');
   assert.equal(committed,null,'commit is deferred until all cards finish');
 
-  // Swipe 2nd card right (to stack)
+  // Swipe 2nd card right (discard / mark read)
   controller.swipeTop(1);
   assert.equal(controller.remainingCount,7);
   assert.equal(controller.pendingCount,2);
@@ -133,15 +139,15 @@ test('preTriageOverlay deals max 6 cards, updates unmanaged pill, refills on cle
   assert.equal(controller.pendingCount,0);
   assert.equal(undoBtn.hidden,true);
 
-  // Swipe all 9 cards (4 left, 5 right)
+  // Swipe all 9 cards (4 left = stack, 5 right = discard)
   for(let i=0;i<9;i++)controller.swipeTop(i<4?-1:1);
   await new Promise(resolve=>setTimeout(resolve,20));
 
   assert.equal(closed,true);
   assert.equal(main.classList.contains('pre-triage-blurred'),false);
   assert.ok(committed,'commit runs once all cards are triaged and blur clears');
-  assert.equal(committed.discarded.length,4);
-  assert.equal(committed.stacked.length,5);
+  assert.equal(committed.stacked.length,4);
+  assert.equal(committed.discarded.length,5);
   assert.equal(committed.skipped,false);
   assert.equal(committed.debug,false);
 });
@@ -164,7 +170,7 @@ test('Skip this time closes overlay, unblurs, and preserves skipped cards while 
   const skipLabel=controller.overlay.querySelector('.pre-triage-skip-label');
   assert.equal(skipLabel.textContent,'Skip this time');
 
-  controller.swipeTop(-1);
+  controller.swipeTop(1);
   controller.overlay.querySelector('.pre-triage-skip-btn').click();
   await new Promise(resolve=>setTimeout(resolve,20));
 
@@ -192,7 +198,7 @@ test('archiveArticleUrl builds an archive.ph lookup URL from the clean base URL'
   assert.equal(archiveArticleUrl('not-a-url'),'');
 });
 
-test('preTriageOverlay preview mode renders 85% article card with source title link, flips back cleanly, and supports direct triage + undo',async()=>{
+test('preTriageOverlay preview mode renders 85% article card with source title link, flips back cleanly, pauses videos, and supports direct triage + undo',async()=>{
   const {document,window}=parseHTML('<!doctype html><html><body><main></main></body></html>');
   window.requestAnimationFrame=fn=>fn(performance.now());
   const main=document.querySelector('main');
@@ -207,12 +213,27 @@ test('preTriageOverlay preview mode renders 85% article card with source title l
   }));
   const feeds={'1':{feed_title:'Field Notes'}};
 
+  let videoPaused=false;
+  let committed=null;
   const controller=createPreTriageOverlay(document.body,{
     stories,
     feeds,
     blurTarget:main,
     reducedMotion:true,
-    now:()=>now
+    now:()=>now,
+    renderPreview:(scrollEl,story)=>{
+      const h=document.createElement('h1');
+      h.className='pre-triage-preview-title';
+      const a=document.createElement('a');
+      a.href=story.story_permalink;
+      a.textContent=story.story_title;
+      h.append(a);
+      const vid=document.createElement('video');
+      vid.setAttribute('src','https://cdn.example.com/clip.mp4');
+      vid.pause=()=>{videoPaused=true;};
+      scrollEl.append(h,vid);
+    },
+    onCommit:result=>{committed=result;}
   });
 
   assert.equal(controller.previewActive,false);
@@ -227,16 +248,17 @@ test('preTriageOverlay preview mode renders 85% article card with source title l
   const flipper=controller.overlay.querySelector('.pre-triage-preview-flipper');
   assert.ok(flipper,'preview flipper is mounted');
 
-  // Flip back keeps unmanaged count unchanged and restores card visibility
+  // Flip back pauses preview videos, keeps unmanaged count unchanged, and restores card visibility
   controller.closePreview('back');
+  assert.equal(videoPaused,true,'inline preview video is paused when closing preview');
   assert.equal(controller.previewActive,false);
   assert.equal(controller.remainingCount,8);
   assert.equal(controller.pendingCount,0);
 
-  // Open preview again and discard directly from preview
+  // Open preview again and swipe right to discard directly from preview
   controller.previewTop('swipeUp');
   assert.equal(controller.previewActive,true);
-  controller.swipeTop(-1);
+  controller.swipeTop(1);
   assert.equal(controller.previewActive,false);
   assert.equal(controller.remainingCount,7);
   assert.equal(controller.pendingCount,1);
@@ -246,7 +268,13 @@ test('preTriageOverlay preview mode renders 85% article card with source title l
   assert.equal(controller.remainingCount,8);
   assert.equal(controller.pendingCount,0);
 
-  controller.cancel();
+  // Swipe left from preview moves card to stack, then skip commits it as stacked
+  controller.previewTop('tap');
+  controller.swipeTop(-1);
+  controller.skip();
+  await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(committed.stacked.length,1);
+  assert.equal(committed.discarded.length,0);
 });
 
 
