@@ -5,13 +5,19 @@ const dragThreshold=9;
 const browseGap=24;
 const maxZoom=10;
 const zoomDoubleDistance=120;
+const panVelocityWindow=100;
+const panIdleCutoff=80;
+const panGlideTau=220;
+const panMinSpeed=0.08;
+const panStopSpeed=0.02;
+const panMaxSpeed=3.5;
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const midpoint=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
 
-export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,reducedMotion=()=>false}){
+export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,reducedMotion=()=>false,now=()=>page.performance?.now?.()??Date.now()}){
   const pointers=new Map();
-  let gesture=null,pinch=null,tap=null,tapTimer=null,holdTimer=null,neighborHideTimer=null,departure=null,settle=null,frame=null;
+  let gesture=null,pinch=null,tap=null,tapTimer=null,holdTimer=null,neighborHideTimer=null,departure=null,settle=null,frame=null,momentum=null;
   let gallery=[],index=0,neighborIndex=-1,neighborOffset=null;
   let pose={x:0,y:0,zoom:1,rotation:0};
   let size={width:0,height:0,fittedWidth:0,fittedHeight:0};
@@ -76,7 +82,90 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
       neighbor.style.transform=transform({x:neighborOffset,y:0,zoom:1,rotation:0});
     }
   }
+  function cancelMomentum(){
+    if(!momentum)return false;
+    if(momentum.frame!==null)page.cancelAnimationFrame(momentum.frame);
+    momentum=null;
+    return true;
+  }
+  function recordPanSample(activeGesture,at,time){
+    const samples=activeGesture.samples;
+    samples.push({x:at.x,y:at.y,t:time});
+    const cutoff=time-panVelocityWindow;
+    while(samples.length>2&&samples[0].t<cutoff)samples.shift();
+  }
+  function panVelocity(activeGesture,at,time){
+    const samples=activeGesture.samples;
+    if(!samples||!samples.length)return {vx:0,vy:0};
+    const last=samples[samples.length-1];
+    if(time-last.t>panIdleCutoff)return {vx:0,vy:0};
+    const cutoff=time-panVelocityWindow;
+    let first=samples[0];
+    for(const sample of samples){
+      if(sample.t>=cutoff){first=sample;break;}
+    }
+    const end=(at.x!==last.x||at.y!==last.y)&&time>last.t?{x:at.x,y:at.y,t:time}:last;
+    const dt=end.t-first.t;
+    if(dt<4)return {vx:0,vy:0};
+    let vx=(end.x-first.x)/dt;
+    let vy=(end.y-first.y)/dt;
+    const speed=Math.hypot(vx,vy);
+    if(speed>panMaxSpeed){
+      const scale=panMaxSpeed/speed;
+      vx*=scale;
+      vy*=scale;
+    }
+    return {vx,vy};
+  }
+  function startMomentum(vx,vy){
+    cancelMomentum();
+    if(reducedMotion()||pose.zoom<=1||!dialog.open||departure)return;
+    if(Math.hypot(vx,vy)<panMinSpeed)return;
+    if(frame!==null){page.cancelAnimationFrame(frame);paint();}
+    const active={vx,vy,lastTime:now(),zeroTicks:0,frame:null};
+    momentum=active;
+    const tick=()=>{
+      if(momentum!==active||!dialog.open||departure||pose.zoom<=1){
+        if(momentum===active)momentum=null;
+        return;
+      }
+      active.frame=null;
+      const currentTime=now();
+      const dt=clamp(currentTime-active.lastTime,0,64);
+      active.lastTime=currentTime;
+      if(dt>0){
+        active.zeroTicks=0;
+        const decay=Math.exp(-dt/panGlideTau);
+        const step=(1-decay)*panGlideTau;
+        const rawX=pose.x+active.vx*step;
+        const rawY=pose.y+active.vy*step;
+        const next=constrain({...pose,x:rawX,y:rawY});
+        if(next.x!==rawX)active.vx=0;
+        if(next.y!==rawY)active.vy=0;
+        const moved=next.x!==pose.x||next.y!==pose.y;
+        pose=next;
+        image.style.transition='none';
+        paint();
+        active.vx*=decay;
+        active.vy*=decay;
+        if(!moved){
+          momentum=null;
+          return;
+        }
+      }else if(++active.zeroTicks>3){
+        momentum=null;
+        return;
+      }
+      if(Math.hypot(active.vx,active.vy)<panStopSpeed){
+        momentum=null;
+        return;
+      }
+      active.frame=page.requestAnimationFrame(tick);
+    };
+    active.frame=page.requestAnimationFrame(tick);
+  }
   function setPose(next,animate=false,nextNeighborOffset=null){
+    if(animate)cancelMomentum();
     pose=next;
     neighborOffset=nextNeighborOffset;
     const transition=animate&&!reducedMotion()?'transform 180ms ease-out':'none';
@@ -111,6 +200,7 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
     showItem(active.targetIndex);
   }
   function cleanup(){
+    cancelMomentum();
     cancelTap();
     cancelHold();
     cancelSettle();
@@ -132,6 +222,7 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
   function showItem(nextIndex){
     const item=gallery[nextIndex];
     if(!item)return false;
+    cancelMomentum();
     hideNeighbor();
     index=nextIndex;
     image.alt=item.alt;
@@ -184,6 +275,7 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
     });
   }
   function startPinch(){
+    cancelMomentum();
     cancelHold();
     hideNeighbor();
     const [a,b]=pointers.values();
@@ -254,6 +346,7 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
     setPose({x:0,y:0,zoom:1,rotation:0},true);
   }
   function dismissBySwipe(dx,dy){
+    cancelMomentum();
     cancelTap();
     cancelHold();
     cancelSettle();
@@ -280,6 +373,7 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
   dialog.addEventListener('pointerdown',event=>{
     if(!dialog.open||departure||event.button!==0)return;
     if(settle)finishSettle();
+    const caughtMomentum=cancelMomentum();
     cancelNeighborHide();
     const at=point(event);
     const doubleTap=tap!==null&&distance(tap,at)<=doubleTapDistance;
@@ -288,7 +382,8 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
     pointers.set(event.pointerId,at);
     try{dialog.setPointerCapture(event.pointerId);}catch{/* Safari may already have implicit capture. */}
     if(pointers.size>=2){startPinch();return;}
-    const activeGesture={pointerId:event.pointerId,start:at,base:pose,time:Date.now(),moved:false,afterPinch:false,doubleTap,mode:null,scrubStartX:at.x,scrubBaseIndex:index};
+    const startTime=now();
+    const activeGesture={pointerId:event.pointerId,start:at,base:pose,time:startTime,moved:false,afterPinch:false,doubleTap,caughtMomentum,mode:null,scrubStartX:at.x,scrubBaseIndex:index,samples:[{x:at.x,y:at.y,t:startTime}]};
     gesture=activeGesture;
     if(!doubleTap&&pose.zoom<=1&&gallery.length>1){
       holdTimer=page.setTimeout(()=>{
@@ -329,6 +424,7 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
       const zoom=clamp(gesture.base.zoom*2**(dy/zoomDoubleDistance),1,effectiveMaxZoom());
       setPose(zoomFrom(gesture.base,zoom,gesture.start));
     }else if(gesture.base.zoom>1){
+      recordPanSample(gesture,at,now());
       setPose(constrain({...gesture.base,x:gesture.base.x+dx,y:gesture.base.y+dy}));
     }else if(!gesture.afterPinch){
       if(gesture.mode==='browse'){
@@ -374,7 +470,14 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
     const moved=previous.moved||Math.hypot(dx,dy)>dragThreshold;
     if(moved){
       // Releasing a zoom drag keeps its scale, even when it ends at fit-to-screen.
-      if(previous.doubleTap||previous.base.zoom>1)return;
+      if(previous.doubleTap)return;
+      if(previous.base.zoom>1){
+        if(!cancelled){
+          const {vx,vy}=panVelocity(previous,at,now());
+          startMomentum(vx,vy);
+        }
+        return;
+      }
       const mode=previous.mode||(gallery.length>1&&Math.abs(dx)>Math.abs(dy)?'browse':'dismiss');
       if(mode==='browse'){
         const direction=dx<0?1:dx>0?-1:0;
@@ -386,7 +489,8 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
       }
       if(!cancelled&&Math.hypot(dx,dy)>=96)dismissBySwipe(dx,dy);
       else setPose({x:0,y:0,zoom:1,rotation:0},true);
-    }else if(!cancelled&&Math.hypot(dx,dy)<=dragThreshold&&Date.now()-previous.time<=500){
+    }else if(!cancelled&&Math.hypot(dx,dy)<=dragThreshold&&now()-previous.time<=500){
+      if(previous.caughtMomentum&&!previous.doubleTap)return;
       handleTap(at,previous.doubleTap);
     }
   }
@@ -406,6 +510,7 @@ export function bindImageViewer({dialog,image,neighbor,closeButton,page=window,r
   function refit(){
     if(!dialog.open||departure)return;
     if(settle)finishSettle();
+    cancelMomentum();
     hideNeighbor();
     measure();pointers.clear();gesture=null;pinch=null;cancelTap();cancelHold();
     setPose(constrain(pose),true);
