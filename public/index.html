@@ -25,7 +25,7 @@
 <dialog id="training" class="training-sheet" aria-labelledby="trainingHeading">
   <div class="training-handle" aria-hidden="true"></div>
   <div class="training-header">
-    <div><p id="trainingFeedName"></p><h2 id="trainingHeading" tabindex="-1" autofocus>Train from story</h2></div>
+    <div><p id="trainingFeedName"></p><h2 id="trainingHeading" tabindex="-1" autofocus>Train from <button id="trainingModeStory" class="training-mode-button" type="button" aria-pressed="true">story</button><span class="training-mode-sep" aria-hidden="true">/</span><button id="trainingModeSite" class="training-mode-button" type="button" aria-pressed="false">site</button></h2></div>
     <button id="closeTraining" class="icon-button" type="button" aria-label="Close training">✕</button>
   </div>
   <p class="training-precedence">
@@ -40,7 +40,7 @@
       <section>
         <h3>Title</h3>
         <div class="training-surface">
-          <p>Tap words or punctuation to make a title filter.</p>
+          <p id="trainingTitleHint">Tap words or punctuation to make a title filter.</p>
           <div id="trainingTokens" class="training-tokens" role="group" aria-label="Story title"></div>
           <div id="trainingTitleRules" class="training-rules"></div>
           <div class="training-phrase">
@@ -59,7 +59,11 @@
     <button id="trainingRetry" type="button" hidden>Retry</button>
     <div id="trainingDiscard" class="training-discard" hidden>
       <p role="status">Discard your training edits?</p>
-      <div><button id="keepTraining" type="button">Resume editing</button><button id="discardTraining" type="button">Discard changes</button></div>
+      <div><button id="keepTraining" class="training-primary" type="button">Resume editing</button><button id="discardTraining" class="training-secondary" type="button">Discard changes</button></div>
+    </div>
+    <div id="trainingSwitch" class="training-discard" hidden>
+      <p id="trainingSwitchText" role="status">Save or discard your edits before switching</p>
+      <div><button id="saveSwitchTraining" class="training-primary" type="button">Save changes</button><button id="discardSwitchTraining" class="training-secondary" type="button">Discard changes</button></div>
     </div>
     <div class="training-footer"><span id="trainingDirty" aria-live="polite"></span><button id="saveTraining" type="button" disabled>Save</button></div>
   </div>
