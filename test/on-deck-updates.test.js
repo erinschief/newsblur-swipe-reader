@@ -310,15 +310,16 @@ test('duplicate opening headline and unattributed cover thumbnail are hidden whe
       image_urls:['https://pixanami.com/og/underscores-music.png'],
       story_content:'<p>Short feed teaser.</p>',
       body:\`
-        <p>Artist Spotlight</p>
-        <p>By Pixanami</p>
+        <p>artist spotlight · underscores</p>
+        <ul><li><a href="https://pixanami.com/tag/dance-pop">Dance Pop</a></li><li><a href="https://pixanami.com/tag/electronic">Electronic</a></li></ul>
+        <p>She made an album about the mall she used to walk to in high school, and she wrote, produced and mixed the Grammy-nominated 'Music' herself. As somebody who's into the production side of things, I had to share it.</p>
         <h1><a href="https://pixanami.com/blog/underscores-music">underscores - U</a></h1>
         <p><img src="https://pixanami.com/media/underscores-hero.jpg" alt=""></p>
         <figure>
           <img src="https://pixanami.com/images/underscores-hero.webp" alt="underscores">
-          <figcaption>Source: Press Photo</figcaption>
+          <figcaption>Image via thefader.com</figcaption>
         </figure>
-        <p>Why I picked this album for the week and why it stands out among recent releases across the genre.</p>
+        <p>So, when April Harper Grey was in high school in San Francisco, she had this ritual.</p>
       \`
     };
     const cardTarget=document.createElement('div');
@@ -333,11 +334,11 @@ test('duplicate opening headline and unattributed cover thumbnail are hidden whe
       caption:body.querySelector('figcaption')?.textContent?.trim()||''
     };
   })()`,app.context);
-  assert.equal(fullTextRes.thumbHidden,true,'cover thumbnail should be hidden even when full-text grab has short metadata before hero figure');
+  assert.equal(fullTextRes.thumbHidden,true,'cover thumbnail should be hidden even when full-text grab has a standfirst intro paragraph before hero figure');
   assert.equal(fullTextRes.hasBodyH1,false,'self-linked duplicate H1 with alternate dash should be removed');
   assert.equal(fullTextRes.imgCount,1,'unattributed duplicate opening image before attributed hero figure should be removed');
   assert.equal(fullTextRes.heroSrc,'https://pixanami.com/images/underscores-hero.webp');
-  assert.equal(fullTextRes.caption,'Source: Press Photo');
+  assert.equal(fullTextRes.caption,'Image via thefader.com');
 });
 
 test('stitchAdjacentImages joins top stacked images inside newsletter tables',async()=>{
