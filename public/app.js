@@ -4995,9 +4995,13 @@ function createArchiveLink(rawUrl){
 }
 function updateBookmarkReaderTools(container,story){
   if(!container)return;
+  const tools=container.querySelector('.raindrop-reader-tools');
+  if(story.source==='instapaper'&&story.articleReady){
+    if(tools)tools.remove();
+    return;
+  }
   const note=container.querySelector('.raindrop-reader-note');
   if(note)note.textContent=story.source==='instapaper'?instapaperReaderMessage(story):raindropReaderMessage(story);
-  const tools=container.querySelector('.raindrop-reader-tools');
   if(!tools)return;
   const existing=tools.querySelector('.archive-article-link');
   const shouldShow=Boolean(story.source==='instapaper'&&story.textFailed&&!story.articleReady&&story.story_permalink);
@@ -5009,6 +5013,7 @@ function updateBookmarkReaderTools(container,story){
   }
 }
 function raindropReaderTools(target,story){
+  if(story.source==='instapaper'&&story.articleReady)return;
   const controls=document.createElement('div');controls.className='raindrop-reader-tools';
   const note=document.createElement('p');note.className='raindrop-reader-note';note.textContent=story.source==='instapaper'?instapaperReaderMessage(story):raindropReaderMessage(story);controls.append(note);
   if(story.story_permalink){
