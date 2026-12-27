@@ -65,3 +65,42 @@ export function storyTrainingValues(story,type){
   const values=Array.isArray(raw)?raw:typeof raw==='string'&&type==='author'?[raw]:[];
   return [...new Set(values.map(value=>typeof value==='string'?value.trim():'').filter(value=>value&&(type!=='author'||!/^unknown author$/i.test(value))))];
 }
+
+export function readFeedMetadata(data){
+  const parseList=(raw,isAuthor)=>{
+    const counts=new Map();
+    if(!Array.isArray(raw))return counts;
+    for(const entry of raw){
+      const name=typeof entry?.[0]==='string'?entry[0].trim():typeof entry==='string'?entry.trim():'';
+      if(!name||(isAuthor&&/^unknown author$/i.test(name)))continue;
+      const count=Number(entry?.[1]);
+      counts.set(name,Number.isFinite(count)&&count>0?Math.round(count):0);
+    }
+    return counts;
+  };
+  return {
+    tags:parseList(data?.feed_tags,false),
+    authors:parseList(data?.feed_authors,true)
+  };
+}
+
+export function sortSiteKeys(keys,baseline,draft,counts=new Map()){
+  const countFor=value=>{
+    if(counts.has(value))return counts.get(value)||0;
+    const lower=value.toLowerCase();
+    for(const [name,count] of counts){
+      if(name.toLowerCase()===lower)return count||0;
+    }
+    return 0;
+  };
+  return [...keys].sort((a,b)=>{
+    const aRule=draft.get(a),bRule=draft.get(b);
+    const aActive=(baseline.get(a)?.sentiment||(!baseline.has(a)&&aRule?.sentiment))?1:0;
+    const bActive=(baseline.get(b)?.sentiment||(!baseline.has(b)&&bRule?.sentiment))?1:0;
+    if(aActive!==bActive)return bActive-aActive;
+    const aCount=countFor(aRule?.value||''),bCount=countFor(bRule?.value||'');
+    if(aCount!==bCount)return bCount-aCount;
+    return (aRule?.value||'').localeCompare(bRule?.value||'',undefined,{sensitivity:'base'});
+  });
+}
+

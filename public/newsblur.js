@@ -48,6 +48,10 @@ export function requestFor(path,body){
     const feed=local.searchParams.get('feed')||'';
     if(!/^[1-9]\d*$/.test(feed))throw new Error('This feed cannot be trained.');
     remote='/classifier/'+feed;
+  }else if(operation==='feed-metadata'){
+    const feed=local.searchParams.get('feed')||'';
+    if(!/^[1-9]\d*$/.test(feed))throw new Error('This feed cannot be trained.');
+    remote='/reader/feed/'+feed+'?limit=1&read_filter=all&include_hidden=true&include_story_content=false';
   }else if(operation==='save-classifiers'){
     remote='/classifier/save';
     fields=trainingFields(body?.feed,body?.changes);
