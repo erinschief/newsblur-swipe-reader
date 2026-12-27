@@ -3034,6 +3034,7 @@ test('returning from viewing an Instapaper article source via edge swipe keeps t
   await flush();
   assert.equal(r.run('selected'),'instapaper');
   assert.equal(r.title(),'Instapaper Source');
+  assert.equal(r.get('cardContent').children.some(node=>node.className==='raindrop-reader-tools'),false,'parsed Instapaper cards omit the offline-parsed footer section');
   r.run('window.scrollY=0');
   r.run("followReaderUrl('https://example.com/source')");
 
