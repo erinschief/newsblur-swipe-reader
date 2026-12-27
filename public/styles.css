@@ -1567,7 +1567,8 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   font:13.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
   word-break:break-all;
 }
-#debugPasteAndOpen {
+#debugPasteAndOpen,
+#debugCopySource {
   width:100%;
 }
 #debugOpenStatus:empty { display:none; }
