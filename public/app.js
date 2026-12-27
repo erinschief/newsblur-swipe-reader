@@ -5749,7 +5749,7 @@ function removeLeadingDuplicateTitle(doc,story){
         return;
       }
     }
-    if(child.matches?.('p')&&!child.querySelector?.('img')&&(child.textContent||'').trim().length>120)break;
+    if(child.matches?.('p')&&!child.querySelector?.('img')&&(child.textContent||'').trim().length>360)break;
   }
 }
 function trimLexOnTechPage(doc,base){
@@ -6043,19 +6043,23 @@ function renderStoryBody(body,story){
     return (path.split('/').pop()||'').replace(/\.[a-z0-9]+$/i,'').toLowerCase();
   };
   const leadingHeroBlocks=[];
-  let leadingProse=0;
+  let leadingProse=0,leadingParagraphs=0;
   for(const child of Array.from(fragment.children||[])){
     if(child.matches?.('ul.article-tag-list,hr'))continue;
     const hero=child.matches?.('img')&&isHeroImg(child)?child:Array.from(child.querySelectorAll?.('img[src]')||[]).find(isHeroImg);
     if(hero){
-      leadingHeroBlocks.push({block:child,img:hero,hasCaption:Boolean(child.matches?.('figure')&&child.querySelector?.('figcaption')?.textContent?.trim())});
+      const nextSib=child.nextElementSibling;
+      const sibCaption=Boolean(nextSib&&!nextSib.querySelector?.('img')&&/^(?:image|photo|credit|source|via)\b/i.test((nextSib.textContent||'').trim()));
+      leadingHeroBlocks.push({block:child,img:hero,hasCaption:Boolean((child.matches?.('figure')&&child.querySelector?.('figcaption')?.textContent?.trim())||sibCaption)});
       if(leadingHeroBlocks.length>=2)break;
       continue;
     }
     const text=(child.textContent||'').replace(/\s+/g,' ').trim();
     if(!text)continue;
     if(child.matches?.('h1,h2,h3,time,ul,ol'))continue;
-    if(text.length>120||(leadingProse+=text.length)>180)break;
+    if(text.length>=40)leadingParagraphs++;
+    leadingProse+=text.length;
+    if(leadingParagraphs>2||leadingProse>420)break;
   }
   if(leadingHeroBlocks.length>=2&&!leadingHeroBlocks[0].hasCaption&&leadingHeroBlocks[1].hasCaption){
     const k0=articleImageKey(leadingHeroBlocks[0].img.src),k1=articleImageKey(leadingHeroBlocks[1].img.src);
@@ -6068,8 +6072,13 @@ function renderStoryBody(body,story){
   const images=Array.from(fragment.querySelectorAll?.('img[src]')||[]);
   const bodyStartsWithLeadImage=leadingHeroBlocks.length>0;
   if(thumbnail){
-    const currentUrl=articleCover(story),currentKey=articleImageKey(currentUrl);
-    if(!currentKey||bodyStartsWithLeadImage||images.some(inline=>articleImageKey(inline.src)===currentKey)){
+    const currentUrl=articleCover(story),currentKey=articleImageKey(currentUrl),currentStem=imgStem(currentUrl);
+    const matchesCover=inline=>{
+      if(articleImageKey(inline.src)===currentKey)return true;
+      if(currentStem&&currentStem.length>=6&&imgStem(inline.src)===currentStem)return true;
+      return false;
+    };
+    if(!currentKey||bodyStartsWithLeadImage||images.some(matchesCover)){
       thumbnail.image.hidden=true;
     }else if(thumbnail.url!==currentUrl){
       thumbnail.url=currentUrl;thumbnail.key=currentKey;
@@ -6077,7 +6086,7 @@ function renderStoryBody(body,story){
       thumbnail.image.hidden=false;
       thumbnail.image.src=currentUrl;
     }else{
-      thumbnail.image.hidden=isRejectedStoryCover(story,thumbnail.url)||images.some(inline=>articleImageKey(inline.src)===thumbnail.key);
+      thumbnail.image.hidden=isRejectedStoryCover(story,thumbnail.url)||images.some(matchesCover);
       if(!thumbnail.image.hidden&&!thumbnail.image.src)thumbnail.image.src=thumbnail.url;
     }
   }else if(state.leadImage&&!images.some(image=>!image.matches('.article-image-small,.post-video-thumbnail'))){
@@ -7390,17 +7399,19 @@ if(brand){
   for(const type of ['pointerup','pointercancel','lostpointercapture'])brand.addEventListener(type,cancelBrandHold);
   brand.addEventListener('contextmenu',event=>event.preventDefault());
   const debugDialog=$('debugOpenDialog'),debugStatus=$('debugOpenStatus'),debugPasteAndOpen=$('debugPasteAndOpen'),debugClose=$('debugOpenClose');
-  const debugCurrentHashRow=$('debugCurrentHashRow'),debugCurrentHashValue=$('debugCurrentHashValue'),debugCopyHash=$('debugCopyHash');
+  const debugCurrentHashRow=$('debugCurrentHashRow'),debugCurrentHashValue=$('debugCurrentHashValue'),debugCopyHash=$('debugCopyHash'),debugCopySource=$('debugCopySource');
   const appHeader=document.querySelector?.('.app-header');
   function currentNewsBlurStoryHash(story=stories[0]){
     const candidate=String(story?.debugOriginalHash||story?.story_hash||'').trim();
     return /^\d+:[\w-]+$/.test(candidate)?candidate:'';
   }
   function syncDebugCurrentHash(){
-    if(!debugCurrentHashRow||!debugCurrentHashValue)return;
-    const hash=currentNewsBlurStoryHash();
-    debugCurrentHashValue.textContent=hash;
-    debugCurrentHashRow.hidden=!hash;
+    if(debugCurrentHashRow&&debugCurrentHashValue){
+      const hash=currentNewsBlurStoryHash();
+      debugCurrentHashValue.textContent=hash;
+      debugCurrentHashRow.hidden=!hash;
+    }
+    if(debugCopySource)debugCopySource.hidden=!stories[0];
   }
   function injectDebugStory({story:originalStory,title,body,permalink='',author='',publisher='Debug Preview'}){
     const baseHash=originalStory?.story_hash?`debug:${originalStory.story_hash}:${Date.now()}`:'debug:'+Date.now();
@@ -7500,6 +7511,33 @@ if(brand){
         if(debugStatus)debugStatus.textContent=error?.message||'Could not load article.';
       }finally{
         debugPasteAndOpen.disabled=false;
+      }
+    };
+  }
+  if(debugCopySource){
+    debugCopySource.onclick=async()=>{
+      const story=stories[0];
+      if(!story)return;
+      const thumb=content.querySelector?.('img.thumbnail');
+      const snapshot={
+        story_hash:story.debugOriginalHash||story.story_hash||'',
+        story_title:story.story_title||'',
+        story_permalink:story.story_permalink||'',
+        feed_title:feeds[story.story_feed_id]?.feed_title||story.publisher||'',
+        source:story.source||'newsblur',
+        fullTextMode:feedTextMode(story)||null,
+        image_urls:story.image_urls||[],
+        leadImage:story.leadImage||'',
+        thumbnailVisible:Boolean(thumb&&!thumb.hidden),
+        thumbnailSrc:thumb?.getAttribute?.('src')||'',
+        story_content:story.story_content||'',
+        body:story.body||''
+      };
+      try{
+        await navigator.clipboard.writeText(JSON.stringify(snapshot,null,2));
+        if(debugStatus)debugStatus.textContent='Copied article source.';
+      }catch{
+        if(debugStatus)debugStatus.textContent='Could not access clipboard automatically.';
       }
     };
   }
