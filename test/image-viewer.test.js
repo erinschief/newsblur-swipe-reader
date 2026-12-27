@@ -4,7 +4,7 @@ import {bindImageViewer} from '../public/image-viewer.js';
 
 function fixture({reducedMotion=false}={}){
   const timers=new Map(),frames=new Map(),animations=[];
-  let id=0;
+  let id=0,clock=0;
   const page=Object.assign(new EventTarget(),{
     setTimeout(fn,delay){timers.set(++id,{fn,delay});return id;},
     clearTimeout:timer=>timers.delete(timer),
@@ -31,7 +31,7 @@ function fixture({reducedMotion=false}={}){
   const image=makeImage();
   const neighbor=makeImage();neighbor.hidden=true;
   const closeButton=new EventTarget();
-  const viewer=bindImageViewer({dialog,image,neighbor,closeButton,page,reducedMotion:()=>reducedMotion});
+  const viewer=bindImageViewer({dialog,image,neighbor,closeButton,page,reducedMotion:()=>reducedMotion,now:()=>clock});
   const open=(source={currentSrc:'https://publisher.example/photo.jpg',alt:'Photo'},options)=>viewer.open(source,options);
   const fire=(type,x,y,pointerId=1)=>{
     dialog.dispatchEvent(Object.assign(new Event(type),{clientX:x,clientY:y,pointerId,button:0}));
@@ -42,9 +42,11 @@ function fixture({reducedMotion=false}={}){
     return prevented;
   };
   const tap=(x=200,y=400)=>{fire('pointerdown',x,y);fire('pointerup',x,y);};
-  const paint=()=>{for(const [key,run] of frames){frames.delete(key);run();}};
+  const paint=()=>{for(const [key,run] of [...frames]){frames.delete(key);run();}};
+  const advance=ms=>{clock+=ms;};
+  const stepFrame=(ms=16)=>{clock+=ms;paint();};
   const expire=()=>{for(const [key,timer] of timers){timers.delete(key);timer.fn();}};
-  return {viewer,image,neighbor,open,fire,key,tap,paint,expire,timers,animations};
+  return {viewer,image,neighbor,open,fire,key,tap,paint,advance,stepFrame,expire,timers,frames,animations};
 }
 
 test('single tap closes the viewer and double tap toggles zoom instead of closing',()=>{
@@ -281,3 +283,80 @@ test('double-tap-and-hold zooms past 5x and clamps at 10x',()=>{
   r.fire('pointerup',200,920);
   assert.equal(r.viewer.active,true);
 });
+
+function parseTranslate(transform){
+  const match=/translate3d\(([-\d.]+)px,([-\d.]+)px,0\)/.exec(transform||'');
+  assert.ok(match,`expected translate3d in ${transform}`);
+  return {x:Number(match[1]),y:Number(match[2])};
+}
+
+test('zoomed pan stays 1:1 while dragging and glides with momentum on release',()=>{
+  const r=fixture();r.open();
+  // Double-tap center to zoom to 3.5x (maxX=500, maxY=1000).
+  r.tap(200,400);r.tap(200,400);
+  assert.match(r.image.style.transform,/scale\(3\.5\)$/);
+
+  // Drag 1:1 with realistic timing (~0.8 px/ms right and ~0.4 px/ms down).
+  r.fire('pointerdown',200,400);
+  r.advance(25);
+  r.fire('pointermove',220,410);r.paint();
+  assert.deepEqual(parseTranslate(r.image.style.transform),{x:20,y:10});
+  r.advance(25);
+  r.fire('pointermove',240,420);r.paint();
+  assert.deepEqual(parseTranslate(r.image.style.transform),{x:40,y:20});
+  r.fire('pointerup',240,420);
+
+  // Release schedules momentum frames and continues gliding past (40, 20).
+  assert.equal(r.frames.size,1);
+  r.stepFrame(16);
+  const afterFirst=parseTranslate(r.image.style.transform);
+  assert.ok(afterFirst.x>40&&afterFirst.y>20,'glides forward after release');
+  for(let i=0;i<120&&r.frames.size>0;i++)r.stepFrame(16);
+  const settled=parseTranslate(r.image.style.transform);
+  assert.equal(r.frames.size,0,'momentum decelerates to a clean stop');
+  assert.ok(settled.x>afterFirst.x&&settled.x<=500,'glides further then stops within horizontal bounds');
+  assert.ok(settled.y>afterFirst.y&&settled.y<=1000,'glides further then stops within vertical bounds');
+});
+
+test('catching a gliding image stops momentum without closing, and pausing before release skips glide',()=>{
+  const r=fixture();r.open();
+  r.tap(200,400);r.tap(200,400);
+
+  // Flick to start momentum glide.
+  r.fire('pointerdown',200,400);
+  r.advance(20);
+  r.fire('pointermove',230,400);r.paint();
+  r.fire('pointerup',230,400);
+  r.stepFrame(16);
+  const midGlide=parseTranslate(r.image.style.transform);
+  assert.ok(midGlide.x>30&&r.frames.size>0);
+
+  // Tap to catch the gliding photo: stops immediately and does not schedule close.
+  r.fire('pointerdown',230,400);
+  assert.equal(r.frames.size,0,'touching mid-glide cancels momentum immediately');
+  r.advance(10);
+  r.fire('pointerup',230,400);
+  r.expire();
+  assert.equal(r.viewer.active,true,'catching a glide does not close the viewer');
+  assert.deepEqual(parseTranslate(r.image.style.transform),midGlide);
+
+  // Drag then pause > 80ms before lifting: no momentum glide.
+  r.fire('pointerdown',200,400);
+  r.advance(20);
+  r.fire('pointermove',230,400);r.paint();
+  r.advance(120);
+  r.fire('pointerup',230,400);
+  assert.equal(r.frames.size,0,'pausing before release does not start momentum');
+});
+
+test('reduced motion disables zoomed pan momentum glide',()=>{
+  const r=fixture({reducedMotion:true});r.open();
+  r.tap(200,400);r.tap(200,400);
+  r.fire('pointerdown',200,400);
+  r.advance(20);
+  r.fire('pointermove',240,400);r.paint();
+  r.fire('pointerup',240,400);
+  assert.equal(r.frames.size,0);
+  assert.deepEqual(parseTranslate(r.image.style.transform),{x:40,y:0});
+});
+
