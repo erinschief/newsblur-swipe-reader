@@ -1224,3 +1224,74 @@ test('direct X RSS quote-reply stories append quoted tweet card underneath and B
   assert.equal(bskyQuote.querySelector('.post-social-quote-text').textContent,'Inner quoted Bluesky post');
   assert.equal(bskyQuote.querySelector('.post-social-image')?.getAttribute('src'),'https://cdn.bsky.app/img/inner.jpg');
 });
+
+test('Bluesky self-threads show 1/2 badge and author continuation replies on both embedded cards and direct RSS stories',async()=>{
+  const requests=[];
+  const app=await createAppContext({
+    fetchImpl:async url=>{
+      requests.push(String(url));
+      return {
+        ok:true,
+        json:async()=>({
+          thread:{
+            post:{
+              uri:'at://did:plc:foods/app.bsky.feed.post/3n5qrvf3bc222',
+              author:{did:'did:plc:foods',handle:'discontinuedfoods.bsky.social',displayName:'Discontinued Foods'},
+              record:{text:'Part one of the snack history.'}
+            },
+            replies:[
+              {
+                post:{
+                  uri:'at://did:plc:other/app.bsky.feed.post/3other',
+                  author:{did:'did:plc:other',handle:'someoneelse.bsky.social',displayName:'Someone Else'},
+                  record:{text:'Unrelated reply from another account.'}
+                }
+              },
+              {
+                post:{
+                  uri:'at://did:plc:foods/app.bsky.feed.post/3n5qrvf3bc223',
+                  author:{did:'did:plc:foods',handle:'discontinuedfoods.bsky.social',displayName:'Discontinued Foods'},
+                  record:{text:'Part two with the rest of the story.'},
+                  embed:{images:[{fullsize:'https://cdn.bsky.app/img/part2.jpg',alt:'Part two photo'}]}
+                },
+                replies:[]
+              }
+            ]
+          }
+        })
+      };
+    }
+  });
+
+  // 1. Embedded Bluesky social card
+  const embedBody=app.cleanHtml('<p><a href="https://bsky.app/profile/discontinuedfoods.bsky.social/post/3n5qrvf3bc222">https://bsky.app/profile/discontinuedfoods.bsky.social/post/3n5qrvf3bc222</a></p>');
+  app.hydrate(embedBody);
+  await flush();
+  assert.equal(requests.length,1);
+  assert.match(requests[0],/depth=6&parentHeight=6/);
+  const card=embedBody.querySelector('.post-social-card[data-provider="bluesky"]');
+  assert.equal(card.querySelector('.post-social-thread-badge')?.textContent,'1/2');
+  const cardReplies=card.querySelectorAll('.post-social-thread-reply');
+  assert.equal(cardReplies.length,1,'only same-author continuation replies are included');
+  assert.equal(cardReplies[0].querySelector('.post-social-thread-reply-index')?.textContent,'2/2');
+  assert.match(cardReplies[0].textContent,/Part two with the rest of the story\./);
+  assert.equal(cardReplies[0].querySelector('.post-social-image')?.getAttribute('src'),'https://cdn.bsky.app/img/part2.jpg');
+
+  // 2. Direct Bluesky RSS story (reuses cached thread data without duplicate network call)
+  const bskyStory={
+    story_hash:'1:bsky-thread',
+    story_feed_id:'1',
+    story_permalink:'https://bsky.app/profile/discontinuedfoods.bsky.social/post/3n5qrvf3bc222',
+    story_content:'<p>Part one of the snack history.</p>'
+  };
+  const storyBody=app.renderStory(bskyStory);
+  await flush();
+  assert.equal(requests.length,1,'direct Bluesky RSS story reuses cached thread metadata');
+  assert.equal(storyBody.querySelector('.story-thread-note')?.textContent,'Thread · 1/2');
+  const storyReplies=storyBody.querySelectorAll('.story-thread-reply');
+  assert.equal(storyReplies.length,1);
+  assert.equal(storyReplies[0].querySelector('.post-social-thread-reply-index')?.textContent,'2/2');
+  assert.equal(storyReplies[0].querySelector('p')?.textContent,'Part two with the rest of the story.');
+  assert.equal(storyReplies[0].querySelector('img')?.getAttribute('src'),'https://cdn.bsky.app/img/part2.jpg');
+});
+

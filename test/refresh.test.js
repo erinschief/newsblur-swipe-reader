@@ -3224,6 +3224,46 @@ test('pre-triage return skips showing overlay if unseen stories arrive more than
   assert.equal(r.run('JSON.stringify(globalThis.__openedTriage)'),JSON.stringify([['B']]),'unseen story should appear on the next timely return within 500ms');
 });
 
+test('pre-triage opens immediately from cached unseen stories without waiting for network, and triggers after 15 minutes away',async()=>{
+  const r=await reader();
+  r.requests[0].resolve(metadata(2));
+  await flush();
+  r.requests[1].resolve({stories:[story('A'),story('B')],has_more:false});
+  await flush();
+
+  r.run(`
+    settings.preTriage=()=>true;
+    preTriageStore.seed(['A']);
+    globalThis.__openedTriage=[];
+    openPreTriageSession=list=>{globalThis.__openedTriage.push(list.map(s=>s.story_hash));};
+  `);
+
+  // 1. Cached unseen story 'B' opens immediately before any network call resolves.
+  const reqCountBefore=r.requests.length;
+  r.run('checkNewsBlurForPreTriage(++preTriageCheckToken, Date.now() + 500)');
+  assert.equal(r.run('JSON.stringify(globalThis.__openedTriage)'),JSON.stringify([['B']]),'cached unseen story opens pre-triage immediately at 0ms');
+  assert.equal(r.requests.length,reqCountBefore,'no blocking network request needed before opening cached pre-triage');
+
+  // 2. Warm return threshold is 15 minutes (14m skipped, 15m triggers).
+  r.run(`
+    settings.tidyEveryReturn=()=>false;
+    globalThis.__triageChecks=0;
+    checkNewsBlurForPreTriage=()=>{globalThis.__triageChecks++;};
+    preTriageOverlay=null;
+    preTriageAway=true;
+    preTriageLeftAt=Date.now() - 14*60*1000;
+    handlePreTriageReturn();
+  `);
+  assert.equal(r.run('globalThis.__triageChecks'),0,'14 minutes away should not trigger pre-triage');
+
+  r.run(`
+    preTriageAway=true;
+    preTriageLeftAt=Date.now() - 15*60*1000 - 100;
+    handlePreTriageReturn();
+  `);
+  assert.equal(r.run('globalThis.__triageChecks'),1,'15 minutes away should trigger pre-triage');
+});
+
 test('Debug section reports per-account download sizes and success rates for NewsBlur, Instapaper, and Raindrop',async()=>{
   const ipItems=[
     {id:1,title:'IP 1',url:'https://example.com/1',description:'',author:'',time:1000,pubtime:null,folderId:'home',article:{content:'<p>'+'Instapaper body. '.repeat(40)+'</p>',byline:'',parser:'instapaper',parserVersion:'v2'}},

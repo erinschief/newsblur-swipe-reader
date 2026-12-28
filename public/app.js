@@ -3319,6 +3319,31 @@ function extractBlueskyEmbeddedData(payload){
   if(images.length)return {author:blueskyAuthorLabel(post.author)||'Bluesky',description:'',images};
   return null;
 }
+function extractBlueskyThreadInfo(thread){
+  const post=thread?.post,authorDid=post?.author?.did;
+  if(!post||!authorDid)return {};
+  let beforeCount=0,cursor=thread.parent;
+  while(cursor&&cursor.post?.author?.did===authorDid&&beforeCount<12){
+    beforeCount++;
+    cursor=cursor.parent;
+  }
+  const threadReplies=[];
+  let nextReplies=Array.isArray(thread.replies)?thread.replies:[];
+  while(nextReplies.length&&threadReplies.length<6){
+    const selfReply=nextReplies.find(item=>item?.post?.author?.did===authorDid);
+    if(!selfReply)break;
+    const replyPost=selfReply.post;
+    const text=typeof replyPost.record?.text==='string'?replyPost.record.text.trim():'';
+    const images=[],seen=new Set();
+    pushBlueskyEmbedMedia(replyPost.embed,images,seen);
+    const url=blueskyRecordWebUrl(replyPost.uri,replyPost.author?.handle?.trim());
+    if(text||images.length)threadReplies.push({text,images,url});
+    nextReplies=Array.isArray(selfReply.replies)?selfReply.replies:[];
+  }
+  const threadTotal=beforeCount+1+threadReplies.length;
+  if(threadTotal<=1)return {};
+  return {threadIndex:beforeCount+1,threadTotal,threadReplies};
+}
 function extractBlueskyPostData(payload){
   const post=payload?.thread?.post;
   if(!post)return null;
@@ -3327,7 +3352,8 @@ function extractBlueskyPostData(payload){
   const images=[],seen=new Set();
   pushBlueskyEmbedMedia(post.embed,images,seen);
   const quoted=extractBlueskyQuotedPost(post.embed);
-  return {author,description,images,...(quoted?{quoted}:{})};
+  const thread=extractBlueskyThreadInfo(payload.thread);
+  return {author,description,images,...(quoted?{quoted}:{}),...thread};
 }
 function extractMastodonPostData(payload){
   if(!payload||typeof payload!=='object')return null;
@@ -3495,7 +3521,7 @@ function socialHydrationSpec(parts){
   if(parts.provider==='bluesky'&&parts.actor&&parts.rkey){
     const quote=Boolean(parts.resolveEmbeddedOfParent);
     const endpoint='https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?'+
-      new URLSearchParams({uri:`at://${parts.actor}/app.bsky.feed.post/${parts.rkey}`,depth:'0',parentHeight:'0'});
+      new URLSearchParams({uri:`at://${parts.actor}/app.bsky.feed.post/${parts.rkey}`,depth:quote?'0':'6',parentHeight:quote?'0':'6'});
     return {
       key:`${quote?'bluesky-embed':'bluesky'}:${parts.actor}:${parts.rkey}`,
       isLinkPeek:false,
@@ -3611,6 +3637,10 @@ function applySocialHydrationData(el,parts,loaded){
     const titleText=data.description||data.quoted?.description||'';
     if(titleText)parts.titleLine.textContent=titleText;
     if(data.author)renderSocialAuthor(parts.channelLine,data.author,parts.info?.name||'','post-video-channel');
+    if(data.threadTotal>1&&parts.channelLine&&!parts.channelLine.querySelector?.('.post-social-thread-badge')){
+      const badge=document.createElement('span');badge.className='post-social-thread-badge';badge.textContent=`${data.threadIndex}/${data.threadTotal}`;
+      parts.channelLine.append(badge);
+    }
     const previewImages=data.images.length?data.images:(data.quoted?.images||[]);
     if(previewImages[0]?.src&&(!parts.thumbnail.getAttribute('src')||parts.thumbnail.hidden)){
       parts.thumbnail.hidden=false;parts.thumbnail.src=previewImages[0].src;
@@ -3622,12 +3652,28 @@ function applySocialHydrationData(el,parts,loaded){
   }else{
     if(targetUrl&&parts.footer)parts.footer.href=targetUrl;
     if(data.author)renderSocialAuthor(parts.authorLine,data.author,parts.info?.name||'');
+    if(data.threadTotal>1&&parts.authorLine&&!parts.authorLine.querySelector?.('.post-social-thread-badge')){
+      const badge=document.createElement('span');badge.className='post-social-thread-badge';badge.textContent=`${data.threadIndex}/${data.threadTotal}`;
+      parts.authorLine.append(badge);
+    }
     if(data.description){
       parts.descLine.className='post-social-description';
       parts.descLine.textContent=data.description;
       if(!parts.footer.contains(parts.descLine))parts.footer.append(parts.descLine);
     }else if((data.images.length||data.quoted)&&parts.descLine.classList.contains('post-social-fallback')){
       parts.descLine.remove();
+    }
+    if(data.threadTotal>1&&data.threadReplies?.length&&parts.footer&&!parts.footer.querySelector?.('.post-social-thread-replies')){
+      const repliesBox=document.createElement('div');repliesBox.className='post-social-thread-replies';
+      data.threadReplies.forEach((reply,idx)=>{
+        const item=document.createElement('div');item.className='post-social-thread-reply';
+        const num=document.createElement('span');num.className='post-social-thread-reply-index';num.textContent=`${data.threadIndex+idx+1}/${data.threadTotal}`;
+        item.append(num);
+        if(reply.text)item.append(document.createTextNode(reply.text));
+        if(reply.images?.length)item.append(buildSocialMedia(reply.images,parts.info.name,reply.url||targetUrl));
+        repliesBox.append(item);
+      });
+      parts.footer.append(repliesBox);
     }
     if(data.images.length&&!parts.mediaNode){
       parts.mediaNode=buildSocialMedia(data.images,parts.info.name,targetUrl);
@@ -3680,7 +3726,7 @@ function retrySocialEmbed(el){
   if(appUpdating||!navigator.onLine||document.visibilityState==='hidden')return;
   hydrateSocialCard(el,{force:true});
 }
-const renderedStories=new WeakMap(),quoteRenderTokens=new WeakMap(),hydratedQuoteTokens=new WeakSet();
+const renderedStories=new WeakMap(),quoteRenderTokens=new WeakMap(),hydratedQuoteTokens=new WeakSet(),hydratedBlueskyThreadTokens=new WeakSet();
 function appendStoryQuotedTweet(body,token,data){
   if(token&&quoteRenderTokens.get(body)!==token)return null;
   if(!data?.quoted||body.querySelector?.('.post-social-card[data-quoted-tweet="true"]'))return null;
@@ -3725,10 +3771,80 @@ function hydrateStoryQuotedTweet(body,story,{prefetch=false,cachedOnly=false}={}
     return appendStoryQuotedTweet(body,token,data);
   });
 }
+function appendStoryBlueskyThread(body,token,data){
+  if(token&&quoteRenderTokens.get(body)!==token)return null;
+  if(!data||!(data.threadTotal>1)||body.querySelector?.('.story-thread-note,.story-thread-replies'))return null;
+  const note=document.createElement('p');
+  note.className='story-thread-note';
+  note.textContent=`Thread · ${data.threadIndex}/${data.threadTotal}`;
+  body.prepend(note);
+  if(data.threadReplies?.length){
+    const list=document.createElement('div');
+    list.className='story-thread-replies';
+    data.threadReplies.forEach((reply,idx)=>{
+      const item=document.createElement('div');
+      item.className='story-thread-reply';
+      const num=document.createElement('span');
+      num.className='post-social-thread-reply-index';
+      num.textContent=`${data.threadIndex+idx+1}/${data.threadTotal}`;
+      item.append(num);
+      if(reply.text){
+        const p=document.createElement('p');
+        p.textContent=reply.text;
+        item.append(p);
+      }
+      if(reply.images?.length){
+        for(const imgData of reply.images){
+          const img=document.createElement('img');
+          img.src=imgData.src;
+          img.alt=imgData.alt||'';
+          img.referrerPolicy='no-referrer';
+          makeArticleImage(img);
+          item.append(img);
+        }
+      }
+      list.append(item);
+    });
+    body.append(list);
+  }
+  return data;
+}
+function hydrateStoryBlueskyThread(body,story,{prefetch=false,cachedOnly=false}={}){
+  if(!story)return null;
+  const bsky=mediaDestination(story.story_permalink)?.social;
+  if(!bsky||bsky.provider!=='bluesky'||!bsky.actor||!bsky.rkey)return null;
+  if(body.querySelector?.('.story-thread-note,.story-thread-replies'))return null;
+  const token=quoteRenderTokens.get(body);
+  if(token&&hydratedBlueskyThreadTokens.has(token))return null;
+  const spec=socialHydrationSpec(bsky);
+  if(!spec)return null;
+  const cached=readSocialCache(spec.key);
+  if(cached){
+    if(token)hydratedBlueskyThreadTokens.add(token);
+    return Promise.resolve(appendStoryBlueskyThread(body,token,cached));
+  }
+  if(cachedOnly||appUpdating||!navigator.onLine||document.visibilityState==='hidden')return null;
+  if(token)hydratedBlueskyThreadTokens.add(token);
+  if(!socialMetadata.has(spec.key)){
+    if(socialMetadata.size>=64)socialMetadata.delete(socialMetadata.keys().next().value);
+    socialMetadata.set(spec.key,spec.load().then(parsed=>{
+      if(!parsed)socialMetadata.delete(spec.key);
+      else writeSocialCache(spec.key,parsed);
+      return parsed;
+    }).catch(()=>{socialMetadata.delete(spec.key);return null;}));
+  }
+  return socialMetadata.get(spec.key).then(data=>{
+    if(!data&&token)hydratedBlueskyThreadTokens.delete(token);
+    return appendStoryBlueskyThread(body,token,data);
+  });
+}
 function hydrateSocialEmbeds(body,{prefetch=false,cachedOnly=false}={}){
   for(const el of body.querySelectorAll?.('[data-social-embed="true"]')||[])hydrateSocialCard(el,{prefetch,cachedOnly});
   const story=renderedStories.get(body);
-  if(story)hydrateStoryQuotedTweet(body,story,{prefetch,cachedOnly});
+  if(story){
+    hydrateStoryQuotedTweet(body,story,{prefetch,cachedOnly});
+    hydrateStoryBlueskyThread(body,story,{prefetch,cachedOnly});
+  }
 }
 function hydrateVideoLinks(body){
   hydrateSocialEmbeds(body);
@@ -8441,8 +8557,31 @@ function openPreTriageSession(triageStories,{debug=false}={}){
     }
   });
 }
+function collectUnseenPreTriageStories(extra=[]){
+  const byHash=new Map();
+  const addPool=list=>{
+    for(const story of list||[]){
+      if(!story?.story_hash||byHash.has(story.story_hash))continue;
+      if(!eligibleStory(story,feeds)||Number(story.read_status)===1)continue;
+      if(consumed.has(story.story_hash)||story.story_hash===card.dataset.storyHash)continue;
+      byHash.set(story.story_hash,story);
+    }
+  };
+  addPool(extra);
+  addPool(allScopeStart);
+  if(offline.enabled)addPool(offline.list());
+  if(!isBookmarkScope())addPool(stories);
+  return preTriageStore.unseen([...byHash.values()]).sort((a,b)=>(publicationDate(b)?.getTime()||0)-(publicationDate(a)?.getTime()||0));
+}
 async function checkNewsBlurForPreTriage(token,deadline=Date.now()+coldTidyWindowMs){
   if(demo||!auth.hasSession()||!settings.preTriage?.()||preTriageStore.inCooldown())return;
+  if(preTriageStore.isSeeded()&&Date.now()<=deadline&&canShowPreTriage()){
+    const cachedUnseen=collectUnseenPreTriageStories();
+    if(cachedUnseen.length){
+      openPreTriageSession(cachedUnseen,{debug:false});
+      return;
+    }
+  }
   preTriageChecking=true;
   let freshStories=[];
   try{
@@ -8450,12 +8589,10 @@ async function checkNewsBlurForPreTriage(token,deadline=Date.now()+coldTidyWindo
       await syncTask;
     }else if(navigator.onLine){
       const metadata=await fetchArticles('feeds');
-      if(token!==preTriageCheckToken||!canShowPreTriage())return;
       if(metadata?.feeds)applyNewsBlurMetadata(metadata);
       const allUnreadIds=Object.keys(feeds).filter(id=>unreadCount(feeds[id])>0);
       if(allUnreadIds.length){
         const data=await fetchScopePage(allUnreadIds,1);
-        if(token!==preTriageCheckToken||!canShowPreTriage())return;
         freshStories=(data.stories||[]).filter(story=>eligibleStory(story,feeds)&&Number(story.read_status)!==1);
         if(offline.enabled&&freshStories.length){
           const cached=offline.reconcile(freshStories,{feeds,folders:rawFolders,excluded:consumed,complete:false});
@@ -8470,20 +8607,7 @@ async function checkNewsBlurForPreTriage(token,deadline=Date.now()+coldTidyWindo
       return;
     }
     if(Date.now()>deadline)return;
-    const byHash=new Map();
-    const addPool=list=>{
-      for(const story of list||[]){
-        if(!story?.story_hash||byHash.has(story.story_hash))continue;
-        if(!eligibleStory(story,feeds)||Number(story.read_status)===1)continue;
-        if(consumed.has(story.story_hash)||story.story_hash===card.dataset.storyHash)continue;
-        byHash.set(story.story_hash,story);
-      }
-    };
-    addPool(freshStories);
-    addPool(allScopeStart);
-    if(offline.enabled)addPool(offline.list());
-    if(!isBookmarkScope())addPool(stories);
-    const unseen=preTriageStore.unseen([...byHash.values()]).sort((a,b)=>(publicationDate(b)?.getTime()||0)-(publicationDate(a)?.getTime()||0));
+    const unseen=collectUnseenPreTriageStories(freshStories);
     if(Date.now()>deadline)return;
     if(unseen.length)openPreTriageSession(unseen,{debug:false});
   }catch{return;}
@@ -8510,13 +8634,14 @@ function handlePreTriageLeave(){
   preTriageLeftAt=Date.now();
   preTriageAway=true;
 }
+const preTriageAwayMs=15*60*1000;
 function handlePreTriageReturn(){
   if(document.visibilityState==='hidden'||!preTriageAway)return;
   preTriageAway=false;
   if(!settings.preTriage?.())return;
   const awayMs=Math.max(0,Date.now()-preTriageLeftAt);
   const isDebug=settings.tidyEveryReturn();
-  if(!isDebug&&awayMs<60*60*1000)return;
+  if(!isDebug&&awayMs<preTriageAwayMs)return;
   if(!canShowPreTriage({ignoreCooldown:isDebug}))return;
   if(isDebug){
     openPreTriageSession(buildDebugPreTriageStories(),{debug:true});

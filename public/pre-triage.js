@@ -705,8 +705,9 @@ export function createPreTriageOverlay(container,{
       cardObj.el.style.visibility='hidden';
       previewScrim.classList.add('is-open');
       previewStage.classList.add('is-open');
-      flipper.style.transform=previewTransform(targetX,targetY,0,1,180);
       flipper.classList.remove('is-flipping');
+      flipper.classList.add('is-reading');
+      flipper.style.transform=`translate3d(${targetX}px,${targetY}px,0) rotate(0deg)`;
       animatingPreview=false;
       return;
     }
@@ -743,8 +744,9 @@ export function createPreTriageOverlay(container,{
         const anim=flipper.animate(keyframes,{duration:physics.flipMs,fill:'forwards'});
         anim.finished.catch(()=>{}).finally(()=>{
           if(closed||previewing!==previewObj)return;
-          flipper.style.transform=previewTransform(targetX,targetY,0,1,180);
           flipper.classList.remove('is-flipping');
+          flipper.classList.add('is-reading');
+          flipper.style.transform=`translate3d(${targetX}px,${targetY}px,0) rotate(0deg)`;
           anim.cancel();
           animatingPreview=false;
         });
@@ -754,7 +756,7 @@ export function createPreTriageOverlay(container,{
 
   function snapPreviewBack(previewObj){
     const {flipper,targetX,targetY}=previewObj;
-    const endTf=previewTransform(targetX,targetY,0,1,180);
+    const endTf=`translate3d(${targetX}px,${targetY}px,0) rotate(0deg)`;
     if(reducedMotion||!flipper.animate){
       flipper.style.transform=endTf;
       previewObj.dx=0;previewObj.dy=0;
@@ -789,6 +791,7 @@ export function createPreTriageOverlay(container,{
     const {cardObj,flipper,targetX,targetY,targetW,targetH,s0}=previewObj;
     const curX=targetX+fromDx;
     const curY=targetY+fromDy;
+    flipper.classList.remove('is-reading');
     flipper.classList.add('is-flipping');
     previewScrim.style.opacity='';
 
@@ -824,8 +827,8 @@ export function createPreTriageOverlay(container,{
       const curStageW=overlay.clientWidth||stageW;
       const exitX=dir<0?-targetW-44:curStageW+44;
       const anim=flipper.animate([
-        {transform:previewTransform(curX,curY,fromTilt,1,180)},
-        {transform:previewTransform(exitX,curY+14,dir*7,1,180)}
+        {transform:`translate3d(${curX}px,${curY}px,0) rotate(${fromTilt}deg)`},
+        {transform:`translate3d(${exitX}px,${curY+14}px,0) rotate(${dir*7}deg)`}
       ],{duration:300,easing:'cubic-bezier(0.28, 0.08, 0.22, 1)',fill:'forwards'});
       anim.finished.catch(()=>{}).finally(()=>{
         if(!closed)finalizeDiscardOrStack(dir);
@@ -855,6 +858,9 @@ export function createPreTriageOverlay(container,{
       finalizeReturn();
       return;
     }
+
+    flipper.classList.remove('is-reading');
+    flipper.style.transform=previewTransform(curX,curY,fromTilt,1,180);
 
     const restCenterX=cardObj.restX+cardObj.w/2;
     const restCenterY=cardObj.restY+cardObj.h/2;
@@ -898,7 +904,7 @@ export function createPreTriageOverlay(container,{
       const x=previewObj.targetX+dx;
       const y=previewObj.targetY+dy;
       const tilt=Math.max(-9,Math.min(9,dx*0.028));
-      flipper.style.transform=previewTransform(x,y,tilt,1,180);
+      flipper.style.transform=`translate3d(${x}px,${y}px,0) rotate(${tilt}deg)`;
     }
 
     flipper.addEventListener('pointerdown',event=>{
@@ -1006,9 +1012,6 @@ export function createPreTriageOverlay(container,{
 
     flipper.addEventListener('pointerup',onRelease);
     flipper.addEventListener('pointercancel',onRelease);
-    flipper.addEventListener('touchmove',event=>{
-      if(lockedAxis==='drag')event.preventDefault();
-    },{passive:false});
   }
 
   previewScrim.addEventListener('click',()=>{

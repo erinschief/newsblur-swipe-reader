@@ -265,9 +265,11 @@ test('preTriageOverlay preview mode renders 85% article card with source title l
   assert.match(titleLink.getAttribute('href'),/^https:\/\/example\.com\/story\/\d+$/);
   const flipper=controller.overlay.querySelector('.pre-triage-preview-flipper');
   assert.ok(flipper,'preview flipper is mounted');
+  assert.equal(flipper.classList.contains('is-reading'),true,'preview flipper flattens 3D layer with .is-reading once settled for smooth scrolling');
 
   // Flip back pauses preview videos, keeps unmanaged count unchanged, and restores card visibility
   controller.closePreview('back');
+  assert.equal(flipper.classList.contains('is-reading'),false,'.is-reading is removed when closing preview');
   assert.equal(videoPaused,true,'inline preview video is paused when closing preview');
   assert.equal(controller.previewActive,false);
   assert.equal(controller.remainingCount,8);
