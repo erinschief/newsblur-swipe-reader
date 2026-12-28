@@ -604,11 +604,12 @@ html:has(> body > #imageViewer[open]) { overflow: hidden; }
 .training-icons { position: absolute; width: 0; height: 0; overflow: hidden; }
 .train-story-control { display: inline-flex; align-items: center; vertical-align: middle; margin-inline-start: .28em; }
 .train-story-control > button + span { visibility: hidden; }
-.story-feed-button { display: inline-grid; place-items: center; width: 24px; height: 22px; min-height: 0; padding: 0; border: 0; border-radius: 5px; color: inherit; }
-.story-feed-button svg { display: block; width: 16px; height: 16px; }
+.story-feed-button { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; min-height: 0; padding: 0; border: 0; border-radius: 5px; color: inherit; }
+.story-feed-button svg { display: block; flex: none; width: 16px; height: 16px; }
 .story-feed-button[data-full-text-state="loading"] { opacity:1; }
+.story-feed-button .full-text-fetch-track { opacity:.2; }
 @media (prefers-reduced-motion:no-preference) {
-  .story-feed-button[data-full-text-state="loading"] svg { display:block; transform-box:border-box; transform-origin:50% 50%; will-change:transform; animation:app-update-spin .9s linear infinite; }
+  .story-feed-button[data-full-text-state="loading"] .full-text-fetch-arc { transform-box:view-box; transform-origin:50% 50%; animation:app-update-spin .9s linear infinite; }
 }
 html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior: none; }
 .training-sheet {
