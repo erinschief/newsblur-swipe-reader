@@ -262,9 +262,12 @@ test('connected account settings and Add Feed start collapsed while remaining se
   assert.ok(raindropTag,'Raindrop settings should be a <details> section');
   assert.doesNotMatch(raindropTag,/\bopen\b/,'Raindrop settings should start collapsed');
 
-  const newsBlurSection=settingsDialog.match(/<details id="newsBlurSettings"[\s\S]*?<\/details>/)?.[0]||'';
+  const newsBlurIndex=settingsDialog.indexOf('id="newsBlurSettings"');
+  const instapaperIndex=settingsDialog.indexOf('id="instapaperSettings"');
+  const newsBlurSection=settingsDialog.slice(newsBlurIndex,instapaperIndex);
   assert.ok(newsBlurSection.includes('id="account"'),'NewsBlur settings should contain account controls');
-  assert.ok(!newsBlurSection.includes('id="addFeedSection"'),'Add Feed should be broken out from NewsBlur settings');
+  assert.ok(newsBlurSection.includes('id="addFeedSection"'),'Add Feed should be nested inside NewsBlur settings');
+  assert.ok(newsBlurSection.indexOf('id="account"')<newsBlurSection.indexOf('id="addFeedSection"'),'Add Feed should sit below NewsBlur account setup controls');
   assert.ok(!newsBlurSection.includes('id="filterSummary"'),'training filter summary should be removed');
   assert.match(newsBlurSection,/<button id="retrySync"[^>]*>Sync and refresh<\/button>/);
   assert.ok(newsBlurSection.indexOf('id="retrySync"')<newsBlurSection.indexOf('id="account"'),'Disconnect button should sit below Sync and refresh');
@@ -287,13 +290,10 @@ test('connected account settings and Add Feed start collapsed while remaining se
   assert.match(instapaperSection,/<select id="instapaperFolder"><option value="home">Inbox<\/option><\/select>/);
   assert.match(instapaperSection,/<button id="instapaperSync" type="button">Sync and refresh<\/button>/);
 
-  const newsBlurIndex=settingsDialog.indexOf('id="newsBlurSettings"');
-  const newsBlurCloseIndex=settingsDialog.indexOf('</details>',newsBlurIndex);
   const addFeedIndex=settingsDialog.indexOf('id="addFeedSection"');
-  const instapaperIndex=settingsDialog.indexOf('id="instapaperSettings"');
   const raindropIndex=settingsDialog.indexOf('id="raindropSettings"');
   const appearanceIndex=settingsDialog.indexOf('<h3>Appearance</h3>');
-  assert.ok(newsBlurIndex<newsBlurCloseIndex&&newsBlurCloseIndex<addFeedIndex&&addFeedIndex<instapaperIndex&&instapaperIndex<raindropIndex&&raindropIndex<appearanceIndex,'Add Feed should sit directly underneath NewsBlur, followed by Instapaper, Raindrop, and the remaining settings');
+  assert.ok(newsBlurIndex<addFeedIndex&&addFeedIndex<instapaperIndex&&instapaperIndex<raindropIndex&&raindropIndex<appearanceIndex,'Add Feed should sit inside NewsBlur, followed by Instapaper, Raindrop, and the remaining settings');
 
   for(const heading of ['Appearance','Reading layout','Social embeds','Reading order','Debug','Settings backup']){
     assert.match(settingsDialog,new RegExp(`<section class="settings-section"[^>]*>\\s*<h3[^>]*>${heading}<\\/h3>`));

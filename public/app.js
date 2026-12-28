@@ -187,6 +187,7 @@ function openAddFeedSettings(){
   queueMicrotask(updateOfflineStorage);
   updateAddFeedFolders();
   updateAddFeed();
+  $('newsBlurSettings').open=true;
   $('addFeedSection').open=true;
   $('addFeedSection').scrollIntoView?.({block:'start'});
   $('addFeedHeading')?.focus?.({preventScroll:true});
@@ -8011,6 +8012,7 @@ function openFeedFromLink(){
     if(settings.open)settings.open({focus:false});
     else $('settingsButton').onclick?.();
   }
+  $('newsBlurSettings').open=true;
   $('addFeedSection').open=true;
   $('addFeedSection').scrollIntoView?.({block:'nearest'});
 }

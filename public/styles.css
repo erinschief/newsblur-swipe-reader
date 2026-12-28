@@ -1376,6 +1376,14 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
 .connected-app[data-connection=syncing] .account-status-dot { background:#3b82f6; }
 .connected-app[data-connection=connected] .account-status-dot { background:#3f9a5d; }
 .add-feed-section { margin:8px 0 0; scroll-margin-top:76px; }
+.connected-app .add-feed-section {
+  margin:14px 0 0;
+  padding:14px 0 0;
+  background:transparent;
+  border:0;
+  border-top:1px solid var(--line);
+  border-radius:0;
+}
 .add-feed-actions {
   display:grid;
   grid-template-columns:repeat(2,minmax(0,1fr));
