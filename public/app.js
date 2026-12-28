@@ -6474,26 +6474,71 @@ function loadArticleLead(story,body=null){
   articleLeadRequests.set(story.story_hash,entry);
   return entry.promise;
 }
+let resumeBannerSource=null,scrollBannerLastY=window.scrollY||0,scrollBannerUpDelta=0;
+function storyBannerByline(story,meta){
+  if(story){
+    const feed=feeds[story.story_feed_id]||{};
+    const author=articleAuthor(story,feed);
+    const feedTitle=feed.feed_title||(story.source==='instapaper'?(story.publisher||''):(story.publisher||''));
+    const built=[author,feedTitle].filter(Boolean).join(storyDetailsSeparator);
+    if(built)return built;
+  }
+  return meta?.dataset?.byline||'';
+}
+function resetScrollBannerTracker(y=window.scrollY||0){
+  scrollBannerLastY=Math.max(0,y);
+  scrollBannerUpDelta=0;
+}
 function dismissResumeBanner(){
   if(resumeBannerHash===null)return;
   resumeBannerHash=null;
+  resumeBannerSource=null;
   const banner=$('resumeBanner');
   banner.classList.remove('visible');
   banner.inert=true;
   banner.setAttribute('aria-hidden','true');
 }
-function showResumeBanner(){
+function showResumeBanner({source='return'}={}){
   const title=Array.from(content.children).find(node=>node.className==='article-title');
   const meta=Array.from(content.children).find(node=>node.className==='meta');
   if(!title||!meta)return;
   $('resumeBannerTitle').textContent=title.textContent;
-  $('resumeBannerByline').textContent=meta.dataset.byline;
+  $('resumeBannerByline').textContent=storyBannerByline(stories[0],meta);
   const banner=$('resumeBanner');
   resumeBannerHash=card.dataset.storyHash;
+  resumeBannerSource=source;
   banner.inert=false;
   banner.setAttribute('aria-hidden','false');
   banner.classList.add('visible');
 }
+function handleResumeBannerScroll(){
+  const y=Math.max(0,window.scrollY||0);
+  const dy=y-scrollBannerLastY;
+  scrollBannerLastY=y;
+  if(busy||dragging||preTriageOverlay?.active||!stories.length||stage.hidden||$('settings').open||$('login').open||training.active||imageViewer.active||moveDialog.open||editFeedDialog.open){
+    scrollBannerUpDelta=0;
+    return;
+  }
+  if(!isTitleScrolledPast()){
+    scrollBannerUpDelta=0;
+    if(resumeBannerHash!==null)dismissResumeBanner();
+    return;
+  }
+  if(dy<0){
+    scrollBannerUpDelta+=-dy;
+    if(resumeBannerHash===null&&scrollBannerUpDelta>=28){
+      showResumeBanner({source:'scroll'});
+      updateResumeProgress();
+    }else if(resumeBannerHash!==null){
+      resumeBannerSource='scroll';
+      updateResumeProgress();
+    }
+  }else if(dy>0){
+    scrollBannerUpDelta=0;
+    if(resumeBannerHash!==null&&dy>=8)dismissResumeBanner();
+  }
+}
+window.addEventListener('scroll',handleResumeBannerScroll,{passive:true});
 const coldTidyWindowMs=500;
 function playColdTidy(){
   if(!coldTidyPending||!returnTidy||document.visibilityState==='hidden')return;
@@ -6515,7 +6560,8 @@ function isTitleScrolledPast(){
 function queueReadingScroll(y){
   pendingReadingScroll={hash:stories[0]?.story_hash,y};
   applyReadingScroll();
-  if(y>0&&isTitleScrolledPast())showResumeBanner();
+  resetScrollBannerTracker(window.scrollY||y||0);
+  if(y>0&&isTitleScrolledPast())showResumeBanner({source:'return'});
 }
 function updateResumeProgress(){
   if(resumeBannerHash===null||resumeBannerHash!==card.dataset.storyHash)return;
@@ -6532,7 +6578,8 @@ function applyReadingScroll(){
   if(saved){
     if(saved.hash===card.dataset.storyHash){
       scrollReaderTo(saved.y);
-      if(saved.y>0&&resumeBannerHash!==saved.hash&&isTitleScrolledPast())showResumeBanner();
+      resetScrollBannerTracker(window.scrollY||saved.y||0);
+      if(saved.y>0&&resumeBannerHash!==saved.hash&&isTitleScrolledPast())showResumeBanner({source:'return'});
       if(Math.abs(window.scrollY-saved.y)<2)pendingReadingScroll=null;
     }else pendingReadingScroll=null;
   }
@@ -6552,9 +6599,11 @@ for(const type of ['touchstart','pointerdown','wheel','keydown','click','change'
     // until the user actually scrolls/interacts with the article page underneath.
     if(preTriageOverlay?.active)return;
     pendingReadingScroll=null;
-    // Keep the gear target available through a complete tap or keyboard activation.
+    // Keep the gear target available through a complete tap or keyboard activation,
+    // and keep scroll-up banner visible while the user continues scrolling up.
     if(resumeBannerHash!==null&&($('settings').open||(type==='keydown'&&event.key==='Tab')||
-      (type!=='wheel'&&event.composedPath().includes(resumeSettingsButton))))return;
+      (type!=='wheel'&&event.composedPath().includes(resumeSettingsButton))||
+      (resumeBannerSource==='scroll'&&(type==='touchstart'||type==='pointerdown'||type==='wheel'))))return;
     dismissResumeBanner();
     if(coldTidyPending)coldTidyPending=false;
     if(preTriageChecking)preTriageCheckToken++;
@@ -6567,6 +6616,7 @@ function render(restored=null){
   hideNewsletterSenderPill();
   returnPositionToast.clear(false);
   topScroll.reset(window.scrollY);
+  resetScrollBannerTracker(window.scrollY);
   stories=stories.filter(s=>eligibleStory(s,feeds));
   if(!demo&&!navigator.onLine&&selected==='all'&&settings.favoriteFolder()){
     const favorite=favoriteFeedIds(),keep=(card.dataset.storyHash===stories[0]?.story_hash&&(window.scrollY>0||pendingReadingScroll?.y>0))||resumeScroll>0||Boolean(resume?.browserReturn);
@@ -7058,8 +7108,11 @@ function resetDrag(){
 }
 function readerAtBottom(){
   const scroll=document.scrollingElement;
-  // The article-end hint can be visible before the card and footer are fully in view.
-  return !scroll||scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<=2;
+  if(!scroll)return true;
+  const top=Math.max(scroll.scrollTop||0,window.scrollY||0);
+  const viewport=Math.max(scroll.clientHeight||0,window.visualViewport?.height||0,window.innerHeight||0);
+  // Tolerate iOS subpixel rounding, dynamic toolbars, and bottom safe-area inset while still rejecting mid-page scrolls.
+  return scroll.scrollHeight-viewport-top<=24;
 }
 const cardSwipe=bindSwipe(card,{
   allowLinkStart:true,allowImageTap:true,onTap:activateArticleTarget,

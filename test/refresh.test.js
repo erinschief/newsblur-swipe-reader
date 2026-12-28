@@ -1448,6 +1448,29 @@ test('resuming an article shows its exact card byline and dismisses the banner o
   assert.equal(r.get('resumeBanner').classList.contains('visible'),false);
 });
 
+test('scrolling up past the article title reveals the banner with author and feed title, and hides on scroll down or top',async()=>{
+  const r=await reader({demo:true});await flush();
+  mockTitlePosition(r);
+  r.run("window.scrollY=1200;window.dispatchEvent(new Event('scroll'))");
+  assert.equal(r.get('resumeBanner').classList.contains('visible'),false);
+  // Scrolling up past threshold reveals banner with author + feed title.
+  r.run("window.scrollY=1150;window.dispatchEvent(new Event('scroll'))");
+  assert.equal(r.get('resumeBanner').classList.contains('visible'),true);
+  assert.equal(r.get('resumeBannerTitle').textContent,r.title());
+  assert.equal(r.get('resumeBannerByline').textContent,'Maya Chen · The Everyday');
+  // Touching while scrolling up does not prematurely dismiss the scroll-triggered banner.
+  r.run("window.dispatchEvent(new Event('touchstart'))");
+  assert.equal(r.get('resumeBanner').classList.contains('visible'),true);
+  // Scrolling down dismisses the banner.
+  r.run("window.scrollY=1180;window.dispatchEvent(new Event('scroll'))");
+  assert.equal(r.get('resumeBanner').classList.contains('visible'),false);
+  // Scrolling up again shows it, then reaching the top (title visible) dismisses it.
+  r.run("window.scrollY=1120;window.dispatchEvent(new Event('scroll'))");
+  assert.equal(r.get('resumeBanner').classList.contains('visible'),true);
+  r.run("window.scrollY=100;window.dispatchEvent(new Event('scroll'))");
+  assert.equal(r.get('resumeBanner').classList.contains('visible'),false);
+});
+
 test('a native-style jump to top offers a return to the same article position without changing unread state',async()=>{
   const r=await reader({demo:true});await flush();
   r.run("window.scrollY=1400;window.dispatchEvent(new Event('scroll'))");
@@ -2299,7 +2322,9 @@ test('a visible article-end hint does not claim scrolling before the page bottom
   }
   assert.equal(pull(140),false);
   assert.equal(r.run('consumed.size'),0);
-  r.run('document.scrollingElement.scrollTop=1699.5');
+  // Within iOS bottom-slop tolerance (18px remaining) and articleEnd flush with viewport bottom.
+  r.get('articleEnd').getBoundingClientRect=()=>{const dy=r.run('dy');return {top:740+dy,bottom:804+dy};};
+  r.run('document.scrollingElement.scrollTop=1682');
   assert.equal(pull(140),true);
   await flush();
   assert.equal(r.run('consumed.size'),1);
