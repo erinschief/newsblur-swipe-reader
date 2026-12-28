@@ -389,14 +389,14 @@ test('social embed toggles support universal and per-network expansion and migra
   assert.equal(restoredWithKey.get('linkPeekKey').value,'lp_test_key_123');
 });
 
-test('Add Feed puts confirmation after rename at the bottom and LinkPeek counter tracks calls and UTC/reset limits',async()=>{
+test('Add Feed puts status banner above Folder and LinkPeek counter tracks calls and UTC/reset limits',async()=>{
   const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
   assert.match(html,/<details id="linkPeekApiDetails" class="social-preview-key"[^>]*>\s*<summary>[\s\S]*?LinkPeek API[\s\S]*?<\/summary>/);
   const addFeedSection=html.match(/<details id="addFeedSection"[\s\S]*?<\/details>/)?.[0]||'';
-  const formEnd=addFeedSection.indexOf('</form>',addFeedSection.indexOf('id="addFeedForm"'));
-  const renameEnd=addFeedSection.indexOf('</form>',addFeedSection.indexOf('id="renameAddedFeedForm"'));
+  const actionsPos=addFeedSection.indexOf('class="add-feed-actions"');
   const statusPos=addFeedSection.indexOf('id="addFeedStatus"');
-  assert.ok(formEnd>0&&renameEnd>formEnd&&statusPos>renameEnd,'Add Feed confirmation should sit after both Add Feed and Rename forms');
+  const folderPos=addFeedSection.indexOf('id="addFeedFolderGroup"');
+  assert.ok(actionsPos>0&&statusPos>actionsPos&&folderPos>statusPos,'Add Feed status banner should sit below actions and above Folder');
 
   const store=new Map(),storage={getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)};
   const fixedNow=Date.UTC(2026,11,15,23,50,0);

@@ -125,24 +125,35 @@
           <a id="findFeedLink" class="button-link" href="https://lighthouseapp.io/tools/feed-finder" target="_blank" rel="noopener noreferrer">Find feed link</a>
           <button id="pasteFeedUrl" type="button">Paste feed link</button>
         </div>
+        <div id="addFeedStatus" class="add-feed-status-banner" role="status" data-failed="false" hidden>
+          <span id="addFeedStatusTitle" class="add-feed-status-title"></span>
+          <span id="addFeedStatusLine" class="add-feed-status-line"></span>
+          <div id="addFeedStatusFolderRow" class="add-feed-status-folder" hidden><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span id="addFeedStatusFolder" class="add-feed-status-folder-text"></span></div>
+          <span id="addFeedStatusError" class="add-feed-status-error" hidden></span>
+        </div>
         <div id="addFeedUrlEntry" hidden>
           <label for="addFeedUrl">Post, website, or RSS URL</label>
           <input id="addFeedUrl" name="url" type="text" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" required>
         </div>
-        <label for="addFeedFolder">Folder</label>
-        <div class="move-feed-field">
-          <select id="addFeedFolder"><option value="[]">Top Level</option></select>
-          <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+        <div id="addFeedFolderGroup" class="add-feed-folder-group" data-dimmed="true">
+          <label for="addFeedFolder">Folder</label>
+          <div class="add-feed-inline-row">
+            <div class="move-feed-field">
+              <select id="addFeedFolder"><option value="[]">Top Level</option></select>
+              <svg class="move-feed-arrows" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4-4 4 4m-8 4 4 4 4-4"/></svg>
+            </div>
+            <button id="moveAddedFeedSubmit" class="add-feed-confirm-btn" type="button" aria-label="Move feed to selected folder" hidden disabled><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg></button>
+          </div>
         </div>
-        <button id="addFeedSubmit" type="submit">Add Feed</button>
+        <button id="addFeedSubmit" class="add-feed-submit-btn" type="submit" hidden disabled>Add Feed</button>
       </form>
       <form id="renameAddedFeedForm" hidden>
         <label for="addedFeedTitle">Feed title</label>
-        <input id="addedFeedTitle" type="text" maxlength="255" autocapitalize="words" required>
-        <button id="renameAddedFeedSubmit" type="submit" disabled>Save title</button>
-        <p id="renameAddedFeedStatus" role="status"></p>
+        <div class="add-feed-inline-row">
+          <input id="addedFeedTitle" type="text" maxlength="255" autocapitalize="words" required>
+          <button id="renameAddedFeedSubmit" class="add-feed-confirm-btn" type="submit" aria-label="Save feed title" hidden disabled><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg></button>
+        </div>
       </form>
-      <p id="addFeedStatus" role="status"></p>
     </div>
   </details>
   <details id="instapaperSettings" class="connected-app" data-connection="disconnected">
