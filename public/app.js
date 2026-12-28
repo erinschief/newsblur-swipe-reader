@@ -10,7 +10,7 @@ import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,ris
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindNativePickerOptions,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
 import {buildTextFragmentUrl,extractSelectionContext,isSelectionInside,positionSelectionPill,recenterPillLeft,selectionRect} from './selection-link.js';
-import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,archiveArticleUrl,feedHomepage,newsletterSenderAddress,decodeStoryTitle,decodeHtmlEntities,articleImageKey,inlineEmojiText,isGeneratedArticleImage,isAuthorPortraitImage,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,newsletterImageSource,articleImageCandidates,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
+import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,archiveArticleUrl,feedHomepage,newsletterSenderAddress,decodeStoryTitle,decodeHtmlEntities,articleImageKey,inlineEmojiText,isGeneratedArticleImage,isAuthorPortraitImage,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,isExplicitFeedUrl,shortFeedUrl,formatFolderBreadcrumb,newsletterImageSource,articleImageCandidates,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
 import {appendUnread,libraryOptions,feedFolderPaths,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope,prioritizeFolder,placeResumedStory} from './library.js';
 import {eligibleStory,storyScore,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
@@ -7817,19 +7817,68 @@ picker.onchange=()=>{
 };
 bindNativePickerHold(picker);
 const feedDraftKey='fieldnotes.add-feed-draft';
-let addedFeed=null,manualFeedPaste=false,pastingFeed=false;
+let addedFeed=null,manualFeedPaste=false,pastingFeed=false,addFeedFolderPicked=false,addFeedBusyAction=null;
+function setAddFeedBanner(state){
+  const banner=$('addFeedStatus'),title=$('addFeedStatusTitle'),line=$('addFeedStatusLine'),folderRow=$('addFeedStatusFolderRow'),folderText=$('addFeedStatusFolder'),errorEl=$('addFeedStatusError');
+  if(!banner)return;
+  if(!state){
+    banner.hidden=true;
+    banner.dataset.failed='false';
+    if(title)title.textContent='';
+    if(line){line.textContent='';line.classList?.toggle?.('is-feed-name',false);}
+    if(folderRow)folderRow.hidden=true;
+    if(folderText)folderText.textContent='';
+    if(errorEl){errorEl.hidden=true;errorEl.textContent='';}
+    return;
+  }
+  banner.hidden=false;
+  banner.dataset.failed=String(Boolean(state.failed));
+  if(title)title.textContent=state.title||'';
+  if(line){
+    line.textContent=state.line||'';
+    line.classList?.toggle?.('is-feed-name',Boolean(state.isFeedName));
+  }
+  if(folderRow&&folderText){
+    const hasFolder=Boolean(state.folder);
+    folderRow.hidden=!hasFolder;
+    folderText.textContent=hasFolder?state.folder:'';
+  }
+  if(errorEl){
+    const hasError=Boolean(state.error);
+    errorEl.hidden=!hasError;
+    errorEl.textContent=hasError?state.error:'';
+  }
+}
 function updateAddFeed(){
   const connected=auth.hasSession()&&!demo;
-  const hasAddress=Boolean($('addFeedUrl').value.trim());
+  const rawAddress=$('addFeedUrl').value.trim();
+  const validFeed=Boolean(rawAddress&&isExplicitFeedUrl(rawAddress)&&!findFollowedFeed(rawAddress));
+  const isBusy=Boolean(addingFeed||pastingFeed);
   $('addFeedUrlEntry').hidden=true;
-  $('pasteFeedUrl').disabled=addingFeed||pastingFeed;
+  $('pasteFeedUrl').disabled=isBusy;
   $('addFeedConnect').hidden=connected||feedLinkOpen;
-  $('addFeedSubmit').disabled=!connected||addingFeed||pastingFeed||!hasAddress;
+  const folderGroup=$('addFeedFolderGroup');
+  if(folderGroup)folderGroup.dataset.dimmed=String(!addFeedFolderPicked&&!validFeed&&!addedFeed);
   $('addFeedFolder').disabled=!connected||addingFeed;
-  $('renameAddedFeedForm').hidden=!connected||!addedFeed;
+  const moveBtn=$('moveAddedFeedSubmit');
+  if(moveBtn){
+    const folderChanged=Boolean(connected&&addedFeed&&!rawAddress&&$('addFeedFolder').value!==addedFeed.folderValue);
+    moveBtn.hidden=!folderChanged;
+    moveBtn.disabled=isBusy||!folderChanged;
+  }
+  const showSubmit=validFeed||addFeedBusyAction==='adding';
+  const submitBtn=$('addFeedSubmit');
+  submitBtn.hidden=!showSubmit;
+  submitBtn.disabled=!connected||isBusy||!validFeed;
+  submitBtn.textContent=addFeedBusyAction==='adding'?'Adding…':'Add Feed';
+  const showRename=Boolean(connected&&addedFeed&&addedFeed.title&&!rawAddress);
+  $('renameAddedFeedForm').hidden=!showRename;
   const field=$('addedFeedTitle'),title=field.value.trim();
   field.readOnly=addingFeed;
-  $('renameAddedFeedSubmit').disabled=!connected||addingFeed||!addedFeed||!title||title===addedFeed.title;
+  const titleChanged=Boolean(showRename&&title&&title!==addedFeed.title);
+  const renameBtn=$('renameAddedFeedSubmit');
+  renameBtn.hidden=!titleChanged;
+  renameBtn.disabled=isBusy||!titleChanged;
 }
 function normalizeFeedCompareUrl(raw){
   try{
@@ -7854,15 +7903,16 @@ function findFollowedFeed(rawUrl){
 function clearAddedFeedDetails(){
   addedFeed=null;
   $('addedFeedTitle').value='';
-  $('renameAddedFeedStatus').textContent='';
 }
 function resetAddFeedOnSettingsClose(){
   if(addingFeed||feedLinkOpen)return;
   clearAddedFeedDetails();
   manualFeedPaste=false;
+  addFeedFolderPicked=false;
+  addFeedBusyAction=null;
   $('addFeedUrl').value='';
   $('addFeedFolder').value='[]';
-  $('addFeedStatus').textContent='';
+  setAddFeedBanner(null);
   updateAddFeed();
 }
 function updateAddFeedFolders(folders=folderChoices()){
@@ -7877,6 +7927,10 @@ function updateAddFeedFolders(folders=folderChoices()){
   if(select.selectedIndex<0)select.selectedIndex=0;
 }
 bindNativePickerHold($('addFeedFolder'));
+$('addFeedFolder').onchange=()=>{
+  addFeedFolderPicked=true;
+  updateAddFeed();
+};
 function rememberFeedDraft(url){
   try{
     if(url)updateStorage.setItem(feedDraftKey,url);
@@ -7889,19 +7943,32 @@ $('addFeedUrl').oninput=()=>{
 };
 $('pasteFeedUrl').onclick=async()=>{
   if(addingFeed||pastingFeed||appUpdating)return;
-  const field=$('addFeedUrl'),message=$('addFeedStatus');
+  const field=$('addFeedUrl');
   clearAddedFeedDetails();
+  field.value='';
   pastingFeed=true;updateAddFeed();
   try{
     const text=await navigator.clipboard.readText();
     const address=feedAddress(text);
-    if(!address){message.textContent='Copy a post, website, or RSS URL first.';return;}
+    if(!address){
+      setAddFeedBanner({title:'No link on clipboard',line:'Copy a direct RSS or Atom feed link first'});
+      return;
+    }
+    if(!isExplicitFeedUrl(address)){
+      setAddFeedBanner({title:'Not a feed link',line:shortFeedUrl(address)+' — paste a direct RSS or Atom feed URL'});
+      return;
+    }
+    const existing=findFollowedFeed(address);
+    if(existing){
+      setAddFeedBanner({title:'Already followed',line:(existing.feed_title||shortFeedUrl(address))+' is already in your feeds'});
+      return;
+    }
     field.value=address;manualFeedPaste=false;
     if(feedLinkOpen)rememberFeedDraft(address);
-    message.textContent=findFollowedFeed(address)?'Feed already followed.':'Ready to add feed.';
+    setAddFeedBanner({title:'Feed link ready',line:shortFeedUrl(address)});
   }catch{
     manualFeedPaste=false;updateAddFeed();
-    message.textContent='Allow clipboard paste access and tap Paste feed link again.';
+    setAddFeedBanner({title:'Clipboard access needed',line:'Allow clipboard paste access and tap Paste feed link again.'});
   }finally{
     pastingFeed=false;updateAddFeed();
   }
@@ -7924,9 +7991,20 @@ function openFeedFromLink(){
   }
   feedLinkOpen=true;
   manualFeedPaste=false;
-  $('addFeedUrl').value=draft;
   const connected=auth.hasSession()&&!demo;
-  $('addFeedStatus').textContent=!draft?'Enter a post, website, or RSS feed address.':connected?'':'Connect NewsBlur here, or copy the URL into Add Feed in the Home Screen app.';
+  if(!draft){
+    $('addFeedUrl').value='';
+    setAddFeedBanner({title:'No link provided',line:'Copy a direct RSS or Atom feed link first'});
+  }else if(!isExplicitFeedUrl(draft)){
+    $('addFeedUrl').value='';
+    setAddFeedBanner({title:'Not a feed link',line:shortFeedUrl(draft)+' — paste a direct RSS or Atom feed URL'});
+  }else{
+    $('addFeedUrl').value=draft;
+    const existing=findFollowedFeed(draft);
+    if(existing)setAddFeedBanner({title:'Already followed',line:(existing.feed_title||shortFeedUrl(draft))+' is already in your feeds'});
+    else if(!connected)setAddFeedBanner({title:'Connect NewsBlur',line:'Connect NewsBlur here, or copy the URL into Add Feed in the Home Screen app.'});
+    else setAddFeedBanner({title:'Feed link ready',line:shortFeedUrl(draft)});
+  }
   if(connected)updateAddFeedFolders();
   updateAddFeed();
   if(!$('settings').open){
@@ -7938,58 +8016,110 @@ function openFeedFromLink(){
 }
 $('addFeedForm').onsubmit=async event=>{
   event.preventDefault();
-  if(addingFeed||pastingFeed||appUpdating||demo||!auth.hasSession()||!$('addFeedUrl').value.trim())return;
-  const field=$('addFeedUrl'),message=$('addFeedStatus');
+  const field=$('addFeedUrl'),submittedUrl=field.value.trim();
+  if(addingFeed||pastingFeed||appUpdating||demo||!auth.hasSession()||!submittedUrl)return;
   clearAddedFeedDetails();
-  if(findFollowedFeed(field.value)){
+  if(!isExplicitFeedUrl(submittedUrl)){
     field.value='';feedLinkOpen=false;manualFeedPaste=false;rememberFeedDraft('');
-    message.textContent='Feed already followed.';
+    setAddFeedBanner({title:'Not a feed link',line:shortFeedUrl(submittedUrl)+' — paste a direct RSS or Atom feed URL'});
     updateAddFeed();
     return;
   }
-  addingFeed=true;field.readOnly=true;$('account').disabled=true;updateAddFeed();
-  message.textContent='Finding the source feed';
-  const dots=document.createElement('span');dots.className='feed-search-dots';dots.textContent='...';
-  dots.setAttribute('aria-hidden','true');message.append(dots);
+  const existing=findFollowedFeed(submittedUrl);
+  if(existing){
+    field.value='';feedLinkOpen=false;manualFeedPaste=false;rememberFeedDraft('');
+    setAddFeedBanner({title:'Already followed',line:(existing.feed_title||shortFeedUrl(submittedUrl))+' is already in your feeds'});
+    updateAddFeed();
+    return;
+  }
+  const folder=JSON.parse($('addFeedFolder').value);
+  const folderValue=JSON.stringify(folder);
+  const folderLabel=formatFolderBreadcrumb(folder);
+  addingFeed=true;addFeedBusyAction='adding';field.readOnly=true;$('account').disabled=true;updateAddFeed();
+  setAddFeedBanner({title:'Adding feed…',line:shortFeedUrl(submittedUrl),folder:folderLabel});
   try{
     if(!navigator.onLine)throw new Error('Reconnect to add a feed.');
-    const folder=JSON.parse($('addFeedFolder').value);
-    const result=await api('add-feed',{url:field.value,folder});
+    const result=await api('add-feed',{url:submittedUrl,folder});
     if(result.code!==1)throw new Error('NewsBlur could not confirm the subscription.');
     field.value='';feedLinkOpen=false;manualFeedPaste=false;rememberFeedDraft('');
     const name=result.feed?.feed_title||result.feed?.title;
     const id=String(result.feed?.id??result.feed?.feed_id??'');
-    const title=typeof name==='string'?name:'';
-    addedFeed=/^[1-9]\d*$/.test(id)?{id,title}:null;
+    const title=typeof name==='string'?name.trim():'';
+    addedFeed=/^[1-9]\d*$/.test(id)?{id,title,folder,folderValue}:null;
     $('addedFeedTitle').value=title;
-    $('renameAddedFeedStatus').textContent='';
-    message.textContent=name?'Added '+name:'Feed added.';
-    if(!$('settings').open)readerStatus(message.textContent,true);
+    setAddFeedBanner({title:'Feed added',line:title||shortFeedUrl(submittedUrl),isFeedName:Boolean(title),folder:folderLabel});
+    if(!$('settings').open)readerStatus(title?'Added '+title:'Feed added.',true);
     sync();
-  }catch(error){message.textContent=error.message||'Could not add the feed. Please retry.';}
-  finally{
-    addingFeed=false;field.readOnly=false;$('account').disabled=busy;updateAddFeed();updateAddFeedFolders();
+  }catch(error){
+    setAddFeedBanner({title:'Could not add feed',line:shortFeedUrl(submittedUrl),error:error.message||'Could not add the feed. Please retry.',failed:true});
+  }finally{
+    addingFeed=false;addFeedBusyAction=null;field.readOnly=false;$('account').disabled=busy;updateAddFeed();updateAddFeedFolders();
+    window.dispatchEvent(new Event('fieldnotes:idle'));
+  }
+};
+const moveAddedFeedBtn=$('moveAddedFeedSubmit');
+if(moveAddedFeedBtn)moveAddedFeedBtn.onclick=async()=>{
+  if(addingFeed||pastingFeed||appUpdating||!addedFeed||demo||!auth.hasSession())return;
+  const targetValue=$('addFeedFolder').value;
+  if(!targetValue||targetValue===addedFeed.folderValue)return;
+  const nextFolder=JSON.parse(targetValue);
+  const prevFolder=addedFeed.folder;
+  addingFeed=true;addFeedBusyAction='moving';$('account').disabled=true;updateAddFeed();
+  setAddFeedBanner({title:'Moving folder…',line:addedFeed.title||'Feed',isFeedName:Boolean(addedFeed.title),folder:formatFolderBreadcrumb(nextFolder)});
+  try{
+    if(!navigator.onLine)throw new Error('Reconnect to move this feed.');
+    const result=await api('move-feed',{feed:addedFeed.id,from:[prevFolder],to:nextFolder});
+    if(Array.isArray(result?.folders)){
+      const paths=feedFolderPaths(result.folders,addedFeed.id);
+      if(paths.length!==1||JSON.stringify(paths[0])!==targetValue)throw new Error('NewsBlur did not confirm the move. Please retry.');
+      applyMovedFolders(result.folders);
+    }else if(result?.code<0){
+      throw new Error(result.message||'NewsBlur did not confirm the move. Please retry.');
+    }else{
+      sync();
+    }
+    addedFeed.folder=nextFolder;
+    addedFeed.folderValue=targetValue;
+    setAddFeedBanner({title:'Folder updated',line:addedFeed.title||'Feed',isFeedName:Boolean(addedFeed.title),folder:formatFolderBreadcrumb(nextFolder)});
+  }catch(error){
+    setAddFeedBanner({
+      title:'Could not move folder',
+      line:addedFeed.title||'Feed',
+      isFeedName:Boolean(addedFeed.title),
+      folder:formatFolderBreadcrumb(prevFolder),
+      error:error.message||'NewsBlur did not confirm the move. Please retry.',
+      failed:true
+    });
+  }finally{
+    addingFeed=false;addFeedBusyAction=null;$('account').disabled=busy;updateAddFeed();updateAddFeedFolders();
     window.dispatchEvent(new Event('fieldnotes:idle'));
   }
 };
 $('addedFeedTitle').oninput=()=>{
-  $('renameAddedFeedStatus').textContent='';
   updateAddFeed();
 };
 $('renameAddedFeedForm').onsubmit=async event=>{
   event.preventDefault();
-  if(appUpdating||$('renameAddedFeedSubmit').disabled)return;
-  const field=$('addedFeedTitle'),message=$('renameAddedFeedStatus'),title=field.value.trim();
-  addingFeed=true;$('account').disabled=true;updateAddFeed();
-  message.textContent='Saving title…';
+  if(appUpdating||$('renameAddedFeedSubmit').disabled||!addedFeed)return;
+  const field=$('addedFeedTitle'),title=field.value.trim();
+  const folderLabel=formatFolderBreadcrumb(addedFeed.folder);
+  addingFeed=true;addFeedBusyAction='renaming';$('account').disabled=true;updateAddFeed();
+  setAddFeedBanner({title:'Saving title…',line:title,isFeedName:true,folder:folderLabel});
   try{
     await saveNewsBlurFeedTitle(addedFeed.id,title);
     addedFeed.title=field.value=title;
-    $('addFeedStatus').textContent='Added '+title;
-    message.textContent='Title saved.';
-  }catch(error){message.textContent=error.message||'Could not save the title. Please retry.';}
-  finally{
-    addingFeed=false;$('account').disabled=busy;updateAddFeed();updateAddFeedFolders();
+    setAddFeedBanner({title:'Title updated',line:title,isFeedName:true,folder:folderLabel});
+  }catch(error){
+    setAddFeedBanner({
+      title:'Could not save title',
+      line:addedFeed.title,
+      isFeedName:true,
+      folder:folderLabel,
+      error:error.message||'Could not save the title. Please retry.',
+      failed:true
+    });
+  }finally{
+    addingFeed=false;addFeedBusyAction=null;$('account').disabled=busy;updateAddFeed();updateAddFeedFolders();
     window.dispatchEvent(new Event('fieldnotes:idle'));
   }
 };
@@ -8012,8 +8142,8 @@ $('returnForm').onsubmit=async event=>{
 function startDemo(){
   preTriageOverlay?.cancel();
   training.close();closeMoveFeed();closeEditFeed();
-  addedFeed=null;manualFeedPaste=false;$('addedFeedTitle').value='';$('renameAddedFeedStatus').textContent='';
-  $('addFeedUrl').value='';$('addFeedFolder').value='[]';$('addFeedStatus').textContent='';
+  addedFeed=null;manualFeedPaste=false;addFeedFolderPicked=false;addFeedBusyAction=null;$('addedFeedTitle').value='';
+  $('addFeedUrl').value='';$('addFeedFolder').value='[]';setAddFeedBanner(null);
   trainingKeepHash=null;
   allScopeStart=[];recentScopeStarts.clear();
   clearScopeDial();

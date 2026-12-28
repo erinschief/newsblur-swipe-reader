@@ -203,6 +203,38 @@ export function feedAddress(value){
   }catch{return '';}
 }
 
+export function isExplicitFeedUrl(value){
+  const address=feedAddress(value);
+  if(!address)return false;
+  try{
+    const url=new URL(address);
+    const host=url.hostname.toLowerCase();
+    const path=url.pathname.replace(/\/+$/,'').toLowerCase();
+    if(/^(?:feeds?|rss)\./.test(host))return true;
+    if(/\.(?:xml|rss|atom|rdf|json)$/i.test(path))return true;
+    if(/(?:^|\/)(?:feed|feeds|rss|rss2|atom|syndication)(?:\.php)?(?:\/|$)/i.test(path))return true;
+    if(url.searchParams.has('feed'))return true;
+    const fmt=url.searchParams.get('format')||url.searchParams.get('alt')||url.searchParams.get('output')||url.searchParams.get('type')||'';
+    if(/^(?:rss|rss2|atom|xml|feed)$/i.test(fmt))return true;
+    return false;
+  }catch{return false;}
+}
+
+export function shortFeedUrl(value){
+  const address=feedAddress(value);
+  if(!address)return '';
+  try{
+    const url=new URL(address);
+    const host=url.hostname.replace(/^www\./i,'');
+    const path=url.pathname.replace(/\/+$/,'');
+    return host+path+(url.search||'');
+  }catch{return address;}
+}
+
+export function formatFolderBreadcrumb(path){
+  return Array.isArray(path)&&path.length?path.join('^'):'Top Level';
+}
+
 export function newsletterImageSource(value,base,secureImages){
   const source=typeof value==='string'?value.trim():'';
   if(!source)return '';

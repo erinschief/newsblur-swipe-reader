@@ -279,20 +279,35 @@ test('article cleanup removes flattened follow cards and standalone related list
   assert.equal(remaining,'The end of the article.|Unsubscribe|See More|A section of the story with its own prose.|See More');
 });
 
-test('the feed paste button keeps the direct URL field hidden and populates from clipboard',async()=>{
+test('the feed paste button keeps the direct URL field hidden, rejects non-feed URLs, and reveals Add Feed for valid feed links',async()=>{
   const r=await reader();
   const button=r.get('pasteFeedUrl'),entry=r.get('addFeedUrlEntry'),input=r.get('addFeedUrl');
   assert.equal(entry.hidden,true);
+  assert.equal(r.get('addFeedSubmit').hidden,true);
   assert.equal(r.get('addFeedSubmit').disabled,true);
+  assert.equal(r.get('addFeedFolderGroup').dataset.dimmed,'true');
   r.navigator.clipboard={readText:async()=>{throw Error('Clipboard permission denied');}};
   await button.onclick();
   assert.equal(entry.hidden,true);
   assert.equal(input.value,'');
-  assert.match(r.get('addFeedStatus').textContent,/Paste feed link/);
+  assert.equal(r.get('addFeedStatusTitle').textContent,'Clipboard access needed');
+  assert.match(r.get('addFeedStatusLine').textContent,/Paste feed link/);
+  // Plain website link is rejected so only explicit feed URLs can be added.
+  r.navigator.clipboard.readText=async()=> 'https://stratechery.com/articles/';
+  await button.onclick();
+  assert.equal(input.value,'');
+  assert.equal(r.get('addFeedStatusTitle').textContent,'Not a feed link');
+  assert.equal(r.get('addFeedSubmit').hidden,true);
+  assert.equal(r.get('addFeedFolderGroup').dataset.dimmed,'true');
+  // Explicit feed URL undims Folder and reveals Add Feed.
   r.navigator.clipboard.readText=async()=> '  example.com/feed  ';
   await button.onclick();
   assert.equal(entry.hidden,true);
   assert.equal(input.value,'https://example.com/feed');
+  assert.equal(r.get('addFeedStatusTitle').textContent,'Feed link ready');
+  assert.equal(r.get('addFeedStatusLine').textContent,'example.com/feed');
+  assert.equal(r.get('addFeedFolderGroup').dataset.dimmed,'false');
+  assert.equal(r.get('addFeedSubmit').hidden,false);
   assert.equal(r.get('addFeedSubmit').disabled,false);
   assert.equal(r.requests.length,1);
 });
@@ -312,7 +327,7 @@ test('opening a shared feed link expands Add Feed in Settings without expanding 
   assert.equal(r.get('addFeedUrl').value,'https://example.com/feed');
 });
 
-test('adding a feed shows provider errors, prevents duplicate submits and refreshes subscriptions after success',async()=>{
+test('adding a feed shows banner status with nested folder, supports post-add move and rename with inline confirm and fail states',async()=>{
   const r=await reader(),form=r.get('addFeedForm'),input=r.get('addFeedUrl'),status=r.get('addFeedStatus'),folder=r.get('addFeedFolder');
   r.requests[0].resolve({...metadata(1),folders:[{Fixture:[1,{Nested:[]}]},{Empty:[]}]});await flush();
   r.requests[1].resolve({stories:[story('A')],has_more:false});await flush();
@@ -320,39 +335,73 @@ test('adding a feed shows provider errors, prevents duplicate submits and refres
   const event={preventDefault(){}};
   input.value='example.com/feed';folder.value='["Fixture","Nested"]';
   const first=form.onsubmit(event);
-  assert.equal(status.children[0].className,'feed-search-dots');
-  assert.equal(status.children[0].attributes['aria-hidden'],'true');
+  assert.equal(r.get('addFeedStatusTitle').textContent,'Adding feed…');
+  assert.equal(r.get('addFeedStatusFolder').textContent,'Fixture^Nested');
+  assert.equal(r.get('addFeedSubmit').textContent,'Adding…');
   await form.onsubmit(event);
   assert.equal(r.requests.length,3);
   assert.equal(r.requests[2].path,'add-feed');
   assert.equal(JSON.stringify(r.requests[2].body),'{"url":"example.com/feed","folder":["Fixture","Nested"]}');
   r.requests[2].reject(new Error('No feed found.'));await first;
-  assert.equal(status.textContent,'No feed found.');
-  assert.equal(status.children.length,0);
+  assert.equal(status.dataset.failed,'true');
+  assert.equal(r.get('addFeedStatusTitle').textContent,'Could not add feed');
+  assert.equal(r.get('addFeedStatusError').textContent,'No feed found.');
   assert.equal(input.value,'example.com/feed','leave the URL available after a failed attempt');
   const retry=form.onsubmit(event);
   r.requests[3].resolve({code:1,feed:{id:42,feed_title:'New publication'}});await retry;
-  assert.equal(status.textContent,'Added New publication');
+  assert.equal(status.dataset.failed,'false');
+  assert.equal(r.get('addFeedStatusTitle').textContent,'Feed added');
+  assert.equal(r.get('addFeedStatusLine').textContent,'New publication');
+  assert.equal(r.get('addFeedStatusFolder').textContent,'Fixture^Nested');
   assert.equal(input.value,'');
+  assert.equal(r.get('addFeedSubmit').hidden,true);
   assert.equal(r.get('addFeedUrlEntry').hidden,true);
   assert.equal(r.requests[4].path,'feeds');
+  // Post-add folder move confirm button only appears when folder changes, with fail state and clear on confirm.
+  const moveBtn=r.get('moveAddedFeedSubmit');
+  assert.equal(moveBtn.hidden,true);
+  folder.value='["Empty"]';folder.onchange();
+  assert.equal(moveBtn.hidden,false);
+  assert.equal(moveBtn.disabled,false);
+  const failedMove=moveBtn.onclick();
+  r.requests[5].reject(new Error('Move failed'));await failedMove;
+  assert.equal(status.dataset.failed,'true');
+  assert.equal(r.get('addFeedStatusTitle').textContent,'Could not move folder');
+  assert.equal(r.get('addFeedStatusFolder').textContent,'Fixture^Nested');
+  assert.equal(moveBtn.hidden,false);
+  const okMove=moveBtn.onclick();
+  r.requests[6].resolve({folders:[{Fixture:[1,{Nested:[]}]},{Empty:[42]}]});await okMove;
+  assert.equal(status.dataset.failed,'false');
+  assert.equal(r.get('addFeedStatusTitle').textContent,'Folder updated');
+  assert.equal(r.get('addFeedStatusFolder').textContent,'Empty');
+  assert.equal(moveBtn.hidden,true);
+  // Inline rename confirm button only appears when title changes, with fail state and clear on confirm.
   const rename=r.get('renameAddedFeedForm'),title=r.get('addedFeedTitle'),save=r.get('renameAddedFeedSubmit');
   assert.equal(rename.hidden,false);
   assert.equal(title.value,'New publication');
+  assert.equal(save.hidden,true);
   assert.equal(save.disabled,true);
   title.value='My new publication';title.oninput();
+  assert.equal(save.hidden,false);
+  assert.equal(save.disabled,false);
   const failedRename=rename.onsubmit(event);
   await rename.onsubmit(event);
-  assert.equal(r.requests.length,6);
-  assert.equal(r.requests[5].path,'rename-feed');
-  assert.equal(JSON.stringify(r.requests[5].body),'{"feed":"42","title":"My new publication"}');
-  r.requests[5].reject(Error('Try again'));await failedRename;
+  const renameReq=r.requests.findLast(req=>req.path==='rename-feed');
+  assert.equal(renameReq.path,'rename-feed');
+  assert.equal(JSON.stringify(renameReq.body),'{"feed":"42","title":"My new publication"}');
+  renameReq.reject(Error('Try again'));await failedRename;
+  assert.equal(status.dataset.failed,'true');
+  assert.equal(r.get('addFeedStatusTitle').textContent,'Could not save title');
   assert.equal(title.value,'My new publication');
+  assert.equal(save.hidden,false);
   assert.equal(save.disabled,false);
   const saved=rename.onsubmit(event);
-  r.requests[6].resolve({code:1});await saved;
-  assert.equal(r.get('renameAddedFeedStatus').textContent,'Title saved.');
-  assert.equal(status.textContent,'Added My new publication');
+  r.requests.findLast(req=>req.path==='rename-feed').resolve({code:1});await saved;
+  assert.equal(status.dataset.failed,'false');
+  assert.equal(r.get('addFeedStatusTitle').textContent,'Title updated');
+  assert.equal(r.get('addFeedStatusLine').textContent,'My new publication');
+  assert.equal(r.get('addFeedStatusFolder').textContent,'Empty');
+  assert.equal(save.hidden,true);
   assert.equal(save.disabled,true);
 });
 
