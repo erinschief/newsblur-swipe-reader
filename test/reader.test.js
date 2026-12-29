@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import * as logic from '../public/logic.js';
-import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,isNewsletter,articleAuthor,articleUrl,feedHomepage,articleImageKey,inlineEmojiText,isGeneratedArticleImage,isAuthorPortraitImage,decodeHtmlEntities,articleImageCandidates,closingReadingPrompt,flickrImage,isXkcdComicImage,newsletterImageSource,shortPostKind,untitledPostHeading} from '../public/logic.js';
+import {direction,releaseAction,commitAction,folderOptions,excerpt,readingTimeLabel,readingTimeMinutes,readingProgressLabel,isNewsletter,articleAuthor,articleUrl,feedHomepage,articleImageKey,inlineEmojiText,isGeneratedArticleImage,isAuthorPortraitImage,decodeHtmlEntities,articleImageCandidates,closingReadingPrompt,flickrImage,isXkcdComicImage,newsletterImageSource,shortPostKind,untitledPostHeading} from '../public/logic.js';
 import * as library from '../public/library.js';
 import * as visibility from '../public/visibility.js';
 import * as deck from '../public/deck.js';
@@ -227,6 +227,12 @@ test('reading estimates use 225 words per minute, round up and omit empty bodies
   assert.equal(readingTimeLabel('word '.repeat(225)), '1 min read');
   assert.equal(readingTimeLabel('word '.repeat(226)), '2 min read');
   assert.equal(readingTimeLabel('word\n'.repeat(1125)), '5 min read');
+  assert.equal(readingTimeMinutes('word '.repeat(225*13)), 13);
+  assert.equal(readingProgressLabel(0, 0.5), '');
+  assert.equal(readingProgressLabel(1, 0), '0/1 min read');
+  assert.equal(readingProgressLabel(1, 1), '1/1 min read');
+  assert.equal(readingProgressLabel(13, 5/13), '5/13 mins read');
+  assert.equal(readingProgressLabel(13, 1.4), '13/13 mins read');
 });
 
 test('newsletter detection uses NewsBlur feed metadata and permalinks, and excludes sender bylines',()=>{

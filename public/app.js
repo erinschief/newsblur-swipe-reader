@@ -10,7 +10,7 @@ import {swipeAway,pivotAt,tuckUnderDeck,cardFrame,scatterDeck,bindReturnTidy,ris
 import {deckLayout,paperTransform} from './deck.js';
 import {bindFocusInput,bindSheetDismissal,bindSwipe,bindEdgeOpen,bindNativePickerHold,bindNativePickerOptions,bindSelectionDismissal,openingEdge,atArticleEnd,atArticleTop} from './gestures.js';
 import {buildTextFragmentUrl,extractSelectionContext,isSelectionInside,positionSelectionPill,recenterPillLeft,selectionRect} from './selection-link.js';
-import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,articleAuthor,articleUrl,archiveArticleUrl,feedHomepage,newsletterSenderAddress,decodeStoryTitle,decodeHtmlEntities,articleImageKey,inlineEmojiText,isGeneratedArticleImage,isAuthorPortraitImage,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,isExplicitFeedUrl,shortFeedUrl,formatFolderBreadcrumb,newsletterImageSource,articleImageCandidates,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
+import {threshold,excerpt,feedText,closingReadingPrompt,commitAction,emptyFeedState,readingTimeLabel,readingTimeMinutes,readingProgressLabel,articleAuthor,articleUrl,archiveArticleUrl,feedHomepage,newsletterSenderAddress,decodeStoryTitle,decodeHtmlEntities,articleImageKey,inlineEmojiText,isGeneratedArticleImage,isAuthorPortraitImage,flickrImage,isXkcdComicImage,isNewsletter,feedAddress,isExplicitFeedUrl,shortFeedUrl,formatFolderBreadcrumb,newsletterImageSource,articleImageCandidates,shortPostKind,blueskyDestination,untitledPostHeading} from './logic.js';
 import {appendUnread,libraryOptions,feedFolderPaths,normalizeFeeds,unreadCount,sendToBottom,nextUnreadScope,prioritizeFolder,placeResumedStory} from './library.js';
 import {eligibleStory,storyScore,readVisibleWindow,publicationDate,publicationLabel,storyDetailsSeparator} from './visibility.js';
 import {saveUpdateResume,takeUpdateResume,saveReadingPosition,loadReadingPosition,clearReadingPosition,createScrollToTopTracker} from './resume.js';
@@ -5770,6 +5770,7 @@ function updateReadingTime(body){
   const badge=readingBadges.get(body);if(!badge)return;
   badge.textContent=readingTimeLabel(body.textContent);badge.hidden=!badge.textContent;
   badge.setAttribute('aria-label','Estimated reading time: '+badge.textContent);
+  if(resumeBannerHash!==null&&content.contains(body))updateResumeProgress();
 }
 function captionKey(text){return text.normalize('NFKC').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/\s+/g,' ').trim();}
 function removeDuplicateComicCaption(fragment,text){
@@ -6626,6 +6627,7 @@ function showResumeBanner({source='return'}={}){
   banner.inert=false;
   banner.setAttribute('aria-hidden','false');
   banner.classList.add('visible');
+  updateResumeProgress();
 }
 function handleResumeBannerScroll(){
   const y=Math.max(0,window.scrollY||0);
@@ -6644,7 +6646,6 @@ function handleResumeBannerScroll(){
     scrollBannerUpDelta+=-dy;
     if(resumeBannerHash===null&&scrollBannerUpDelta>=28){
       showResumeBanner({source:'scroll'});
-      updateResumeProgress();
     }else if(resumeBannerHash!==null){
       resumeBannerSource='scroll';
       updateResumeProgress();
@@ -6686,8 +6687,15 @@ function updateResumeProgress(){
   const start=content.getBoundingClientRect().top;
   const viewportHeight=window.visualViewport?.height||window.innerHeight;
   const end=body.getBoundingClientRect().bottom-viewportHeight;
-  const progress=end<=0?1:Math.max(0,-start)/Math.max(1,end-start);
+  const progress=end<=0?1:Math.max(0,Math.min(1,Math.max(0,-start)/Math.max(1,end-start)));
   $('resumeBannerProgress').value=Math.min(100,Math.round(progress*100));
+  const totalMinutes=readingTimeMinutes(body.textContent);
+  const label=readingProgressLabel(totalMinutes,progress);
+  const progressText=$('resumeBannerReadProgress');
+  if(progressText){
+    progressText.textContent=label;
+    progressText.hidden=!label;
+  }
 }
 function applyReadingScroll(){
   const saved=pendingReadingScroll;

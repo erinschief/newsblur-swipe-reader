@@ -1471,6 +1471,28 @@ test('scrolling up past the article title reveals the banner with author and fee
   assert.equal(r.get('resumeBanner').classList.contains('visible'),false);
 });
 
+test('resume banner displays article read progress in minutes matching the progress bar and total read length',async()=>{
+  const r=await reader({demo:true});await flush();
+  mockTitlePosition(r);
+  r.run(`
+    const body=Array.from(content.children).find(n=>n.className==='body');
+    body.textContent='word '.repeat(225*13);
+    content.getBoundingClientRect=()=>({top:-500,bottom:1800});
+    body.getBoundingClientRect=()=>({top:-400,bottom:1800});
+    window.innerHeight=1000;
+    window.scrollY=500;
+    document.visibilityState='hidden';
+  `);
+  r.documentHandlers.visibilitychange();
+  r.run("document.visibilityState='visible'");
+  r.documentHandlers.visibilitychange();
+  assert.equal(r.get('resumeBanner').classList.contains('visible'),true);
+  // progress = 500 / (800 - (-500)) = 500 / 1300 ~= 0.3846 -> 38% and 5/13 mins read
+  assert.equal(r.get('resumeBannerProgress').value,38);
+  assert.equal(r.get('resumeBannerReadProgress').textContent,'5/13 mins read');
+  assert.equal(r.get('resumeBannerReadProgress').hidden,false);
+});
+
 test('a native-style jump to top offers a return to the same article position without changing unread state',async()=>{
   const r=await reader({demo:true});await flush();
   r.run("window.scrollY=1400;window.dispatchEvent(new Event('scroll'))");
