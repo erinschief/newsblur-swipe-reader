@@ -3160,7 +3160,7 @@ test('returning from viewing an Instapaper article source via edge swipe keeps t
 test('solid status-bar-backdrop is restored for iOS standalone without adding extra header top padding',async()=>{
   const css=await readFile(new URL('../public/styles.css',import.meta.url),'utf8');
   const standaloneBlock=css.match(/@media \(display-mode: standalone\)\s*\{[\s\S]*?\n\}/)?.[0]||'';
-  assert.match(standaloneBlock,/\.status-bar-backdrop\s*\{[\s\S]*?position:\s*fixed[\s\S]*?background-color:\s*var\(--paper\)/,'should restore solid fixed status-bar-backdrop');
+  assert.match(standaloneBlock,/\.status-bar-backdrop\s*\{[\s\S]*?position:\s*fixed[\s\S]*?height:\s*env\(safe-area-inset-top,\s*0px\)[\s\S]*?background-color:\s*var\(--paper\)/,'should restore solid fixed status-bar-backdrop matching exact safe-area-inset-top without an extra 8px bar');
   assert.doesNotMatch(standaloneBlock,/\.app-header|\.settings-header/,'should not lower the app or settings header with extra standalone padding');
 });
 
