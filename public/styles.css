@@ -213,7 +213,7 @@ main,.app-header{width:100%;min-width:0}.settings-page{overflow-x:hidden;overscr
       display: block;
       position: fixed;
       inset: 0 0 auto;
-      height: max(8px, env(safe-area-inset-top, 0px));
+      height: env(safe-area-inset-top, 0px);
       background-color: var(--paper);
       pointer-events: none;
       z-index: 51;
