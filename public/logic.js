@@ -28,9 +28,19 @@ export function folderOptions(folders,prefix='') {return (folders||[]).flatMap(i
 export async function commitAction(action,{share,mark,advance,defer}){if(action==='defer'){await defer();return;}if(action==='share')await share();await mark();await advance();}
 
 // Approximate prose reading pace; callers pass sanitized article text only.
-export function readingTimeLabel(text){
+export function readingTimeMinutes(text){
   const words=(text||'').match(/\S+/gu)?.length||0;
-  return words?Math.max(1,Math.ceil(words/225))+' min read':'';
+  return words?Math.max(1,Math.ceil(words/225)):0;
+}
+export function readingTimeLabel(text){
+  const minutes=readingTimeMinutes(text);
+  return minutes?minutes+' min read':'';
+}
+export function readingProgressLabel(totalMinutes,progress){
+  if(!totalMinutes||totalMinutes<1)return '';
+  const ratio=Math.max(0,Math.min(1,Number.isFinite(progress)?progress:0));
+  const read=Math.min(totalMinutes,Math.round(ratio*totalMinutes));
+  return `${read}/${totalMinutes} ${totalMinutes===1?'min':'mins'} read`;
 }
 
 const namedHtmlEntities={quot:'"',amp:'&',lt:'<',gt:'>',apos:"'",nbsp:' ',hellip:'…',ndash:'–',mdash:'—',lsquo:'‘',rsquo:'’',ldquo:'“',rdquo:'”',eacute:'é',egrave:'è',ecirc:'ê',aacute:'á',agrave:'à',acirc:'â',oacute:'ó',uacute:'ú',ntilde:'ñ',ccedil:'ç',copy:'©',reg:'®',trade:'™'};
