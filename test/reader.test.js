@@ -229,10 +229,10 @@ test('reading estimates use 225 words per minute, round up and omit empty bodies
   assert.equal(readingTimeLabel('word\n'.repeat(1125)), '5 min read');
   assert.equal(readingTimeMinutes('word '.repeat(225*13)), 13);
   assert.equal(readingProgressLabel(0, 0.5), '');
-  assert.equal(readingProgressLabel(1, 0), '0/1 min read');
-  assert.equal(readingProgressLabel(1, 1), '1/1 min read');
-  assert.equal(readingProgressLabel(13, 5/13), '5/13 mins read');
-  assert.equal(readingProgressLabel(13, 1.4), '13/13 mins read');
+  assert.equal(readingProgressLabel(1, 0), '1 min left');
+  assert.equal(readingProgressLabel(1, 1), '0 mins left');
+  assert.equal(readingProgressLabel(13, 5/13), '8 mins left');
+  assert.equal(readingProgressLabel(13, 1.4), '0 mins left');
 });
 
 test('newsletter detection uses NewsBlur feed metadata and permalinks, and excludes sender bylines',()=>{
