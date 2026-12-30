@@ -5508,6 +5508,11 @@ function fetchScopePage(ids,page,signal){
   ids.forEach(id=>q.append('feed',id));
   return fetchArticles('stories?'+q,signal);
 }
+function fetchNewestScopePage(ids,page=1,signal){
+  const q=new URLSearchParams({page:String(page)});
+  ids.forEach(id=>q.append('feed',id));
+  return fetchArticles('newest-stories?'+q,signal);
+}
 function updateAppNotice(){
   const update=window.fieldnotesUpdate;
   const updateVisible=update?.phase==='applied'||(appUpdating&&Boolean(card.dataset.storyHash));
@@ -8346,7 +8351,8 @@ window.addEventListener('fieldnotes:update-state',()=>{
 window.addEventListener('fieldnotes:before-update',event=>{event.detail.defer=scopePickerOptions.active||raindropSyncing||raindropSettings.syncing||instapaperSyncing||instapaperSettings.syncing||Boolean(pendingInstapaperArchive)||instapaperArchiveWrites.active||addingFeed||training.active||moveDialog.open||editFeedDialog.open||imageViewer.active||navigationInProgress||returningHome||!navigator.onLine||busy||gestureActive||syncing||preparing>0||returnTidy?.active||Boolean(preTriageOverlay?.active)||undoToast?.active||readWrites.active||unreadWrites.active||Boolean(pendingUnfollow)||unfollowWrites.active||offline.writing||offline.saving||scopeEntryAnimation||$('login').open||$('settings').open;});
 window.addEventListener('fieldnotes:save-update',()=>saveUpdateResume(updateStorage,{hash:stories[0]?.story_hash||'',scope:isBookmarkScope()?'all':selected,scrollY:isBookmarkScope()?0:window.scrollY,createdAt:Date.now(),authenticated:auth.hasSession(),deckTurn,consumedDemo:demo?[...consumed]:[],deferred:[...deferred]}));
 for(const id of ['login','settings'])$(id).addEventListener('close',()=>{if(id==='settings'){topScroll.reset(window.scrollY);resetAddFeedOnSettingsClose();}window.dispatchEvent(new Event('fieldnotes:idle'));});
-const launchBrowserReturn=Boolean(resume?.browserReturn);
+const preTriageAwayMs=15*60*1000;
+const launchBrowserReturn=Boolean(resume?.browserReturn&&(!Number.isFinite(resume.createdAt)||Date.now()-resume.createdAt<preTriageAwayMs));
 if(auth.hasSession()){
   openingShuffle=true;
   if(resume?.authenticated){
@@ -8415,7 +8421,7 @@ window.addEventListener('hashchange',()=>{
 // iOS suspends PWAs. Refresh when active again; no promise of OS background jobs.
 let returnTurn=0;
 returnTidy=bindReturnTidy({page:window,document,
-  canPlay:()=>!settings.preTriage?.()&&!training.active&&!moveDialog.open&&!editFeedDialog.open&&!imageViewer.active&&!scopeEntryAnimation&&stories.length>1&&card.dataset.storyHash===stories[0]?.story_hash&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&(window.visualViewport?.scale||1)===1,
+  canPlay:()=>!settings.preTriage?.()&&!training.active&&!moveDialog.open&&!editFeedDialog.open&&!imageViewer.active&&!scopeEntryAnimation&&stories.length>1&&card.dataset.storyHash===stories[0]?.story_hash&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&Math.abs((window.visualViewport?.scale||1)-1)<0.01,
   everyReturn:()=>settings.tidyEveryReturn(),
   createEffect:({awayMs})=>scatterDeck(document.body,{stage,feeds,stories:stories.filter(story=>story.story_hash!==card.dataset.storyHash).slice(0,8),width:window.visualViewport?.width||window.innerWidth,height:window.visualViewport?.height||window.innerHeight,turn:++returnTurn,awayMs,target:()=>card.getBoundingClientRect()}),
   onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle'))
@@ -8424,7 +8430,7 @@ returnTidy=bindReturnTidy({page:window,document,
 let preTriageAway=false,preTriageLeftAt=0,preTriageCheckToken=0,preTriageChecking=false,preTriageColdPending=true;
 function canShowPreTriage({ignoreCooldown=false}={}){
   if(!ignoreCooldown&&preTriageStore.inCooldown())return false;
-  return settings.preTriage?.()&&!preTriageOverlay?.active&&!training.active&&!moveDialog.open&&!editFeedDialog.open&&!imageViewer.active&&!scopeEntryAnimation&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&(window.visualViewport?.scale||1)===1;
+  return settings.preTriage?.()&&!preTriageOverlay?.active&&!training.active&&!moveDialog.open&&!editFeedDialog.open&&!imageViewer.active&&!scopeEntryAnimation&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&Math.abs((window.visualViewport?.scale||1)-1)<0.01;
 }
 function buildDebugPreTriageStories(){
   // Debug pre-triage cards are strictly non-actionable test items and must never affect real articles.
@@ -8593,14 +8599,16 @@ async function checkNewsBlurForPreTriage(token,deadline=Date.now()+coldTidyWindo
   preTriageChecking=true;
   let freshStories=[];
   try{
-    if(syncing&&!isBookmarkScope()&&selected==='all'&&syncTask){
-      await syncTask;
-    }else if(navigator.onLine){
-      const metadata=await fetchArticles('feeds');
-      if(metadata?.feeds)applyNewsBlurMetadata(metadata);
-      const allUnreadIds=Object.keys(feeds).filter(id=>unreadCount(feeds[id])>0);
-      if(allUnreadIds.length){
-        const data=await fetchScopePage(allUnreadIds,1);
+    if(navigator.onLine){
+      const activeFeedIds=Object.keys(feeds).filter(id=>![false,0,'0','false'].includes(feeds[id]?.active));
+      let ids=activeFeedIds.length&&activeFeedIds.length<=250?activeFeedIds:[];
+      if(!ids.length){
+        const metadata=await fetchArticles('feeds');
+        if(metadata?.feeds)applyNewsBlurMetadata(metadata);
+        ids=Object.keys(feeds).filter(id=>unreadCount(feeds[id])>0);
+      }
+      if(ids.length){
+        const data=await fetchNewestScopePage(ids,1);
         freshStories=(data.stories||[]).filter(story=>eligibleStory(story,feeds)&&Number(story.read_status)!==1);
         if(offline.enabled&&freshStories.length){
           const cached=offline.reconcile(freshStories,{feeds,folders:rawFolders,excluded:consumed,complete:false});
@@ -8642,7 +8650,6 @@ function handlePreTriageLeave(){
   preTriageLeftAt=Date.now();
   preTriageAway=true;
 }
-const preTriageAwayMs=15*60*1000;
 function handlePreTriageReturn(){
   if(document.visibilityState==='hidden'||!preTriageAway)return;
   preTriageAway=false;

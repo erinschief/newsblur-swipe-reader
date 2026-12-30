@@ -696,18 +696,26 @@ export function createPreTriageOverlay(container,{
     previewStage.setAttribute('aria-hidden','false');
     previewScrim.setAttribute('aria-hidden','false');
 
-    const previewObj={cardObj,flipper,scrollEl,targetX,targetY,targetW,targetH,s0,dx:0,dy:0};
+    const previewObj={cardObj,flipper,scrollEl,targetX,targetY,targetW,targetH,s0,dx:0,dy:0,snapAnim:null};
     previewing=previewObj;
     updateUndoUI();
     attachPreviewGestures(previewObj);
+
+    const enterReadingState=()=>{
+      flipper.classList.remove('is-flipping');
+      flipper.classList.add('is-reading');
+      flipper.style.left=targetX+'px';
+      flipper.style.top=targetY+'px';
+      flipper.style.transform='';
+      previewObj.dx=0;
+      previewObj.dy=0;
+    };
 
     if(reducedMotion||!flipper.animate){
       cardObj.el.style.visibility='hidden';
       previewScrim.classList.add('is-open');
       previewStage.classList.add('is-open');
-      flipper.classList.remove('is-flipping');
-      flipper.classList.add('is-reading');
-      flipper.style.transform=`translate3d(${targetX}px,${targetY}px,0) rotate(0deg)`;
+      enterReadingState();
       animatingPreview=false;
       return;
     }
@@ -744,9 +752,7 @@ export function createPreTriageOverlay(container,{
         const anim=flipper.animate(keyframes,{duration:physics.flipMs,fill:'forwards'});
         anim.finished.catch(()=>{}).finally(()=>{
           if(closed||previewing!==previewObj)return;
-          flipper.classList.remove('is-flipping');
-          flipper.classList.add('is-reading');
-          flipper.style.transform=`translate3d(${targetX}px,${targetY}px,0) rotate(0deg)`;
+          enterReadingState();
           anim.cancel();
           animatingPreview=false;
         });
@@ -754,22 +760,35 @@ export function createPreTriageOverlay(container,{
     });
   }
 
+  function cancelSnapAnim(previewObj){
+    if(previewObj?.snapAnim){
+      try{previewObj.snapAnim.cancel();}catch{}
+      previewObj.snapAnim=null;
+    }
+  }
+
   function snapPreviewBack(previewObj){
-    const {flipper,targetX,targetY}=previewObj;
-    const endTf=`translate3d(${targetX}px,${targetY}px,0) rotate(0deg)`;
-    if(reducedMotion||!flipper.animate){
-      flipper.style.transform=endTf;
+    const {flipper}=previewObj;
+    cancelSnapAnim(previewObj);
+    if(reducedMotion||!flipper.animate||(previewObj.dx===0&&previewObj.dy===0)){
+      flipper.style.transform='';
       previewObj.dx=0;previewObj.dy=0;
       return;
     }
+    const startTf=flipper.style.transform||'translate3d(0px,0px,0) rotate(0deg)';
+    const endTf='translate3d(0px,0px,0) rotate(0deg)';
     const anim=flipper.animate([
-      {transform:flipper.style.transform||endTf},
+      {transform:startTf},
       {transform:endTf}
     ],{duration:220,easing:'cubic-bezier(0.22, 0.72, 0.25, 1)',fill:'forwards'});
+    previewObj.snapAnim=anim;
     anim.finished.catch(()=>{}).finally(()=>{
-      flipper.style.transform=endTf;
-      previewObj.dx=0;previewObj.dy=0;
-      anim.cancel();
+      if(previewObj.snapAnim===anim){
+        previewObj.snapAnim=null;
+        flipper.style.transform='';
+        previewObj.dx=0;previewObj.dy=0;
+      }
+      try{anim.cancel();}catch{}
     });
   }
 
@@ -788,6 +807,7 @@ export function createPreTriageOverlay(container,{
     if(!previewing||animatingPreview||closed)return;
     animatingPreview=true;
     const previewObj=previewing;
+    cancelSnapAnim(previewObj);
     const {cardObj,flipper,targetX,targetY,targetW,targetH,s0}=previewObj;
     const curX=targetX+fromDx;
     const curY=targetY+fromDy;
@@ -825,10 +845,10 @@ export function createPreTriageOverlay(container,{
         return;
       }
       const curStageW=overlay.clientWidth||stageW;
-      const exitX=dir<0?-targetW-44:curStageW+44;
+      const exitDx=(dir<0?-targetW-44:curStageW+44)-targetX;
       const anim=flipper.animate([
-        {transform:`translate3d(${curX}px,${curY}px,0) rotate(${fromTilt}deg)`},
-        {transform:`translate3d(${exitX}px,${curY+14}px,0) rotate(${dir*7}deg)`}
+        {transform:`translate3d(${fromDx}px,${fromDy}px,0) rotate(${fromTilt}deg)`},
+        {transform:`translate3d(${exitDx}px,${fromDy+14}px,0) rotate(${dir*7}deg)`}
       ],{duration:300,easing:'cubic-bezier(0.28, 0.08, 0.22, 1)',fill:'forwards'});
       anim.finished.catch(()=>{}).finally(()=>{
         if(!closed)finalizeDiscardOrStack(dir);
@@ -859,7 +879,8 @@ export function createPreTriageOverlay(container,{
       return;
     }
 
-    flipper.classList.remove('is-reading');
+    flipper.style.left='0px';
+    flipper.style.top='0px';
     flipper.style.transform=previewTransform(curX,curY,fromTilt,1,180);
 
     const restCenterX=cardObj.restX+cardObj.w/2;
@@ -901,15 +922,16 @@ export function createPreTriageOverlay(container,{
     function applyPreviewDrag(dx,dy){
       previewObj.dx=dx;
       previewObj.dy=dy;
-      const x=previewObj.targetX+dx;
-      const y=previewObj.targetY+dy;
       const tilt=Math.max(-9,Math.min(9,dx*0.028));
-      flipper.style.transform=`translate3d(${x}px,${y}px,0) rotate(${tilt}deg)`;
+      flipper.style.transform=`translate3d(${dx}px,${dy}px,0) rotate(${tilt}deg)`;
     }
 
     flipper.addEventListener('pointerdown',event=>{
       if(animatingPreview||previewing!==previewObj)return;
       if(event.button!==undefined&&event.button>0)return;
+      if(pid!==null)return;
+      cancelSnapAnim(previewObj);
+      flipper.style.transform='';
       pid=event.pointerId;
       startX=event.clientX;
       startY=event.clientY;
@@ -926,16 +948,18 @@ export function createPreTriageOverlay(container,{
       const dy=event.clientY-startY;
 
       if(!lockedAxis){
-        if(Math.hypot(dx,dy)<8)return;
-        if(Math.abs(dx)>Math.abs(dy)*1.15){
+        if(Math.hypot(dx,dy)<12)return;
+        if(Math.abs(dx)>=18&&Math.abs(dx)>Math.abs(dy)*1.8){
           lockedAxis='drag';
           try{flipper.setPointerCapture(pid);}catch{}
-        }else if(dy>0&&startScrollTop<=1&&scrollEl.scrollTop<=1){
-          // At the top of the article and pulling down -> hold and move card freely
+        }else if(dy>=20&&dy>Math.abs(dx)*1.5&&startScrollTop===0&&scrollEl.scrollTop===0){
+          // At the exact top of the article (not rubber-banding) and pulling straight down
           lockedAxis='drag';
           try{flipper.setPointerCapture(pid);}catch{}
-        }else{
+        }else if(Math.abs(dy)>=12){
           lockedAxis='scroll';
+          return;
+        }else{
           return;
         }
       }
@@ -974,7 +998,17 @@ export function createPreTriageOverlay(container,{
       try{flipper.releasePointerCapture(event.pointerId);}catch{}
       previewScrim.style.opacity='';
 
-      if(!axis||axis==='scroll')return;
+      if(!axis||axis==='scroll'){
+        if(previewObj.dx===0&&previewObj.dy===0)flipper.style.transform='';
+        return;
+      }
+
+      if(event.type==='pointercancel'){
+        setIndicatorState(0,0);
+        flipper.classList.remove('hint-left','hint-right');
+        snapPreviewBack(previewObj);
+        return;
+      }
 
       let vx=0,vy=0;
       if(samples.length>=2){
