@@ -39,8 +39,8 @@ export function readingTimeLabel(text){
 export function readingProgressLabel(totalMinutes,progress){
   if(!totalMinutes||totalMinutes<1)return '';
   const ratio=Math.max(0,Math.min(1,Number.isFinite(progress)?progress:0));
-  const read=Math.min(totalMinutes,Math.round(ratio*totalMinutes));
-  return `${read}/${totalMinutes} ${totalMinutes===1?'min':'mins'} read`;
+  const remaining=Math.max(0,Math.round((1-ratio)*totalMinutes));
+  return `${remaining} ${remaining===1?'min':'mins'} left`;
 }
 
 const namedHtmlEntities={quot:'"',amp:'&',lt:'<',gt:'>',apos:"'",nbsp:' ',hellip:'…',ndash:'–',mdash:'—',lsquo:'‘',rsquo:'’',ldquo:'“',rdquo:'”',eacute:'é',egrave:'è',ecirc:'ê',aacute:'á',agrave:'à',acirc:'â',oacute:'ó',uacute:'ú',ntilde:'ñ',ccedil:'ç',copy:'©',reg:'®',trade:'™'};

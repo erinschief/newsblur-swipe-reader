@@ -1487,9 +1487,9 @@ test('resume banner displays article read progress in minutes matching the progr
   r.run("document.visibilityState='visible'");
   r.documentHandlers.visibilitychange();
   assert.equal(r.get('resumeBanner').classList.contains('visible'),true);
-  // progress = 500 / (800 - (-500)) = 500 / 1300 ~= 0.3846 -> 38% and 5/13 mins read
+  // progress = 500 / (800 - (-500)) = 500 / 1300 ~= 0.3846 -> 38% and 8 mins left
   assert.equal(r.get('resumeBannerProgress').value,38);
-  assert.equal(r.get('resumeBannerReadProgress').textContent,'5/13 mins read');
+  assert.equal(r.get('resumeBannerReadProgress').textContent,'8 mins left');
   assert.equal(r.get('resumeBannerReadProgress').hidden,false);
 });
 
