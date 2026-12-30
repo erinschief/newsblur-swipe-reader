@@ -1776,7 +1776,6 @@ main.pre-triage-blurred,
   transition: opacity 320ms ease;
   -webkit-user-select: none;
   user-select: none;
-  touch-action: none;
 }
 .pre-triage-overlay.is-active {
   opacity: 1;
@@ -2098,6 +2097,7 @@ main.pre-triage-blurred,
   background: var(--pre-triage-preview-dim);
   opacity: 0;
   pointer-events: none;
+  touch-action: none;
   will-change: opacity;
   transition: opacity 240ms ease;
 }
@@ -2184,6 +2184,8 @@ main.pre-triage-blurred,
   transform-style: flat;
   -webkit-transform-style: flat;
   will-change: auto;
+  contain: none;
+  touch-action: pan-y pinch-zoom;
 }
 .pre-triage-preview-flipper.is-reading .pre-triage-preview-face-front {
   display: none;
@@ -2193,13 +2195,16 @@ main.pre-triage-blurred,
   backface-visibility: visible;
   -webkit-backface-visibility: visible;
   will-change: auto;
+  contain: none;
+  touch-action: pan-y pinch-zoom;
 }
 .pre-triage-preview-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 20px 20px 28px;
-  overscroll-behavior: contain;
-  touch-action: pan-y;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y pinch-zoom;
   -webkit-overflow-scrolling: touch;
   -webkit-user-select: text;
   user-select: text;
@@ -2208,7 +2213,7 @@ main.pre-triage-blurred,
   cursor: zoom-in;
 }
 .pre-triage-preview-flipper.is-flipping .pre-triage-preview-scroll {
-  overflow: hidden;
+  pointer-events: none;
 }
 .post-social-thread-badge {
   display: inline-block;

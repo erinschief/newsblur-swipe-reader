@@ -3227,26 +3227,24 @@ test('pre-triage return skips showing overlay if unseen stories arrive more than
     openPreTriageSession=list=>{globalThis.__openedTriage.push(list.map(s=>s.story_hash));};
   `);
 
-  // 1. Late arrival (> 500ms past return): must NOT open pre-triage overlay, leaving 'B' unseen.
+  // 1. Late arrival (> 500ms past return): fetches newest-stories in 1 round-trip and does NOT open pre-triage overlay, leaving 'B' unseen.
   r.run('checkNewsBlurForPreTriage(++preTriageCheckToken, Date.now() - 1)');
   await flush();
-  r.requests.at(-1).resolve(metadata(2));
-  await flush();
-  r.requests.at(-1).resolve({stories:[story('A'),story('B')],has_more:false});
+  assert.match(r.requests.at(-1).path,/^newest-stories\?/,'pre-triage fetches newest-first stories in one round-trip when feeds are known');
+  r.requests.at(-1).resolve({stories:[story('B'),story('A')],has_more:false});
   await flush();
   assert.equal(r.run('JSON.stringify(globalThis.__openedTriage)'),'[]','pre-triage must not appear when stories arrive after 500ms');
 
   // 2. Timely arrival (within 500ms of return): opens pre-triage with the still-unseen story 'B'.
   r.run('checkNewsBlurForPreTriage(++preTriageCheckToken, Date.now() + 500)');
   await flush();
-  r.requests.at(-1).resolve(metadata(2));
-  await flush();
-  r.requests.at(-1).resolve({stories:[story('A'),story('B')],has_more:false});
+  assert.match(r.requests.at(-1).path,/^newest-stories\?/);
+  r.requests.at(-1).resolve({stories:[story('B'),story('A')],has_more:false});
   await flush();
   assert.equal(r.run('JSON.stringify(globalThis.__openedTriage)'),JSON.stringify([['B']]),'unseen story should appear on the next timely return within 500ms');
 });
 
-test('pre-triage opens immediately from cached unseen stories without waiting for network, and triggers after 15 minutes away',async()=>{
+test('pre-triage opens immediately from cached unseen stories without waiting for network, tolerates iOS scale drift, and triggers after 15 minutes away',async()=>{
   const r=await reader();
   r.requests[0].resolve(metadata(2));
   await flush();
@@ -3259,6 +3257,13 @@ test('pre-triage opens immediately from cached unseen stories without waiting fo
     globalThis.__openedTriage=[];
     openPreTriageSession=list=>{globalThis.__openedTriage.push(list.map(s=>s.story_hash));};
   `);
+
+  // Tiny iOS visualViewport.scale drift still allows pre-triage, while real pinch-zoom blocks it.
+  r.run('window.visualViewport={width:390,height:844,scale:1.0004};');
+  assert.equal(r.run('canShowPreTriage()'),true,'tiny iOS visualViewport.scale drift should not block pre-triage');
+  r.run('window.visualViewport={width:390,height:844,scale:1.25};');
+  assert.equal(r.run('canShowPreTriage()'),false,'genuine pinch-zoom should still block pre-triage');
+  r.run('window.visualViewport={width:390,height:844,scale:1};');
 
   // 1. Cached unseen story 'B' opens immediately before any network call resolves.
   const reqCountBefore=r.requests.length;

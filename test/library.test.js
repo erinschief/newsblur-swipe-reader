@@ -72,6 +72,10 @@ test('all NewsBlur reading scopes enforce oldest-first while honoring pagination
   const refresh=new URL(requestFor('stories?feed=1&order=newest&page=2').url);
   assert.equal(refresh.searchParams.get('order'),'oldest');assert.equal(refresh.searchParams.get('page'),'2');assert.equal(refresh.searchParams.get('limit'),'100');
   assert.equal(new URL(requestFor('stories?feed=1&order=oldest').url).searchParams.get('order'),'oldest');
+  const newest=new URL(requestFor('newest-stories?feed=1&feed=2&page=1').url);
+  assert.equal(newest.pathname,'/reader/river_stories');
+  assert.equal(newest.searchParams.get('order'),'newest');
+  assert.deepEqual(newest.searchParams.getAll('feeds'),['1','2']);
 });
 
 
