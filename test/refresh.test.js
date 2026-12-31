@@ -3526,5 +3526,102 @@ test('persisted publisherHeadline and leadImageChecked render offline and skip r
   assert.deepEqual(JSON.parse(offlineReader.run('JSON.stringify(storyBodyState(stories[0]).headline)')),{url:destination,title:'Jetty Pro'});
 });
 
+test('read-later paragraph bookmarks persist across RSS switches and show a non-expiring bottom banner until tapped, scrolled down, or swiped down',async()=>{
+  const storage=readingStorage();
+  const longPara=label=>`<p>${`${label} `.repeat(15)}ending sentence.</p>`;
+  const ipItems=[
+    {id:101,title:'First Long Read',url:'https://example.com/first',description:'',author:'Ada',time:1000,pubtime:null,folderId:'home',article:{content:longPara('Alpha one')+longPara('Alpha two'),byline:'Ada',parser:'instapaper',parserVersion:'v2'}},
+    {id:202,title:'Second Long Read',url:'https://example.com/second',description:'',author:'Grace',time:2000,pubtime:null,folderId:'home',article:{content:longPara('Paragraph one')+longPara('Paragraph two')+longPara('Paragraph three'),byline:'Grace',parser:'instapaper',parserVersion:'v2'}}
+  ];
+  const instapaperService={
+    state:()=>({connected:true,relayUrl:'https://relay.example.workers.dev',user:{id:42,name:'ip@example.com'},folders:[{id:'home',title:'Inbox'}],folderId:'home',snapshot:{account:42,folderId:'home',syncedAt:1000,items:ipItems},downloading:false})
+  };
+  const rdItems=[
+    {id:301,title:'Raindrop One',link:'https://example.com/rd1',excerpt:'',tags:[],created:'',collectionId:5,article:{content:longPara('RD A')+longPara('RD B'),byline:'',parser:'defuddle',parserVersion:'0.19.13'}},
+    {id:302,title:'Raindrop Two',link:'https://example.com/rd2',excerpt:'',tags:[],created:'',collectionId:5,article:{content:longPara('RD First')+longPara('RD Second'),byline:'',parser:'defuddle',parserVersion:'0.19.13'}}
+  ];
+  const raindropService={
+    state:()=>({connected:true,user:{id:99,name:'rd@example.com'},collections:[{id:5,title:'Reading'}],collectionId:'5',nested:false,archiveId:'-99',snapshot:{account:99,collectionId:'5',nested:false,syncedAt:1000,items:rdItems},downloading:false})
+  };
+  const r=await reader({instapaperService,raindropService,deviceStorage:storage,DOMParser:class{parseFromString(html){return parseDocument(/<body\b/i.test(html||'')?html:`<html><body>${html||''}</body></html>`,'https://example.com/');}}});
+  await flush();
+  r.requests[0].resolve(metadata(1));await flush();
+  r.requests[1].resolve({stories:[story('rss:1')],has_more:false});await flush();
 
+  // Open the second Instapaper article and place a bookmark between paragraph 0 and paragraph 1
+  r.run('openInstapaper(202,{manual:true,animate:false})');
+  await flush();
+  assert.equal(r.title(),'Second Long Read');
+  r.run(`(()=>{
+    const body=Array.from(content.children).find(n=>n.className==='body');
+    const ps=collectBookmarkBlocks(body);
+    ps[0].getBoundingClientRect=()=>({top:100,bottom:160});
+    ps[1].getBoundingClientRect=()=>({top:182,bottom:242});
+    ps[2].getBoundingClientRect=()=>({top:264,bottom:324});
+    handleReadLaterBookmarkClick({
+      defaultPrevented:false,button:0,metaKey:false,ctrlKey:false,shiftKey:false,altKey:false,
+      clientY:171,target:body,preventDefault(){}
+    });
+  })()`);
+  assert.equal(r.run("readLaterBookmarks.get('instapaper:202')?.blockIndex"),0,'bookmark saved between paragraph 0 and 1');
 
+  // Switch away to RSS feeds (All Unread) -> banner is hidden while in RSS
+  r.run("selected='all';stories=[{story_hash:'rss:1',story_feed_id:'1',story_title:'Story rss:1',story_timestamp:100,read_status:0,story_content:'<p>Test RSS story</p>'}];render()");
+  await flush();
+  assert.equal(r.run('bookmarkBanner.active'),false);
+
+  // Return to Instapaper without specifying an id -> brings bookmarked article to top and shows persistent bottom banner
+  r.run('openInstapaper(undefined,{manual:true,animate:false})');
+  await flush();
+  assert.equal(r.title(),'Second Long Read','returns to the bookmarked read-later article');
+  assert.equal(r.run('bookmarkBanner.active'),true,'bottom return banner appears');
+  assert.equal(r.get('bookmarkReturnBanner').hidden,false);
+
+  // Banner does NOT auto-expire via timers; tapping jumps to the bookmark and dismisses it
+  r.run(`(()=>{
+    const body=Array.from(content.children).find(n=>n.className==='body');
+    const findMarker=node=>node.className==='reader-bookmark-marker'?node:(node.children||[]).map(findMarker).find(Boolean)||null;
+    const marker=findMarker(body);
+    body.querySelector=sel=>sel==='.reader-bookmark-marker'?marker:null;
+    marker.getBoundingClientRect=()=>({top:900,bottom:920});
+    $('statusBarBackdrop').offsetHeight=0;
+  })()`);
+  r.get('bookmarkReturnButton').handlers.click({});
+  assert.equal(r.run('bookmarkBanner.active'),false,'tapping banner dismisses it');
+  assert.equal(r.run('window.scrollY'),852,'tapping banner scrolls smoothly to the bookmarked paragraph break');
+
+  // Re-open banner and verify manual scroll down dismisses it
+  r.run('window.scrollY=0;bookmarkBanner.show("instapaper:202");');
+  assert.equal(r.run('bookmarkBanner.active'),true);
+  r.run("window.scrollY=40;window.dispatchEvent(new Event('scroll'))");
+  assert.equal(r.run('bookmarkBanner.active'),false,'manual scroll down dismisses bottom banner');
+
+  // Re-open banner and verify swiping down off screen dismisses it
+  r.run('window.scrollY=0;bookmarkBanner.show("instapaper:202");');
+  assert.equal(r.run('bookmarkBanner.active'),true);
+  const banner=r.get('bookmarkReturnBanner');
+  banner.handlers.pointerdown({pointerId:7,clientY:700,button:0});
+  banner.handlers.pointermove({pointerId:7,clientY:750});
+  banner.handlers.pointerup({pointerId:7,clientY:750});
+  assert.equal(r.run('bookmarkBanner.active'),false,'swiping bottom banner down dismisses it');
+
+  // Works identically for Raindrop read-later articles too
+  r.run("openRaindrop(302,'raindrop',{animate:false})");
+  await flush();
+  assert.equal(r.title(),'Raindrop Two');
+  r.run(`(()=>{
+    const body=Array.from(content.children).find(n=>n.className==='body');
+    const ps=collectBookmarkBlocks(body);
+    ps[0].getBoundingClientRect=()=>({top:100,bottom:160});
+    ps[1].getBoundingClientRect=()=>({top:182,bottom:242});
+    handleReadLaterBookmarkClick({
+      defaultPrevented:false,button:0,metaKey:false,ctrlKey:false,shiftKey:false,altKey:false,
+      clientY:171,target:body,preventDefault(){}
+    });
+  })()`);
+  assert.equal(r.run("readLaterBookmarks.get('raindrop:302')?.blockIndex"),0,'Raindrop bookmark saved cleanly');
+  r.run("openRaindrop(undefined,'raindrop',{animate:false})");
+  await flush();
+  assert.equal(r.title(),'Raindrop Two','returning to Raindrop surfaces the bookmarked article');
+  assert.equal(r.run('bookmarkBanner.active'),true,'Raindrop shows the same bottom return banner');
+});
