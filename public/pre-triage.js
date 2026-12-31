@@ -1,7 +1,7 @@
 import {articleAuthor,decodeStoryTitle} from './logic.js';
 import {publicationDate} from './visibility.js';
 
-export const PRE_TRIAGE_MAX_VISIBLE=6;
+export const PRE_TRIAGE_MAX_VISIBLE=4;
 export const PRE_TRIAGE_SKIP_COOLDOWN_MS=60*60*1000;
 const SEEN_STORAGE_KEY='fieldnotes.preTriageSeen';
 const MAX_STORED_HASHES=2000;
@@ -26,39 +26,38 @@ export function relativeTimeLabel(story,now=Date.now()){
   return `${Math.max(1,diffYear)}y ago`;
 }
 
-// Three columns of two cards each in a cascading stagger:
-// |   |   (left top, right top)
-//   |     (center upper, between side top and side bottom)
-// |   |   (left bottom, right bottom)
-//   |     (center lower, below both side stacks)
-const STAGGERED_SLOTS=[
-  {col:0,row:0,ax:0.00,ay:0.00,angle:-7.5},
-  {col:2,row:0,ax:1.00,ay:0.03,angle:8.0},
-  {col:1,row:0,ax:0.50,ay:0.31,angle:-3.5},
-  {col:0,row:1,ax:0.02,ay:0.62,angle:6.5},
-  {col:2,row:1,ax:0.98,ay:0.65,angle:-6.5},
-  {col:1,row:1,ax:0.50,ay:0.98,angle:4.0}
+// Four spaced cards arranged in a clean parallelogram (two columns, right column
+// shifted downward relative to the left column so opposite sides stay parallel):
+//   [0]
+//           [1]
+//   [2]
+//           [3]
+const PARALLELOGRAM_SLOTS=[
+  {col:0,row:0,ax:0.04,ay:0.02,angle:-6.5},
+  {col:1,row:0,ax:0.96,ay:0.24,angle:6.5},
+  {col:0,row:1,ax:0.04,ay:0.72,angle:5.5},
+  {col:1,row:1,ax:0.96,ay:0.94,angle:-5.5}
 ];
 
 export function preTriageLayout(count,{width,height,turn=0,topPad=0}){
   const visible=Math.min(PRE_TRIAGE_MAX_VISIBLE,Math.max(0,count));
   const fieldW=Math.min(width,620);
   const fieldLeft=(width-fieldW)/2;
-  const cardW=Math.min(170,Math.max(122,Math.round(fieldW*0.38)));
+  const cardW=Math.min(176,Math.max(130,Math.round(fieldW*0.41)));
   const cardH=Math.round(cardW*1.32);
   const resolvedTopPad=Math.max(82,Number.isFinite(topPad)?topPad:0);
   const bottomPad=74;
-  const sidePad=8;
+  const sidePad=14;
   const usableW=Math.max(0,fieldW-cardW-sidePad*2);
   const usableH=Math.max(0,height-cardH-resolvedTopPad-bottomPad);
 
-  const slots=STAGGERED_SLOTS.slice(0,visible).map((slot,i)=>{
-    // Keep horizontal spread organic while preserving the cascading 3-column geometry.
-    const jitterX=Math.sin(turn*2.1+i*1.7)*0.03;
-    const jitterY=Math.cos(turn*1.5+i*2.3)*0.025;
+  const slots=PARALLELOGRAM_SLOTS.slice(0,visible).map((slot,i)=>{
+    // Subtle tactile jitter while keeping the four-card parallelogram clearly spaced.
+    const jitterX=Math.sin(turn*2.1+i*1.7)*0.02;
+    const jitterY=Math.cos(turn*1.5+i*2.3)*0.018;
     const x=fieldLeft+sidePad+usableW*Math.max(0,Math.min(1,slot.ax+jitterX));
     const y=resolvedTopPad+usableH*Math.max(0,Math.min(1,slot.ay+jitterY));
-    const angle=slot.angle+Math.sin(turn+i*2)*2.2;
+    const angle=slot.angle+Math.sin(turn+i*2)*2.0;
     return {slotIndex:i,col:slot.col,row:slot.row,x,y,angle};
   });
 

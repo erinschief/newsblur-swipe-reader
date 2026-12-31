@@ -26,12 +26,12 @@ test('relativeTimeLabel always formats concise relative times',()=>{
   assert.equal(relativeTimeLabel({},now),'');
 });
 
-test('preTriageLayout arranges up to 6 cards in 3 columns x 2 rows with staggered center column',()=>{
+test('preTriageLayout arranges up to 4 cards in a spaced 2x2 parallelogram',()=>{
   const layout=preTriageLayout(12,{width:390,height:780,turn:1});
   assert.equal(layout.slots.length,PRE_TRIAGE_MAX_VISIBLE);
-  assert.equal(layout.slots.length,6);
+  assert.equal(layout.slots.length,4);
 
-  const byCol={0:[],1:[],2:[]};
+  const byCol={0:[],1:[]};
   for(const slot of layout.slots){
     byCol[slot.col].push(slot);
     assert.ok(slot.y>=80,'cards stay below top indicator area');
@@ -39,19 +39,18 @@ test('preTriageLayout arranges up to 6 cards in 3 columns x 2 rows with staggere
   }
   assert.equal(byCol[0].length,2);
   assert.equal(byCol[1].length,2);
-  assert.equal(byCol[2].length,2);
 
-  // Cascading stagger: |   | / | / |   | / |
-  // Center upper sits between side top and side bottom; center lower sits BELOW both side bottom cards.
-  const leftTop=Math.min(...byCol[0].map(s=>s.y));
-  const leftBottom=Math.max(...byCol[0].map(s=>s.y));
-  const rightBottom=Math.max(...byCol[2].map(s=>s.y));
-  const centerTop=Math.min(...byCol[1].map(s=>s.y));
-  const centerBottom=Math.max(...byCol[1].map(s=>s.y));
-  assert.ok(centerTop>leftTop+30,'center upper card sits below side top cards');
-  assert.ok(centerTop<leftBottom-30,'center upper card sits above side bottom cards');
-  assert.ok(centerBottom>leftBottom+30,'center lower card sits below left bottom card');
-  assert.ok(centerBottom>rightBottom+30,'center lower card sits below right bottom card');
+  // Parallelogram geometry: right column sits shifted downward relative to left column,
+  // with parallel vertical spacing on both columns and clean horizontal separation.
+  const [leftTop,leftBottom]=byCol[0].sort((a,b)=>a.y-b.y);
+  const [rightTop,rightBottom]=byCol[1].sort((a,b)=>a.y-b.y);
+  assert.ok(rightTop.x>leftTop.x+layout.width+10,'top row cards have clear horizontal spacing');
+  assert.ok(rightBottom.x>leftBottom.x+layout.width+10,'bottom row cards have clear horizontal spacing');
+  assert.ok(rightTop.y>leftTop.y+50,'right top card is shifted down relative to left top');
+  assert.ok(rightBottom.y>leftBottom.y+50,'right bottom card is shifted down relative to left bottom');
+  const leftRise=leftBottom.y-leftTop.y;
+  const rightRise=rightBottom.y-rightTop.y;
+  assert.ok(Math.abs(leftRise-rightRise)<25,'left and right column spans stay parallel');
 });
 
 test('createPreTriageStore seeds retroactive items, surfaces newly arrived stories, and persists a 1-hour skip cooldown',()=>{
@@ -90,7 +89,7 @@ test('createPreTriageStore seeds retroactive items, surfaces newly arrived stori
   assert.equal(reloaded.inCooldown(t0+1000),false);
 });
 
-test('preTriageOverlay deals max 6 cards, updates unmanaged pill, refills on clear, supports immediate multi-step undo, and defers commit until finish',async()=>{
+test('preTriageOverlay deals max 4 cards, updates unmanaged pill, refills on clear, supports immediate multi-step undo, and defers commit until finish',async()=>{
   const {document,window}=parseHTML('<!doctype html><html><body><main></main></body></html>');
   window.requestAnimationFrame=fn=>fn(performance.now());
   const main=document.querySelector('main');
@@ -117,7 +116,7 @@ test('preTriageOverlay deals max 6 cards, updates unmanaged pill, refills on cle
 
   assert.equal(controller.active,true);
   assert.equal(main.classList.contains('pre-triage-blurred'),true);
-  assert.equal(controller.overlay.querySelectorAll('.pre-triage-card').length,6,'shows at most 6 cards at a time');
+  assert.equal(controller.overlay.querySelectorAll('.pre-triage-card').length,4,'shows at most 4 cards at a time');
   assert.equal(controller.overlay.querySelector('.pre-triage-counter').textContent,'9 new');
 
   // Top indicators match main-deck direction: Left = To stack, Right = Mark as read
