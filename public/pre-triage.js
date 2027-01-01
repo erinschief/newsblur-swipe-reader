@@ -113,6 +113,11 @@ export function createPreTriageStore(storage){
   return {
     isSeeded:()=>seeded,
     has:hash=>hashSet.has(hash),
+    isTriaged(storyOrHash){
+      if(!storyOrHash)return false;
+      if(typeof storyOrHash==='string')return hashSet.has(storyOrHash);
+      return storyOrHash.triaged===true||(Boolean(storyOrHash.story_hash)&&hashSet.has(storyOrHash.story_hash));
+    },
     size:()=>hashSet.size,
     cooldownUntil:()=>cooldownUntil,
     inCooldown(now=Date.now()){
@@ -136,13 +141,36 @@ export function createPreTriageStore(storage){
       addHashes(list);
       save();
     },
+    markTriaged(list=[]){
+      const toAdd=[];
+      for(const item of list||[]){
+        if(!item)continue;
+        if(typeof item==='string'){
+          if(item)toAdd.push(item);
+        }else if(typeof item==='object'){
+          item.triaged=true;
+          if(typeof item.story_hash==='string'&&item.story_hash)toAdd.push(item.story_hash);
+        }
+      }
+      if(addHashes(toAdd))save();
+    },
     markHandled(list=[]){
-      const changed=addHashes(list);
+      const toAdd=[];
+      for(const item of list||[]){
+        if(!item)continue;
+        if(typeof item==='string'){
+          if(item)toAdd.push(item);
+        }else if(typeof item==='object'){
+          item.triaged=true;
+          if(typeof item.story_hash==='string'&&item.story_hash)toAdd.push(item.story_hash);
+        }
+      }
+      const changed=addHashes(toAdd);
       if(changed||!seeded){seeded=true;save();}
     },
     unseen(stories=[]){
       if(!seeded)return [];
-      return stories.filter(story=>story?.story_hash&&!hashSet.has(story.story_hash));
+      return stories.filter(story=>story?.story_hash&&story.triaged!==true&&!hashSet.has(story.story_hash));
     },
     reset(){
       seeded=false;hashes=[];hashSet=new Set();cooldownUntil=0;

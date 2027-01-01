@@ -89,6 +89,29 @@ test('createPreTriageStore seeds retroactive items, surfaces newly arrived stori
   assert.equal(reloaded.inCooldown(t0+1000),false);
 });
 
+test('createPreTriageStore tracks explicit triaged flags and excludes main-deck triaged stories after reload',()=>{
+  const storage=memoryStorage();
+  const store=createPreTriageStore(storage);
+  const early={story_hash:'early:1'};
+  store.markTriaged([early]);
+  assert.equal(early.triaged,true,'markTriaged sets story.triaged flag');
+  assert.equal(store.isTriaged(early),true);
+  assert.equal(store.isSeeded(),false,'marking before seeding does not prematurely flip seeded');
+
+  store.seed(['seed:1']);
+  const deferred={story_hash:'new:1'};
+  const inMemoryFlagged={story_hash:'new:2',triaged:true};
+  const unseen={story_hash:'new:3'};
+  store.markTriaged([deferred]);
+  assert.equal(deferred.triaged,true);
+  assert.deepEqual(store.unseen([early,deferred,inMemoryFlagged,unseen]).map(s=>s.story_hash),['new:3']);
+
+  // Reloading from storage with fresh API objects still remembers triaged hashes
+  const reloaded=createPreTriageStore(storage);
+  assert.equal(reloaded.isTriaged({story_hash:'new:1'}),true);
+  assert.deepEqual(reloaded.unseen([{story_hash:'early:1'},{story_hash:'new:1'},{story_hash:'new:3'}]).map(s=>s.story_hash),['new:3']);
+});
+
 test('preTriageOverlay deals max 4 cards, updates unmanaged pill, refills on clear, supports immediate multi-step undo, and defers commit until finish',async()=>{
   const {document,window}=parseHTML('<!doctype html><html><body><main></main></body></html>');
   window.requestAnimationFrame=fn=>fn(performance.now());

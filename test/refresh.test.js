@@ -3625,3 +3625,43 @@ test('read-later paragraph bookmarks persist across RSS switches and show a non-
   assert.equal(r.title(),'Raindrop Two','returning to Raindrop surfaces the bookmarked article');
   assert.equal(r.run('bookmarkBanner.active'),true,'Raindrop shows the same bottom return banner');
 });
+
+test('articles viewed or sent to the back of the main deck are flagged triaged and excluded from pre-triage after reopen',async()=>{
+  const storage=readingStorage();
+  const r=await reader({deviceStorage:storage});
+  await flush();
+  r.requests[0].resolve(metadata(4));await flush();
+  const s1=story('feed:1'),s2=story('feed:2'),s3=story('feed:3'),s4=story('feed:4');
+  r.requests[1].resolve({stories:[s1],has_more:false});await flush();
+
+  // Seed pre-triage with the initial story so subsequent new stories are unseen until seen/triaged in the main deck
+  r.run("preTriageStore.seed(['feed:1']);preTriageColdPending=false;preTriageChecking=false;");
+
+  // Refresh arrives with three new articles in the main deck
+  r.run('stories=[...stories, ...JSON.parse(incoming)];render();'.replace('JSON.parse(incoming)',JSON.stringify([s2,s3,s4])));
+  await flush();
+
+  // User swipes s1 down (defer) -> moves to s2 (viewed in full screen) -> swipes s2 down (defer) -> lands on s3 (viewed in full screen)
+  // User never reaches s4 in the main deck
+  await r.run("act('defer',0,{axis:'down',dy:100})");
+  await flush();
+  assert.equal(r.title(),'Story feed:2');
+  assert.equal(r.run("stories.find(s=>s.story_hash==='feed:1')?.triaged"),true,'deferred s1 is flagged triaged');
+  assert.equal(r.run("stories.find(s=>s.story_hash==='feed:2')?.triaged"),true,'viewed s2 in main deck is flagged triaged');
+
+  await r.run("act('defer',0,{axis:'down',dy:100})");
+  await flush();
+  assert.equal(r.title(),'Story feed:3');
+  assert.equal(r.run("stories.find(s=>s.story_hash==='feed:3')?.triaged"),true,'viewed s3 in main deck is flagged triaged');
+  assert.equal(r.run("stories.find(s=>s.story_hash==='feed:4')?.triaged"),undefined,'unreached s4 is not triaged yet');
+
+  // Reopen the app with the same storage: fresh API copies of feed:1..feed:4 arrive
+  const reopened=await reader({deviceStorage:storage});
+  await flush();
+  reopened.requests[0].resolve(metadata(4));await flush();
+  reopened.requests[1].resolve({stories:[story('feed:1'),story('feed:2'),story('feed:3'),story('feed:4')],has_more:false});await flush();
+
+  const unseenHashes=JSON.parse(reopened.run(`JSON.stringify(collectUnseenPreTriageStories(${JSON.stringify([story('feed:1'),story('feed:2'),story('feed:3'),story('feed:4')])}).map(s=>s.story_hash))`));
+  assert.deepEqual(unseenHashes,['feed:4'],'only the genuinely unseen article appears in pre-triage after reopen');
+});
+
