@@ -558,3 +558,82 @@ test('newsletter and RSS linked images open image viewer on image tap and naviga
   assert.equal(r.activateTap(trackedBtn),true);
   assert.deepEqual(r.navigations,['https://clicks.sender.example/ls/click?upn=abc']);
 });
+
+test('tracking pixels, broken images, and tiny images never leave floating overlay controls outside cards',async()=>{
+  const r=await createReaderCleanContext();
+
+  // 1) Static cleanup strips Sailthru open GIFs, LiveIntent linked beacons, and 2x6 pixels + empty wrappers
+  const atlanticBody=r.renderStory({
+    story_hash:'13:1',
+    story_feed_id:'13',
+    story_permalink:'https://www.theatlantic.com/newsletters/ordinary-extraordinary',
+    story_content:`
+      <p><img src="https://link.theatlantic.com/img/67890abc/1234abcd.gif" alt=""></p>
+      <p><a href="https://li.theatlantic.com/click?s=1"><img src="https://li.theatlantic.com/imp?s=1" alt=""></a></p>
+      <p><a href="https://li.theatlantic.com/click?s=2"><img src="https://tracker.example/ad-beacon.png" width="2" height="6" alt=""></a></p>
+      <p><a href="https://www.theatlantic.com/courses"><img src="https://cdn.theatlantic.com/media/banner.png" width="600" height="200" alt="Ordinary Extraordinary"></a></p>
+      <p>Welcome to Ordinary Extraordinary.</p>
+    `
+  },{13:{feed_title:'The Atlantic - Ordinary Extraordinary 📧'}});
+  const atlanticImgs=[...atlanticBody.querySelectorAll('img')];
+  assert.equal(atlanticImgs.length,1,'tracking pixels are stripped before rendering');
+  assert.equal(atlanticImgs[0].alt,'Ordinary Extraordinary');
+  assert.equal(atlanticImgs[0].classList.contains('article-image-preview'),true,'wrapped standalone image still gets article-image-preview');
+  assert.equal(atlanticBody.querySelectorAll('.image-overlay-frame').length,1,'only the real linked banner has an overlay frame');
+  assert.equal(atlanticBody.firstElementChild?.querySelector?.('img')?.alt,'Ordinary Extraordinary','leading empty tracking paragraphs are trimmed');
+
+  // 2) Runtime error and 1x1 load collapse both the overlay frame and empty paragraph wrapper; only large loaded images enable controls
+  const runtimeBody=r.renderStory({
+    story_hash:'13:2',
+    story_feed_id:'13',
+    story_permalink:'https://newsletter.example/issue-2',
+    story_content:`
+      <p><a href="https://partner.example/broken"><img src="https://cdn.example/broken.gif" alt=""></a></p>
+      <p><a href="https://partner.example/pixel"><img src="https://cdn.example/opaque-beacon.png" alt=""></a></p>
+      <p><a href="https://partner.example/small"><img src="https://cdn.example/tiny-badge.png" alt="Badge"></a></p>
+      <p><a href="https://partner.example/hero"><img src="https://cdn.example/hero-photo.jpg" alt="Hero"></a></p>
+      <p>Article text follows.</p>
+    `
+  },{13:{feed_title:'The Atlantic - Ordinary Extraordinary 📧'}});
+
+  const [brokenImg,pixelImg,smallImg,heroImg]=[...runtimeBody.querySelectorAll('img')];
+  const brokenFrame=brokenImg.closest('.image-overlay-frame');
+  const pixelFrame=pixelImg.closest('.image-overlay-frame');
+  const smallFrame=smallImg.closest('.image-overlay-frame');
+  const heroFrame=heroImg.closest('.image-overlay-frame');
+
+  const fire=(node,type)=>{const ev=node.ownerDocument.createEvent('Event');ev.initEvent(type,false,false);node.dispatchEvent(ev);};
+
+  // Before images load, overlay controls stay hidden (no data-overlay-ready)
+  assert.equal(heroFrame.dataset.overlayReady,undefined);
+
+  // Broken GIF/linked image collapses its img, overlay frame, and empty paragraph
+  fire(brokenImg,'error');
+  assert.equal(brokenImg.hidden,true);
+  assert.equal(brokenFrame.hidden,true);
+  assert.equal(brokenFrame.closest('p').hidden,true);
+
+  // Unattributed 1x1 tracking pixel collapses on load
+  Object.defineProperty(pixelImg,'naturalWidth',{value:1,configurable:true});
+  Object.defineProperty(pixelImg,'naturalHeight',{value:1,configurable:true});
+  fire(pixelImg,'load');
+  assert.equal(pixelImg.hidden,true);
+  assert.equal(pixelFrame.hidden,true);
+  assert.equal(pixelFrame.closest('p').hidden,true);
+
+  // Small 32x32 image stays visible, but keeps overlay controls hidden so buttons cannot overflow
+  Object.defineProperty(smallImg,'naturalWidth',{value:32,configurable:true});
+  Object.defineProperty(smallImg,'naturalHeight',{value:32,configurable:true});
+  fire(smallImg,'load');
+  assert.equal(Boolean(smallImg.hidden),false);
+  assert.equal(Boolean(smallFrame.hidden),false);
+  assert.equal(smallFrame.dataset.overlayReady,undefined);
+
+  // Real 600x300 hero image enables overlay controls inside its bounds
+  Object.defineProperty(heroImg,'naturalWidth',{value:600,configurable:true});
+  Object.defineProperty(heroImg,'naturalHeight',{value:300,configurable:true});
+  fire(heroImg,'load');
+  assert.equal(Boolean(heroFrame.hidden),false);
+  assert.equal(heroFrame.dataset.overlayReady,'true');
+});
+
