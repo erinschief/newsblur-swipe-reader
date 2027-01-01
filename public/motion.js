@@ -115,8 +115,12 @@ export function swipeAway(card,action,dx,{width,height=800,reducedMotion=false,a
   const sign=action==='read'?1:-1,end=sign*Math.max(width*1.35,Math.abs(dx)+width);
   const vertical=axis==='up'||axis==='down';
   const start=vertical?`translate3d(0,${dy}px,0) rotate(0deg)`:swipeTransform(dx);
-  const finish=axis==='down'?`translate3d(0,${Math.max(140,dy)}px,0) rotate(0deg)`:axis==='up'?`translate3d(0,${-Math.max(height*1.25,Math.abs(dy)+height)}px,0) rotate(0deg)`:swipeTransform(end);
-  const animation=card.animate([{transform:start,opacity:1},{transform:finish,opacity:0}],{duration:axis==='down'?180:260,easing:'cubic-bezier(.22,.7,.3,1)',fill:'forwards'});
+  const downEnd=Math.max(height+48,dy+260);
+  const finish=axis==='down'?`translate3d(0,${downEnd}px,0) rotate(0deg)`:axis==='up'?`translate3d(0,${-Math.max(height*1.25,Math.abs(dy)+height)}px,0) rotate(0deg)`:swipeTransform(end);
+  const frames=axis==='down'
+    ?[{transform:start,opacity:1},{transform:finish,opacity:1}]
+    :[{transform:start,opacity:1},{transform:finish,opacity:0}];
+  const animation=card.animate(frames,{duration:axis==='down'?220:260,easing:'cubic-bezier(.22,.7,.3,1)',fill:'forwards'});
   return {finished:animation.finished.catch(()=>{}),cancel:()=>animation.cancel()};
 }
 
@@ -128,9 +132,10 @@ export function tuckUnderDeck(stage,{height,dy=0,targetTransform,reducedMotion=f
   skin.className='paper tucked-paper';skin.setAttribute('aria-hidden','true');skin.style.height=height+'px';
   stage.classList.add('tucking');stage.append(skin);
   const animation=skin.animate([
-    {transform:`translate3d(0,${Math.max(140,dy)}px,0) rotate(0deg)`,opacity:.95},
-    {transform:targetTransform,opacity:0}
-  ],{duration:320,easing:'cubic-bezier(.22,.68,.28,1)',fill:'forwards'});
+    {transform:`translate3d(0,${Math.max(140,dy)}px,0) rotate(0deg)`,opacity:1,offset:0},
+    {transform:targetTransform,opacity:1,offset:.82},
+    {transform:targetTransform,opacity:0,offset:1}
+  ],{duration:280,easing:'cubic-bezier(.22,.68,.28,1)',fill:'forwards'});
   const cancel=()=>{animation.cancel();skin.remove();stage.classList.remove('tucking');};
   return {finished:animation.finished.catch(()=>{}).finally(cancel),cancel};
 }
