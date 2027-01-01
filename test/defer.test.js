@@ -27,8 +27,13 @@ test('defer transaction never invokes sharing, mark read, or read advancement',a
 test('a one-card deck stays unread and its bottom is still the same card',()=>{
   const deferred=new Set();assert.deepEqual(sendToBottom([a],deferred),[a]);assert.equal(a.read_status,0);assert.deepEqual([...deferred],['A']);assert.deepEqual(sendToBottom([],deferred),[]);
 });
-test('downward departure continues from drag offset and does not rotate text',async()=>{
-  let frames;const result=swipeAway({animate:f=>{frames=f;return {finished:Promise.resolve(),cancel:()=>{}};}},'defer',0,{width:390,height:800,axis:'down',dy:80});assert.equal(frames[0].transform,'translate3d(0,80px,0) rotate(0deg)');assert.equal(frames[1].transform,'translate3d(0,140px,0) rotate(0deg)');await result.finished;
+test('downward departure sweeps off the bottom of the screen at full opacity without rotating text',async()=>{
+  let frames;const result=swipeAway({animate:f=>{frames=f;return {finished:Promise.resolve(),cancel:()=>{}};}},'defer',0,{width:390,height:800,axis:'down',dy:80});
+  assert.equal(frames[0].transform,'translate3d(0,80px,0) rotate(0deg)');
+  assert.equal(frames[0].opacity,1);
+  assert.equal(frames[1].transform,'translate3d(0,848px,0) rotate(0deg)');
+  assert.equal(frames[1].opacity,1);
+  await result.finished;
 });
 test('automatic reload after deferral cannot pin a deferred card above the oldest',()=>{
   let data;const storage={setItem:(_,value)=>data=value,getItem:()=>data,removeItem:()=>data=null};saveUpdateResume(storage,{resetDeck:true,hash:'B',scope:'all',scrollY:1500,createdAt:100,authenticated:true,deferred:['A'],consumedDemo:[]});

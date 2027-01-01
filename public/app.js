@@ -7386,9 +7386,16 @@ async function act(action,releaseDx=0,motion={}){
         if(s.source==='instapaper')instapaperSettings.refresh();
       }
     });
-    render();departure.cancel();
+    render();
+    dx=dy=pullDistance=paintedCardY=0;dragAxis='horizontal';
+    card.classList.remove('dragging','held');
+    card.style.transition='none';card.style.transform='none';
+    const bubble=$('bubble');if(bubble){bubble.style.opacity='0';bubble.classList.remove('ready');}
+    departure.cancel();
     if(action==='defer'){
-      tuck=tuckUnderDeck(stage,{height:paperHeight,dy:departureDy,targetTransform:paperTransform(deckPose.back[0],paperHeight),reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
+      const backPose=deckPose.back[stories.length>=4?2:0]||deckPose.back[0];
+      const tuckStartY=paperHeight<window.innerHeight?Math.max(window.innerHeight,departureDy):Math.max(140,departureDy);
+      tuck=tuckUnderDeck(stage,{height:paperHeight,dy:tuckStartY,targetTransform:paperTransform(backPose,paperHeight),reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches});
       await tuck.finished;
     }
     if(undo){undo.title=action==='defer'?'Sent to bottom of deck':action==='share'?'Shared & marked read':'Marked as read';undoToast.show(undo);if(!isBookmarkStory(s)&&!demo&&action!=='defer')offline.retainForUndo(s);}else if(motion.showUndo!==false)undoToast.clear();
