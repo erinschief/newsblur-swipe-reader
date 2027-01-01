@@ -452,7 +452,18 @@ function commitPendingUnfollow(record=pendingUnfollow){
   unfollowWrites.add(record);
 }
 const preTriageStore=createPreTriageStore(deviceStorage);
-let preTriageOverlay=null;
+let preTriageOverlay=null,preTriageAway=false,preTriageLeftAt=0,preTriageCheckToken=0,preTriageChecking=false,preTriageColdPending=true;
+function markStoryTriaged(story){
+  if(!story||isBookmarkStory(story)||demo||!story.story_hash)return false;
+  story.triaged=true;
+  for(const pool of [stories,allScopeStart]){
+    for(const item of pool||[]){
+      if(item?.story_hash===story.story_hash)item.triaged=true;
+    }
+  }
+  preTriageStore.markTriaged([story]);
+  return true;
+}
 function allKnownNewsBlurHashes(){
   const hashes=new Set(consumed);
   if(!isBookmarkScope()&&!demo)for(const story of stories)if(story?.story_hash)hashes.add(story.story_hash);
@@ -6990,6 +7001,7 @@ for(const type of ['touchstart','pointerdown','wheel','keydown','click','change'
       (resumeBannerSource==='scroll'&&(type==='touchstart'||type==='pointerdown'||type==='wheel'))))return;
     dismissResumeBanner();
     if(coldTidyPending)coldTidyPending=false;
+    if(preTriageColdPending)preTriageColdPending=false;
     if(preTriageChecking)preTriageCheckToken++;
   },{capture:true,passive:true});
 }
@@ -7039,6 +7051,9 @@ function render(restored=null){
     bookmarkBannerOfferHash=s.story_hash;
     const body=Array.from(content.children).find(node=>node.className==='body');
     if(body){syncStoryBookmarkMarker(body,s);maybeOfferBookmarkReturn(s,body);}
+  }
+  if(!preTriageColdPending&&!preTriageChecking&&!preTriageOverlay?.active&&document.visibilityState!=='hidden'&&!$('settings')?.open&&!$('login')?.open){
+    markStoryTriaged(s);
   }
   prepare(stories[1]);
   checkpointReadingPosition();
@@ -7344,6 +7359,7 @@ async function act(action,releaseDx=0,motion={}){
     await commitAction(action,{
       defer:async()=>{
         await departure.finished;stories=initialFavoriteOrder(sendToBottom(stories,deferred,consumed),selected);deckTurn++;
+        markStoryTriaged(s);
         if(resume?.hash===s.story_hash)resume=null;
         if(instapaperBrowserReturnHash===s.story_hash)instapaperBrowserReturnHash=null;
         if(loadReadingPosition(deviceStorage)?.browserReturn)clearReadingPosition(deviceStorage);
@@ -7367,7 +7383,7 @@ async function act(action,releaseDx=0,motion={}){
       },
       advance:async()=>{
         await departure.finished;departure.cancel();deckTurn++;consumed.add(s.story_hash);unreadRevision++;
-        if(!isBookmarkStory(s)&&!demo&&s.story_hash)preTriageStore.markHandled([s.story_hash]);
+        markStoryTriaged(s);
         if(isBookmarkStory(s)&&s.story_hash){
           const prevBookmark=readLaterBookmarks.get(s.story_hash);
           if(prevBookmark&&undo)undo.previousBookmark=prevBookmark;
@@ -7738,6 +7754,7 @@ function checkpointReadingPosition({browserReturn=false}={}){
   if(keepBrowserReturn)position.browserReturn=true;
   saveReadingPosition(deviceStorage,position,0);
   if(isBookmarkStory(story))return position;
+  if(!preTriageOverlay?.active&&(scrollY>24||browserReturn))markStoryTriaged(story);
   const following=selected!=='all'||keepBrowserReturn||deferred.size>0?stories.slice(1,4):[];
   const stateKey=storyCheckpointKey(story);
   const queueKey=JSON.stringify(following.map(storyCheckpointKey));
@@ -8742,7 +8759,6 @@ returnTidy=bindReturnTidy({page:window,document,
   onIdle:()=>window.dispatchEvent(new Event('fieldnotes:idle'))
 });
 
-let preTriageAway=false,preTriageLeftAt=0,preTriageCheckToken=0,preTriageChecking=false,preTriageColdPending=true;
 function canShowPreTriage({ignoreCooldown=false}={}){
   if(!ignoreCooldown&&preTriageStore.inCooldown())return false;
   return settings.preTriage?.()&&!preTriageOverlay?.active&&!training.active&&!moveDialog.open&&!editFeedDialog.open&&!imageViewer.active&&!scopeEntryAnimation&&!busy&&!gestureActive&&!$('login').open&&!$('settings').open&&Math.abs((window.visualViewport?.scale||1)-1)<0.01;
@@ -8771,8 +8787,16 @@ function applyPreTriageCommit({discarded=[],stacked=[],skipped=false,debug=false
   // Debug mode is strictly for testing physics/UI: never modify real articles, NewsBlur state, or seen hashes.
   if(debug)return;
   if(skipped)preTriageStore.startCooldown();
-  const handledHashes=[...discarded,...stacked].map(s=>s.story_hash).filter(Boolean);
-  if(handledHashes.length)preTriageStore.markHandled(handledHashes);
+  const handledStories=[...discarded,...stacked].filter(s=>s?.story_hash);
+  if(handledStories.length){
+    preTriageStore.markHandled(handledStories);
+    const handledSet=new Set(handledStories.map(s=>s.story_hash));
+    for(const pool of [stories,allScopeStart]){
+      for(const item of pool||[]){
+        if(item?.story_hash&&handledSet.has(item.story_hash))item.triaged=true;
+      }
+    }
+  }
 
   if(discarded.length){
     const discardedHashes=new Set();
@@ -8892,7 +8916,7 @@ function collectUnseenPreTriageStories(extra=[]){
     for(const story of list||[]){
       if(!story?.story_hash||byHash.has(story.story_hash))continue;
       if(!eligibleStory(story,feeds)||Number(story.read_status)===1)continue;
-      if(consumed.has(story.story_hash)||story.story_hash===card.dataset.storyHash)continue;
+      if(consumed.has(story.story_hash)||deferred.has(story.story_hash)||story.triaged===true||story.story_hash===card.dataset.storyHash)continue;
       byHash.set(story.story_hash,story);
     }
   };
@@ -8949,6 +8973,7 @@ function triggerPreTriageOnOpen(){
   if(!settings.preTriage?.()){preTriageColdPending=false;return;}
   if(launchBrowserReturn){preTriageColdPending=false;return;}
   const isDebug=settings.tidyEveryReturn();
+  if(!isDebug&&preTriageStore.inCooldown()){preTriageColdPending=false;return;}
   if(!canShowPreTriage({ignoreCooldown:isDebug}))return;
   preTriageColdPending=false;
   if(isDebug){
