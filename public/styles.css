@@ -1571,10 +1571,15 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   display:inline-block;
   max-width:100%;
   line-height:0;
+  overflow:hidden;
 }
-.image-overlay-frame:has(> img.article-image-preview) {
+.image-overlay-frame:has(> img.article-image-preview),
+.body[data-newsletter-view="plain"] .image-overlay-frame:has(> img[src]:not(.article-image-small)) {
   display:block;
   width:100%;
+}
+.image-overlay-frame:has(> img[hidden]) {
+  display:none !important;
 }
 .gif-frame > img,.image-overlay-frame > img { display:block; }
 .gif-still {
@@ -1592,9 +1597,12 @@ html:has(> body > .training-sheet[open]) { overflow: hidden; overscroll-behavior
   inset-inline-end:10px;
   inset-block-end:10px;
   z-index:2;
-  display:flex;
+  display:none;
   align-items:center;
   gap:6px;
+}
+.image-overlay-frame[data-overlay-ready="true"] > .image-overlay-controls {
+  display:flex;
 }
 .gif-toggle,.image-link-button {
   display:grid;
